@@ -37,13 +37,20 @@ func _init() -> void:
 		scene.sim.advance_week()
 	await go(scene, "stable", "stable")
 	await go(scene, "cards", "cards")
-	scene.sel_div = 7
+	scene.sel_div = 17
 	await go(scene, "ranks", "ranks")
+	scene.sel_scope = "Regional"
+	scene.sel_region = "Greece & Balkans"
+	scene.sel_div = 10
+	await go(scene, "ranks", "regional")
+	scene.scroll.scroll_vertical = 1000
+	await snap(outdir + "/canvas-regional.png")
+	scene.sel_scope = "World"
 	await go(scene, "recruit", "recruit")
 	await go(scene, "create", "create")
 	scene.scroll.scroll_vertical = 1100
 	await snap(outdir + "/canvas-create-sliders.png")
-	scene.sim.add_custom_belt("Athens Crown", 7, "#e8b830")
+	scene.sim.add_custom_belt("Athens Crown", 17, "#e8b830")
 	scene.sim.add_custom_venue("Panathenaic Arena", "Athens", "Greek", 5, 45000)
 	scene.sim.generate_cpu_offer(true)
 	scene.sim.generate_cpu_offer(true)
@@ -52,7 +59,7 @@ func _init() -> void:
 	await go(scene, "editor", "editor")
 	await go(scene, "news", "news")
 	await go(scene, "legacy", "legacy")
-	var ranked = scene.sim.rankings(7)
+	var ranked = scene.sim.rankings(17)
 	# amateur profile: pick an elite amateur if one exists
 	var elite = ranked[0]
 	for b in scene.sim.boxers:

@@ -12,7 +12,8 @@ ask you to allow installing from your browser/files app.
 
 ## Features
 
-- 8 weight divisions, 320+ generated boxers from 41 nations with flags and
+- 18 weight divisions (all 17 classic men's pro classes plus bridgerweight
+  at 224lb), 640+ generated boxers from 41 nations with flags and
   culturally matched names, plus a create-a-boxer editor
 - Four sanctioning bodies per division with separate champions and rankings,
   regional and intercontinental titles, unification and undisputed status,
@@ -35,6 +36,14 @@ ask you to allow installing from your browser/files app.
   injuries, outside-life events (accidents, law, investigations, overturned
   results) with an off switch, promoter athlete exchanges and numbered PPV
   superfights. Career settings are chosen when you start a career.
+- v1.7: every weight class from minimumweight (105lb) to heavyweight, and
+  regional circuits. Start at Regional level and your boxers fight men from
+  around home first (a Greek fights Greeks, Albanians and Turks around the
+  Balkans) in local halls for small purses, chasing the circuit title and
+  graduating Regional -> National -> Continental -> World by winning and
+  climbing the rankings. Fourteen regions, regional rankings and champions
+  in every division. Old saves migrate: boxers are redistributed into the
+  new divisions by weight and the world fills out around your stable.
 
 ## Building
 

@@ -5,7 +5,7 @@ func _init() -> void:
 	var SimScript = load("res://sim.gd")
 	var sim = SimScript.new(12345)
 	sim.generate_world(40)
-	assert(sim.boxers.size() == 320, "320 boxers")
+	assert(sim.boxers.size() == 642, "642 boxers across 18 divisions")
 	assert(sim.NATIONS.size() >= 30, "30+ nations")
 	var total_names = 0
 	for n in sim.NATIONS:
@@ -154,11 +154,11 @@ func _init() -> void:
 	var simv = SimScript.new(777)
 	simv.generate_world(40)
 	# four bodies + regional belts crowned in every division
-	for d in 8:
+	for d in Sim.DIVISIONS.size():
 		for belt in Sim.BODIES + Sim.REGIONAL_BELTS:
 			assert(simv.champion_of(d, belt) != -1, "belt crowned " + belt)
 		var rbody = simv.rankings(d, "GBA")
-		assert(rbody.size() == 40, "body rankings")
+		assert(rbody.size() == int(Sim.DIV_POOL[d]), "body rankings")
 	print("belts crowned in all divisions")
 	# physicals and extended attributes
 	for b in simv.boxers:
@@ -212,7 +212,7 @@ func _init() -> void:
 	var card_bouts = 0
 	for card in simv.cards:
 		card_bouts += card.bouts.size()
-		assert(String(card.venue) != "" and int(card.stars) >= 2, "venue and stars")
+		assert(String(card.venue) != "" and int(card.stars) >= 1, "venue and stars")
 	print("card bouts in kept cards=", card_bouts)
 	assert(card_bouts >= 60, "dense cards")
 	var award_winners = 0
@@ -235,7 +235,7 @@ func _init() -> void:
 	assert(simv.legacy_score(goat[0]) >= simv.legacy_score(goat[1]), "goat sorted")
 	assert(not rec.most_earnings.is_empty(), "earnings record")
 	# belts still consistent after 3 years
-	for d in 8:
+	for d in Sim.DIVISIONS.size():
 		for belt in Sim.BODIES:
 			var holder2 = simv.by_id(simv.champion_of(d, belt))
 			assert(not holder2.is_empty() and not holder2.retired, "active champion " + belt)
@@ -626,5 +626,95 @@ func _init() -> void:
 	assert(sim10.year == 1956 and String(sim10.settings.ref_sensitivity) == "Strict", "settings persist")
 	assert(sim10.by_id(int(prospect.id)).has("am_wins"), "amateur persists")
 	print("V1.6G TESTS PASSED")
+
+	# --- v1.7: all weight classes + regional circuits ---
+	var sim17 = SimScript.new(4242)
+	sim17.generate_world(40, {"start_year": 2026, "start_level": "Regional"})
+	assert(Sim.DIVISIONS.size() == 18, "18 divisions incl bridgerweight")
+	assert(Sim.DIVISIONS[0] == "Minimumweight" and Sim.DIVISIONS[16] == "Bridgerweight" and Sim.DIVISIONS[17] == "Heavyweight", "division order")
+	assert(int(Sim.DIV_LIMITS_LB[16]) == 224 and int(Sim.DIV_LIMITS_LB[0]) == 105, "lb limits")
+	for d in Sim.DIVISIONS.size():
+		var rr17 = sim17.rankings(d)
+		assert(rr17.size() == int(Sim.DIV_POOL[d]), "pool size div %d" % d)
+		for body in Sim.BODIES:
+			assert(sim17.champion_of(d, body) != -1, "champion %s div %d" % [body, d])
+		for b in rr17:
+			assert(sim17.div_for_weight(float(b.weight_kg)) == d or (d == 17 and float(b.weight_kg) > 101.6), "weight in division")
+			assert(Sim.REGIONS.has(String(b.region)), "region assigned")
+			assert(String(b.region) == sim17.region_of(String(b.nation)), "region matches nation")
+	# regional gate: a regional Greek cannot challenge a Japanese man
+	var greek: Dictionary = {}
+	var japanese: Dictionary = {}
+	var greek_local: Dictionary = {}
+	var ww = sim17.rankings(10)
+	greek = ww[15]; japanese = ww[16]; greek_local = ww[17]
+	greek.nation = "Greek"; greek.region = sim17.region_of("Greek")
+	japanese.nation = "Japanese"; japanese.region = sim17.region_of("Japanese")
+	greek_local.nation = "Albanian"; greek_local.region = sim17.region_of("Albanian")
+	greek.mine = true; sim17.apply_start_level(greek)
+	assert(int(greek.circuit) == 0, "regional start puts signing on home circuit")
+	for x in [greek, japanese, greek_local]:
+		x.booked_bout = -1; x.injured_weeks = 0; x.rest_weeks = 0; x.banned_weeks = 0; x.unavailable_weeks = 0
+		x.circuit = 0
+	var blocked17 = sim17.challenge_check(greek, japanese)
+	assert(not bool(blocked17.ok) and String(blocked17.reason).contains("circuit"), "regional man blocked from far opponent: " + String(blocked17.reason))
+	# graduation after circuit wins
+	greek.circuit_wins = 2
+	sim17._circuit_progress(greek, true, [])
+	assert(int(greek.circuit) >= 1, "graduates to National after circuit wins")
+	# regional rankings + champion
+	var balkans = sim17.regional_rankings(10, "Greece & Balkans")
+	assert(balkans.size() >= 1, "regional rankings populated")
+	for b in balkans: assert(String(b.region) == "Greece & Balkans", "regional list only locals")
+	assert(not sim17.regional_champion(10, "Greece & Balkans").is_empty(), "regional champion crowned")
+	# offers for a regional man stay local
+	var local_offers = 0
+	for i in 30:
+		var off = sim17.generate_cpu_offer(true)
+		if not off.is_empty():
+			var opp17 = sim17.by_id(int(off.opp_id))
+			if int(off.mine_id) == int(greek.id):
+				local_offers += 1
+				assert(sim17.circuit_allows(greek, opp17), "offer opponent within circuit map")
+		sim17.offers.clear()
+	print("regional offers checked=", local_offers)
+	# migration: fabricate a pre-1.7 eight-division save from this world
+	var sim_old = SimScript.new(777)
+	sim_old.generate_world(40, {"start_year": 2026, "start_level": "World"})
+	# squash everyone into old indices by nearest old division, version old
+	var old_map_back = {0:0,1:0,2:0,3:1,4:1,5:2,6:2,7:3,8:3,9:4,10:4,11:5,12:5,13:6,14:6,15:7,16:7,17:7}
+	var keep: Array = []
+	var per_old = {}
+	for b in sim_old.boxers:
+		var od = int(old_map_back[int(b.div)])
+		per_old[od] = int(per_old.get(od, 0)) + 1
+		if int(per_old[od]) <= 40:
+			b.div = od
+			keep.append(b)
+	sim_old.boxers = keep
+	sim_old.champions = {}
+	for d in 8:
+		sim_old.champions[d] = {"WCB": int(sim_old.rankings(d)[0].id), "GBA": int(sim_old.rankings(d)[1].id)}
+	assert(sim_old.save_game("user://canvas_old17.json"), "save old-format")
+	# stamp it as pre-1.7
+	var of = FileAccess.open("user://canvas_old17.json", FileAccess.READ)
+	var odata: Dictionary = JSON.parse_string(of.get_as_text()); of.close()
+	odata["version"] = "1.6G"
+	var wf = FileAccess.open("user://canvas_old17.json", FileAccess.WRITE)
+	wf.store_string(JSON.stringify(odata)); wf.close()
+	var sim_mig = SimScript.new()
+	assert(sim_mig.load_game("user://canvas_old17.json"), "load migrated save")
+	for d in Sim.DIVISIONS.size():
+		assert(sim_mig.rankings(d).size() >= 20, "migrated division %d populated (%d)" % [d, sim_mig.rankings(d).size()])
+		for body in Sim.BODIES:
+			assert(sim_mig.champion_of(d, body) != -1, "migrated champion %s div %d" % [body, d])
+	for b in sim_mig.boxers:
+		assert(int(b.div) >= 0 and int(b.div) < 18, "migrated div in range")
+		assert(String(b.get("region", "")) != "", "migrated region set")
+	print("migrated boxers=", sim_mig.boxers.size())
+	# world still simulates with 18 divisions
+	for i in 26: sim17.advance_week()
+	assert(sim17.cards.size() > 0, "cards run in 18-division world")
+	print("V1.7 TESTS PASSED")
 	print("ALL TESTS PASSED")
 	quit()

@@ -2,8 +2,63 @@ class_name Sim
 extends RefCounted
 ## CANVAS core simulation. Pure logic, no UI. All names/values original.
 
-const DIVISIONS := ["Flyweight","Bantamweight","Featherweight","Lightweight","Welterweight","Middleweight","Light Heavyweight","Heavyweight"]
-const DIV_LIMITS := [50.8, 53.5, 57.2, 61.2, 66.7, 72.6, 79.4, 999.0] # kg upper limit
+# All 17 classic men's divisions plus Bridgerweight (224lb) as the 18th,
+# sitting between Cruiserweight and Heavyweight.
+const DIVISIONS := ["Minimumweight","Light Flyweight","Flyweight","Super Flyweight","Bantamweight","Super Bantamweight","Featherweight","Super Featherweight","Lightweight","Super Lightweight","Welterweight","Super Welterweight","Middleweight","Super Middleweight","Light Heavyweight","Cruiserweight","Bridgerweight","Heavyweight"]
+const DIV_LIMITS_LB := [105, 108, 112, 115, 118, 122, 126, 130, 135, 140, 147, 154, 160, 168, 175, 200, 224, 0]
+const DIV_LIMITS := [47.6, 49.0, 50.8, 52.2, 53.5, 55.3, 57.2, 59.0, 61.2, 63.5, 66.7, 69.9, 72.6, 76.2, 79.4, 90.7, 101.6, 999.0] # kg upper limit
+const DIV_POOL := [30, 30, 32, 34, 36, 36, 38, 38, 40, 40, 40, 38, 38, 36, 36, 34, 30, 36]
+const OLD_DIV_MAP := [2, 4, 6, 8, 10, 12, 14, 17] # pre-1.7 eight divisions -> new indices
+const CIRCUITS := ["Regional", "National", "Continental", "World"]
+const REGIONS := ["Greece & Balkans", "Britain & Ireland", "Western Europe", "Eastern Europe", "North America", "Latin America", "West Africa", "North Africa", "Southern Africa", "Central Asia", "South Asia", "East Asia", "Southeast Asia", "Oceania"]
+const NATION_REGION := {
+	"Greek": "Greece & Balkans", "Albanian": "Greece & Balkans", "Turkish": "Greece & Balkans",
+	"British": "Britain & Ireland", "Irish": "Britain & Ireland",
+	"German": "Western Europe", "French": "Western Europe", "Italian": "Western Europe", "Spanish": "Western Europe",
+	"Ukrainian": "Eastern Europe", "Russian": "Eastern Europe", "Polish": "Eastern Europe",
+	"American": "North America", "Canadian": "North America",
+	"Mexican": "Latin America", "Cuban": "Latin America", "Brazilian": "Latin America", "Argentine": "Latin America",
+	"Panamanian": "Latin America", "Puerto Rican": "Latin America", "Jamaican": "Latin America",
+	"Venezuelan": "Latin America", "Dominican": "Latin America", "Colombian": "Latin America", "Nicaraguan": "Latin America",
+	"Nigerian": "West Africa", "Ghanaian": "West Africa",
+	"Egyptian": "North Africa",
+	"South African": "Southern Africa", "Angolan": "Southern Africa", "Congolese": "Southern Africa",
+	"Kazakh": "Central Asia", "Uzbek": "Central Asia",
+	"Indian": "South Asia", "Pakistani": "South Asia",
+	"Japanese": "East Asia", "South Korean": "East Asia",
+	"Filipino": "Southeast Asia", "Thai": "Southeast Asia", "Indonesian": "Southeast Asia",
+	"Australian": "Oceania"}
+# Neighbouring regions a National/Continental fighter may travel to.
+const REGION_NEIGHBOURS := {
+	"Greece & Balkans": ["Western Europe", "Eastern Europe", "North Africa"],
+	"Britain & Ireland": ["Western Europe", "North America"],
+	"Western Europe": ["Britain & Ireland", "Greece & Balkans", "Eastern Europe", "North Africa"],
+	"Eastern Europe": ["Greece & Balkans", "Western Europe", "Central Asia"],
+	"North America": ["Latin America", "Britain & Ireland"],
+	"Latin America": ["North America", "Western Europe"],
+	"West Africa": ["North Africa", "Southern Africa", "Western Europe"],
+	"North Africa": ["West Africa", "Greece & Balkans", "Western Europe"],
+	"Southern Africa": ["West Africa"],
+	"Central Asia": ["Eastern Europe", "South Asia"],
+	"South Asia": ["Central Asia", "Southeast Asia"],
+	"East Asia": ["Southeast Asia", "Oceania"],
+	"Southeast Asia": ["East Asia", "South Asia", "Oceania"],
+	"Oceania": ["East Asia", "Southeast Asia"]}
+const REGION_VENUES := {
+	"Greece & Balkans": [["Olympic Hall Athens", "Greek"], ["Kallithea Municipal Hall", "Greek"], ["Tirana Sports Palace", "Albanian"]],
+	"Britain & Ireland": [["York Hall", "British"], ["Copper Box London", "British"], ["National Stadium Dublin", "Irish"]],
+	"Western Europe": [["Westfalenhalle", "German"], ["Accor Arena Paris", "French"], ["Palasport Rome", "Italian"]],
+	"Eastern Europe": [["Kyiv Sports Palace", "Ukrainian"], ["Atlas Arena Lodz", "Polish"], ["Moscow Arena", "Russian"]],
+	"North America": [["Blue Horizon", "American"], ["Dome City Hall", "American"], ["Casino Royale Ballroom", "Canadian"]],
+	"Latin America": [["Arena Mexico", "Mexican"], ["Coliseo Panama", "Panamanian"], ["Estadio Luna Park", "Argentine"]],
+	"West Africa": [["Accra Sports Hall", "Ghanaian"], ["Lagos National Stadium", "Nigerian"]],
+	"North Africa": [["Cairo Stadium Hall", "Egyptian"]],
+	"Southern Africa": [["Johannesburg Arena", "South African"], ["Luanda Pavilhao", "Angolan"], ["Kinshasa Stade", "Congolese"]],
+	"Central Asia": [["Almaty Arena", "Kazakh"], ["Tashkent Sports Hall", "Uzbek"]],
+	"South Asia": [["Karachi Arena", "Pakistani"], ["Delhi Indoor Stadium", "Indian"]],
+	"East Asia": [["Korakuen Hall", "Japanese"], ["Ryogoku Hall", "Japanese"], ["Seoul Arena", "South Korean"]],
+	"Southeast Asia": [["Manila Coliseum", "Filipino"], ["Bangkok Rajadamnern", "Thai"], ["Jakarta Arena", "Indonesian"]],
+	"Oceania": [["Sydney Arena", "Australian"], ["Melbourne Pavilion", "Australian"]]}
 const ATTRS := ["power","speed","chin","stamina","defence","ring_iq","aggression","jab","footwork","toughness"]
 const PERSONALITY := ["aggression","discipline","confidence","loyalty","temper"]
 const STYLES := ["Outboxer","Swarmer","Slugger","Boxer-Puncher","Counterpuncher"]
@@ -92,8 +147,25 @@ var promoters: Array = []
 var offers: Array = []
 var next_bout_id: int = 1
 var card_venue_override: Dictionary = {}
-var settings: Dictionary = {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard"}
+var settings: Dictionary = {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional"}
 var ppv_counter: int = 0
+var regional_champions: Dictionary = {} # "div|region" -> boxer_id (circuit title)
+var _id_index: Dictionary = {}
+var _div_index: Dictionary = {}
+var _index_dirty: bool = true
+
+func _rebuild_index() -> void:
+	_id_index.clear(); _div_index.clear()
+	for d in DIVISIONS.size(): _div_index[d] = []
+	for b in boxers:
+		_id_index[int(b.id)] = b
+		if int(b.div) >= 0 and int(b.div) < DIVISIONS.size():
+			_div_index[int(b.div)].append(b)
+	_index_dirty = false
+
+func _ensure_index() -> void:
+	if _index_dirty or _id_index.size() != boxers.size():
+		_rebuild_index()
 const REFEREES := ["Mills Lane Jr", "Kenny Bayless", "Tony Weeks", "Harvey Dock", "Steve Smoger", "Jack Reiss", "Victor Loughlin", "Howard Foster", "Giuseppe Quartarone", "Pawel Kardyni"]
 const REF_LEVELS := ["Lenient", "Standard", "Strict"]
 const PROMOTER_DEFS := [
@@ -114,7 +186,7 @@ func _init(seed_val: int = 0) -> void:
 		NAME_POOL[parts[0]] = {"first": parts[2].split(","), "last": parts[3].split(",")}
 
 func default_settings() -> Dictionary:
-	return {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard"}
+	return {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional"}
 
 func apply_settings(cfg: Dictionary) -> void:
 	settings = default_settings()
@@ -122,12 +194,77 @@ func apply_settings(cfg: Dictionary) -> void:
 	settings["start_year"] = clampi(int(settings.get("start_year", 2026)), 1950, 2026)
 	if not REF_LEVELS.has(String(settings.get("ref_sensitivity", "Standard"))): settings["ref_sensitivity"] = "Standard"
 	if not ["Relaxed", "Standard", "Strict"].has(String(settings.get("ped_testing", "Standard"))): settings["ped_testing"] = "Standard"
+	if not CIRCUITS.has(String(settings.get("start_level", "Regional"))): settings["start_level"] = "Regional"
 
 func is_bare_knuckle() -> bool:
 	return bool(settings.get("bare_knuckle", false))
 
 func div_name(div: int) -> String:
 	return ("BK " + DIVISIONS[div]) if is_bare_knuckle() else DIVISIONS[div]
+
+func region_of(nation: String) -> String:
+	return String(NATION_REGION.get(nation, "Western Europe"))
+
+func circuit_of(b: Dictionary) -> int:
+	return clampi(int(b.get("circuit", 3)), 0, 3)
+
+func circuit_label(b: Dictionary) -> String:
+	return CIRCUITS[circuit_of(b)]
+
+func div_for_weight(kg: float) -> int:
+	for d in DIVISIONS.size() - 1:
+		if kg <= float(DIV_LIMITS[d]) + 0.05: return d
+	return DIVISIONS.size() - 1
+
+## May a fighter at his circuit level take this opponent? Regional men
+## fight around home; each promotion widens the map. World = anywhere.
+## Elite amateurs and champions are exempt (fast track / title business).
+func circuit_allows(a: Dictionary, b: Dictionary) -> bool:
+	var lvl = circuit_of(a)
+	if lvl >= 3 or is_champion(a) or is_champion(b): return true
+	if is_elite_amateur(a) and total_fights(a) <= 6: return true
+	var ra = String(a.get("region", region_of(String(a.nation))))
+	var rb = String(b.get("region", region_of(String(b.nation))))
+	if ra == rb: return true
+	if lvl == 0: return false
+	var near: Array = REGION_NEIGHBOURS.get(ra, [])
+	if near.has(rb): return true
+	if lvl == 1: return false
+	# Continental: anywhere on the same broad landmass group.
+	for n in near:
+		if (REGION_NEIGHBOURS.get(n, []) as Array).has(rb): return true
+	return false
+
+func regional_rankings(div: int, region: String) -> Array:
+	_ensure_index()
+	var out: Array = []
+	for b in _div_index.get(div, []):
+		if int(b.div) == div and not b.retired and String(b.get("region", "")) == region:
+			out.append(b)
+	out.sort_custom(func(x, y): return float(x.points) > float(y.points))
+	return out
+
+func regional_champion(div: int, region: String) -> Dictionary:
+	var id = int(regional_champions.get("%d|%s" % [div, region], -1))
+	var holder = by_id(id)
+	if not holder.is_empty() and not holder.retired and int(holder.div) == div:
+		return holder
+	var ranked = regional_rankings(div, region)
+	return ranked[0] if not ranked.is_empty() else {}
+
+func _crown_regional_champions() -> void:
+	regional_champions.clear()
+	for d in DIVISIONS.size():
+		for region in REGIONS:
+			var ranked = regional_rankings(d, region)
+			if not ranked.is_empty():
+				regional_champions["%d|%s" % [d, region]] = int(ranked[0].id)
+
+func pick_regional_venue(region: String) -> Dictionary:
+	var pool: Array = REGION_VENUES.get(region, [])
+	if pool.is_empty(): return pick_venue(1)
+	var v: Array = pool[rng.randi() % pool.size()]
+	return {"name": String(v[0]), "city": "", "nation": String(v[1]), "stars": rng.randi_range(1, 2), "capacity": rng.randi_range(800, 6000), "custom": false}
 
 func ref_factor(level: String = "") -> float:
 	var l = level if level != "" else String(settings.get("ref_sensitivity", "Standard"))
@@ -193,6 +330,7 @@ func name_matches_nation(full_name: String, nation: String) -> bool:
 ## belonged to whatever nation c was generated with).
 func _make_brother(a: Dictionary, c: Dictionary) -> void:
 	c.nation = a.nation
+	c["region"] = region_of(String(a.nation))
 	var first = random_first(String(a.nation))
 	var guard = 0
 	while first == first_of(String(a.name)) and guard < 8:
@@ -228,8 +366,8 @@ func diet_info(diet: String) -> Dictionary:
 		_: return {"cost": 500, "weight": 0.0, "fitness": 1, "stamina": 0, "morale": 0, "desc": "Sensible food, steady weight."}
 
 func div_weight_range(div: int) -> Array:
-	var lo = 45.0 if div == 0 else float(DIV_LIMITS[div - 1])
-	var hi = 118.0 if div == 7 else float(DIV_LIMITS[div])
+	var lo = 42.0 if div == 0 else float(DIV_LIMITS[div - 1])
+	var hi = 125.0 if div == DIVISIONS.size() - 1 else float(DIV_LIMITS[div])
 	return [lo, hi]
 
 func make_boxer(div: int, tier: float, age: int, nation_override: String = "") -> Dictionary:
@@ -251,7 +389,7 @@ func make_boxer(div: int, tier: float, age: int, nation_override: String = "") -
 	personality["aggression"] = int(attrs["aggression"])
 	var wr = div_weight_range(div)
 	var weight = rng.randf_range(float(wr[0]) + 0.4, float(wr[1]) - 0.4)
-	if div == 7: weight = rng.randf_range(91.0, 118.0)
+	if div == DIVISIONS.size() - 1: weight = rng.randf_range(102.0, 125.0)
 	var b = {
 		"id": next_id, "name": random_name(nation),
 		"nick": NICKS[rng.randi() % NICKS.size()] if rng.randf() < 0.4 else "",
@@ -277,8 +415,9 @@ func make_boxer(div: int, tier: float, age: int, nation_override: String = "") -
 		"am_wins": 0, "am_losses": 0, "am_medal": "", "am_titles": 0, "pedigree": 0,
 		"damage": 0.0, "training_injuries": 0, "unavailable_weeks": 0, "life_events": 0,
 		"farewell": false, "forced_retirement": "", "investigated": false,
+		"region": region_of(nation), "circuit": 0, "circuit_wins": 0,
 	}
-	var base_h = 163.0 + float(div) * 4.2
+	var base_h = 155.0 + float(div) * 2.2
 	b["height_cm"] = base_h + rng.randf_range(-6.0, 9.0)
 	b["reach_cm"] = float(b["height_cm"]) + rng.randf_range(-4.0, 11.0)
 	# Amateur pedigree: most men had a modest unpaid career; a rare few
@@ -345,15 +484,16 @@ func generate_world(per_division: int = 40, career_settings: Dictionary = {}) ->
 	booked_bouts.clear(); offers.clear(); next_bout_id = 1
 	_generate_promoters()
 	for d in DIVISIONS.size():
-		for i in per_division:
-			var tier = 1.0 - float(i) / float(per_division)
+		var pool_size = int(DIV_POOL[d]) if per_division == 40 else per_division
+		for i in pool_size:
+			var tier = 1.0 - float(i) / float(pool_size)
 			tier = clampf(tier + rng.randf_range(-0.08, 0.08), 0.02, 0.99)
 			var age = rng.randi_range(19, 38) if i > 2 else rng.randi_range(25, 34)
 			boxers.append(make_boxer(d, tier, age))
 	# brothers: a handful of sibling pairs, same surname and nation
 	var pairs = 0
 	var tries = 0
-	while pairs < 14 and tries < 300:
+	while pairs < 20 and tries < 400:
 		tries += 1
 		var a: Dictionary = boxers[rng.randi() % boxers.size()]
 		var c: Dictionary = boxers[rng.randi() % boxers.size()]
@@ -365,6 +505,13 @@ func generate_world(per_division: int = 40, career_settings: Dictionary = {}) ->
 	for b in boxers:
 		for body in BODIES:
 			b.body_points[body] = float(b.points) + rng.randf_range(-18.0, 18.0)
+	# Circuit level by standing: the top of each division lives at world
+	# level, the bottom still fights around home.
+	for d in DIVISIONS.size():
+		var ranked_all = rankings(d)
+		for i in ranked_all.size():
+			var frac = float(i) / float(maxi(1, ranked_all.size()))
+			ranked_all[i].circuit = 3 if frac < 0.35 else (2 if frac < 0.55 else (1 if frac < 0.78 else 0))
 	for d in DIVISIONS.size():
 		champions[d] = {}
 		var used: Array = []
@@ -396,30 +543,33 @@ func generate_world(per_division: int = 40, career_settings: Dictionary = {}) ->
 			if not holder.is_empty() and int(holder.promoter_id) == -1 and rng.randf() < 0.6:
 				holder.promoter_id = int(pr.id); signed.append(holder.id)
 		pr["stable"] = signed
-	for i in 18:
+	_crown_regional_champions()
+	for i in 26:
 		_schedule_cpu_bout(rng.randi_range(2, 9))
 	if is_bare_knuckle():
-		add_news("👊 BARE KNUCKLE: no gloves, five two-minute rounds, clinch fighting legal, cuts and knockouts everywhere. Four bodies crown BK champions in all eight divisions.")
+		add_news("👊 BARE KNUCKLE: no gloves, five two-minute rounds, clinch fighting legal, cuts and knockouts everywhere. Four bodies crown BK champions in all eighteen divisions.")
 	else:
-		add_news("A new era begins in %d, %s. Four sanctioning bodies crown champions in all eight divisions." % [year, era_label()])
+		add_news("A new era begins in %d, %s. Four sanctioning bodies crown champions in all eighteen divisions." % [year, era_label()])
 	if not bool(settings.get("outside_life", true)):
 		add_news("🕊️ Outside-life events are off in this career. The ring is the only trouble.")
 	add_news("🧑‍⚖️ Referees this era: %s. Strict refs stop fights and deduct points sooner." % String(settings.ref_sensitivity))
 	add_news("🎩 The big promoters are circling. Superfights, purse bids and step-aside money will follow the money.")
 	add_news("📅 Bouts are booked weeks ahead. A fighter with a date cannot be challenged until he has fought.")
+	if String(settings.get("start_level", "Regional")) == "Regional":
+		add_news("🗺️ Regional start: your fighters begin on their home circuit, fighting men from around their region for local money. Win your way to National, Continental, then World level.")
 
 func add_news(s: String) -> void:
 	news.push_front("Wk %d %d: %s" % [week, year, s])
 	if news.size() > 80: news.resize(80)
 
 func by_id(id: int) -> Dictionary:
-	for b in boxers:
-		if b.id == id: return b
-	return {}
+	_ensure_index()
+	return _id_index.get(id, {})
 
 func rankings(div: int, body: String = "") -> Array:
+	_ensure_index()
 	var out: Array = []
-	for b in boxers:
+	for b in _div_index.get(div, []):
 		if b.div == div and not b.retired: out.append(b)
 	if body != "" and BODIES.has(body):
 		out.sort_custom(func(x, y): return float(x.body_points.get(body, x.points)) > float(y.body_points.get(body, y.points)))
@@ -431,7 +581,8 @@ func rank_of(b: Dictionary, body: String = "") -> int:
 	# Counting beats sorting: matchmaking calls this hundreds of times a week.
 	var mine_pts = float(b.body_points.get(body, b.points)) if body != "" and BODIES.has(body) else float(b.points)
 	var rank = 1
-	for o in boxers:
+	_ensure_index()
+	for o in _div_index.get(int(b.div), []):
 		if o.div == b.div and not o.retired and o.id != b.id:
 			var pts = float(o.body_points.get(body, o.points)) if body != "" and BODIES.has(body) else float(o.points)
 			if pts > mine_pts: rank += 1
@@ -482,6 +633,12 @@ func stakes_for(a: Dictionary, b: Dictionary) -> Array:
 		var holder = champion_of(int(a.div), belt)
 		if holder == int(a.id) or holder == int(b.id):
 			out.append(belt)
+	# Circuit title: same region, same division, one man holds the local crown.
+	if int(a.div) == int(b.div) and String(a.get("region", "")) == String(b.get("region", "")) \
+			and mini(circuit_of(a), circuit_of(b)) <= 1:
+		var rc = regional_champion(int(a.div), String(a.get("region", "")))
+		if not rc.is_empty() and (int(rc.id) == int(a.id) or int(rc.id) == int(b.id)):
+			out.append("%s Title" % String(a.get("region", "Regional")))
 	return out
 
 func _record_title(b: Dictionary, belt: String, div: int) -> void:
@@ -609,6 +766,10 @@ func purse_for(a: Dictionary, b: Dictionary) -> int:
 	base = int(base * (0.8 + float(a.appeal + b.appeal) / 500.0))
 	if is_elite_amateur(a) or is_elite_amateur(b): base = int(base * 1.35)
 	if is_bare_knuckle(): base = int(base * 0.85) # smaller purses, bigger spectacle
+	if mini(circuit_of(a), circuit_of(b)) == 0 and not stakes.any(func(z): return BODIES.has(z)):
+		base = int(base * 0.35) # local hall money on the regional circuit
+	elif mini(circuit_of(a), circuit_of(b)) == 1 and not stakes.any(func(z): return BODIES.has(z)):
+		base = int(base * 0.6)
 	return base
 
 func brothers_refuse(a: Dictionary, b: Dictionary) -> bool:
@@ -676,6 +837,9 @@ func challenge_check(a: Dictionary, b: Dictionary, superfight: bool = false) -> 
 		if why != "":
 			return {"ok": false, "reason": "%s is unavailable: %s" % [x.name, why], "rounds": 0, "kind": "", "stakes": stakes}
 	var ra = rank_of(a); var rb = rank_of(b)
+	if not superfight and (not circuit_allows(a, b) or not circuit_allows(b, a)):
+		var local = a if not circuit_allows(a, b) else b
+		return {"ok": false, "reason": "🗺️ %s is on the %s circuit (%s). He fights men from around home until he graduates: win on the circuit to reach National, Continental, then World level." % [local.name, circuit_label(local), String(local.get("region", ""))], "rounds": 0, "kind": "", "stakes": stakes}
 	# Title eligibility: no journeyman walks straight into a world title shot.
 	for belt in stakes:
 		if BODIES.has(belt):
@@ -689,7 +853,7 @@ func challenge_check(a: Dictionary, b: Dictionary, superfight: bool = false) -> 
 				or (is_elite_amateur(challenger) and total_fights(challenger) <= 6)
 			if not eligible:
 				return {"ok": false, "reason": "🏆 %s is a %s ranked #%d with the %s. A world title shot needs a top-10 ranking, a regional belt, mandatory status, or an unbeaten run. Earn it first." % [challenger.name, tier_of(challenger), body_rank, belt], "rounds": 0, "kind": "", "stakes": stakes}
-		elif REGIONAL_BELTS.has(belt) and mini(ra, rb) > 20 and not superfight:
+		elif REGIONAL_BELTS.has(belt) and mini(ra, rb) > 20 and not superfight and mini(circuit_of(a), circuit_of(b)) >= 2:
 			return {"ok": false, "reason": "☆ The %s title is for the top 20. Climb first." % belt, "rounds": 0, "kind": "", "stakes": stakes}
 	# Step-up limits: you climb the ladder, you do not teleport up it.
 	if not superfight:
@@ -705,6 +869,7 @@ func challenge_check(a: Dictionary, b: Dictionary, superfight: bool = false) -> 
 	var kind = "Bout"
 	if superfight: kind = "SUPERFIGHT"
 	elif stakes.any(func(x): return BODIES.has(x)): kind = "World Title"
+	elif stakes.any(func(x): return String(x).ends_with(" Title")): kind = "Regional Title"
 	elif not stakes.is_empty(): kind = "Title"
 	elif ra <= 15 and rb <= 15: kind = "Eliminator"
 	elif is_undefeated(a) and is_undefeated(b): kind = "Undefeated vs Undefeated"
@@ -715,6 +880,7 @@ func rounds_for(a: Dictionary, b: Dictionary, stakes: Array = [], superfight: bo
 	if superfight: return 12
 	for belt in stakes:
 		if BODIES.has(belt) or is_custom_belt(belt): return 12
+	if stakes.size() == 1 and String(stakes[0]).ends_with(" Title"): return 8 # circuit title
 	if not stakes.is_empty(): return 10 # regional / intercontinental
 	var ra = rank_of(a); var rb = rank_of(b)
 	if ra <= 15 and rb <= 15: return 10 # eliminator / main event
@@ -784,6 +950,8 @@ func book_bout(a: Dictionary, b: Dictionary, weeks_ahead: int, kind: String = ""
 	var check = challenge_check(a, b, superfight)
 	if not bool(check.ok): return {}
 	var venue = pick_venue(4 if superfight or String(check.kind) == "World Title" else 1)
+	if not superfight and mini(circuit_of(a), circuit_of(b)) == 0:
+		venue = pick_regional_venue(String(a.get("region", region_of(String(a.nation)))))
 	var bout = {"id": next_bout_id, "a": int(a.id), "b": int(b.id),
 		"week_abs": abs_week() + maxi(1, weeks_ahead), "rounds": int(check.rounds),
 		"stakes": check.stakes, "kind": kind if kind != "" else String(check.kind),
@@ -832,6 +1000,9 @@ func _schedule_cpu_bout(weeks_ahead: int) -> bool:
 		if cands.is_empty(): continue
 		# Prefer mandatories / rival champions for title men.
 		var y: Dictionary = cands[rng.randi() % cands.size()]
+		if circuit_of(x) <= 1:
+			var locals: Array = cands.filter(func(c): return String(c.get("region", "")) == String(x.get("region", "")))
+			if not locals.is_empty(): y = locals[rng.randi() % locals.size()]
 		if is_champion(x):
 			for cand in cands:
 				if is_champion(cand) or mandatory_for(d, BODIES[0]) == int(cand.id):
@@ -845,11 +1016,12 @@ func move_division(b: Dictionary, target: int, reason: String = "") -> bool:
 	var old = int(b.div)
 	_strip_title_at(old, b)
 	b.div = target
+	_index_dirty = true
 	b.points = maxf(0.0, float(b.points) * (0.6 if target > old else 0.7))
 	for body in BODIES:
 		b.body_points[body] = float(b.body_points.get(body, b.points)) * 0.65
 	var wr = div_weight_range(target)
-	b.weight_kg = clampf(float(b.weight_kg), float(wr[0]) + 0.3, float(wr[1]) - 0.3) if target < 7 else maxf(91.0, float(b.weight_kg))
+	b.weight_kg = clampf(float(b.weight_kg), float(wr[0]) + 0.3, float(wr[1]) - 0.3) if target < DIVISIONS.size() - 1 else maxf(102.0, float(b.weight_kg))
 	add_news("⚖️ %s %s moves %s from %s to %s%s." % [flag_of(b.nation), b.name, "up" if target > old else "down", DIVISIONS[old], DIVISIONS[target], " (" + reason + ")" if reason != "" else ""])
 	return true
 
@@ -858,9 +1030,9 @@ func _smart_weight_moves() -> void:
 	for b in boxers:
 		if b.retired or b.mine or int(b.booked_bout) != -1 or is_champion(b): continue
 		var d = int(b.div)
-		var big = float(b.height_cm) > 168.0 + float(d) * 4.2 + 7.0
+		var big = float(b.height_cm) > 160.0 + float(d) * 2.2 + 7.0
 		var struggling = int(b.losses) >= 3 and int(b.age) <= 27
-		if d < 7 and big and struggling and rng.randf() < 0.25:
+		if d < DIVISIONS.size() - 1 and big and struggling and rng.randf() < 0.25:
 			move_division(b, d + 1, "too big and drained at the weight")
 		elif d > 0 and int(b.age) >= 32 and rank_of(b) > 18 and rng.randf() < 0.12:
 			move_division(b, d - 1, "chasing one last run at a lower weight")
@@ -1124,9 +1296,9 @@ func _round_commentary(f: Dictionary, a: Dictionary, b: Dictionary, ctx: Diction
 	var inj_l: Array = ctx.inj_l
 	if not inj_l.is_empty() and rng.randf() < 0.75:
 		extra_t = _pick_template(f, [
-			"There is swelling building on {Ls} now: %s. His corner works on it frantically between rounds." % ", ".join(inj_l),
-			"{Ls}'s face is marking up badly (%s). The doctor takes a look at the bell." % ", ".join(inj_l),
-			"Damage is written on {Ls}: %s. Every clean shot makes it worse." % ", ".join(inj_l)])
+			"There is swelling building on {Ls} now: %s, and his corner works on it frantically between rounds." % ", ".join(inj_l),
+			"{Ls}'s face is marking up badly (%s), and the doctor takes a look at the bell." % ", ".join(inj_l),
+			"Damage is written on {Ls}: %s, and every clean shot makes it worse." % ", ".join(inj_l)])
 	elif float(ctx.stam_l) < 32.0:
 		extra_t = _pick_template(f, [
 			"{Ls}'s legs look heavy. His corner begs him to hold his feet and punch with {W}.",
@@ -1679,6 +1851,7 @@ func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 		var sw = by_id(winner)
 		if not sw.is_empty() and int(sw.div) != fight_div:
 			sw.div = fight_div
+			_index_dirty = true
 			add_news("👑 %s conquers a new division: %s!" % [sw.name, DIVISIONS[fight_div]])
 	# opinions of each other evolve
 	if int(a.brother_id) != b.id:
@@ -1715,9 +1888,39 @@ func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 			add_news("%s picked up an injury and needs %d weeks out." % [x.name, x.injured_weeks])
 		var brutal = winner != -1 and winner != x.id and method in ["KO", "TKO", "RTD"] and (kd_taken >= 2 or dmg_taken > 85.0)
 		_maybe_life_changing_injury(x, brutal)
+		_circuit_progress(x, winner == x.id, stakes)
 		if bool(x.get("farewell", false)) and not x.retired:
 			_retire_boxer(x, "farewell fight")
 	return res
+
+## Circuit graduation: regional -> national -> continental -> world.
+func _circuit_progress(x: Dictionary, won: bool, stakes: Array) -> void:
+	if x.retired: return
+	# Circuit title changes hands / is defended.
+	for st in stakes:
+		if String(st).ends_with(" Title") and won:
+			var key = "%d|%s" % [int(x.div), String(x.get("region", ""))]
+			if int(regional_champions.get(key, -1)) != int(x.id):
+				regional_champions[key] = int(x.id)
+				var acc = "%s %s Champion" % [String(x.get("region", "")), DIVISIONS[int(x.div)]]
+				if not x.accolades.has(acc): x.accolades.append(acc)
+				add_news("🗺️ %s %s is the new %s %s circuit champion!" % [flag_of(x.nation), x.name, String(x.get("region", "")), DIVISIONS[int(x.div)]])
+	if won:
+		x.circuit_wins = int(x.get("circuit_wins", 0)) + 1
+	var lvl = circuit_of(x)
+	if lvl >= 3: return
+	var r = rank_of(x)
+	var promote = false
+	if lvl == 0 and (int(x.circuit_wins) >= 3 or r <= 20): promote = true
+	elif lvl == 1 and (int(x.circuit_wins) >= 6 or r <= 15): promote = true
+	elif lvl == 2 and (int(x.circuit_wins) >= 9 or r <= 10 or is_champion(x)): promote = true
+	if is_elite_amateur(x) and total_fights(x) <= 6: promote = true
+	if promote:
+		x.circuit = lvl + 1
+		add_news("🗺️ %s %s graduates to %s level%s." % [flag_of(x.nation), x.name, CIRCUITS[lvl + 1],
+			" — the world opens up" if lvl + 1 == 3 else " — a wider map of opponents"])
+		if x.mine:
+			x.morale = clampi(int(x.morale) + 8, 0, 100)
 
 ## --- Weekly world simulation ---
 func _apply_diet(b: Dictionary) -> int:
@@ -1731,15 +1934,17 @@ func _apply_diet(b: Dictionary) -> int:
 	var div = int(b.div)
 	if int(b.get("booked_bout", -1)) != -1:
 		return int(info.cost) if b.mine else 0 # camp weight is managed, no division hop mid-booking
-	if div < 7 and float(b.weight_kg) > float(DIV_LIMITS[div]) + 0.6:
+	if div < DIVISIONS.size() - 1 and float(b.weight_kg) > float(DIV_LIMITS[div]) + 0.6:
 		var was_champ = is_champion(b)
 		b.div = div + 1
+		_index_dirty = true
 		b.points = maxf(0.0, float(b.points) * 0.55)
 		add_news("⚖️ %s outgrows %s at %.1fkg and moves up to %s." % [b.name, DIVISIONS[div], b.weight_kg, DIVISIONS[b.div]])
 		_strip_title_at(div, b)
 	elif div > 0 and float(b.weight_kg) < float(DIV_LIMITS[div - 1]) - 0.6:
 		var was_champ2 = is_champion(b)
 		b.div = div - 1
+		_index_dirty = true
 		b.points = maxf(0.0, float(b.points) * 0.7)
 		add_news("⚖️ %s makes %.1fkg and drops to %s." % [b.name, b.weight_kg, DIVISIONS[b.div]])
 		_strip_title_at(div, b)
@@ -1817,7 +2022,7 @@ func advance_week() -> void:
 	_run_weekly_card(due)
 	# Keep the calendar full weeks ahead.
 	var guard = 0
-	while booked_bouts.size() < 26 and guard < 30:
+	while booked_bouts.size() < 28 and guard < 36:
 		guard += 1
 		if not _schedule_cpu_bout(rng.randi_range(3, 9)): break
 	_outside_life_week()
@@ -1861,6 +2066,9 @@ func _pick_opponent(x: Dictionary, pool: Array) -> Dictionary:
 		if bool(challenge_check(x, y).ok) or bool(challenge_check(y, x).ok):
 			cands.append(y)
 	if cands.is_empty(): return {}
+	if circuit_of(x) <= 1:
+		var locals: Array = cands.filter(func(c): return String(c.get("region", "")) == String(x.get("region", "")))
+		if not locals.is_empty(): return locals[rng.randi() % locals.size()]
 	return cands[rng.randi() % cands.size()]
 
 func _run_weekly_card(due: Array = []) -> void:
@@ -1935,7 +2143,7 @@ func _run_weekly_card(due: Array = []) -> void:
 	divs.shuffle()
 	var billing_queue = ["MAIN EVENT", "CO-MAIN EVENT"]
 	for d in divs:
-		if card.bouts.size() >= 9: break
+		if card.bouts.size() >= 8: break
 		var pool: Array = []
 		for b in rankings(d):
 			if not b.mine and available(b) and not fought.has(b.id): pool.append(b)
@@ -2175,6 +2383,9 @@ func generate_cpu_offer(force: bool = false) -> Dictionary:
 		if stakes.any(func(z): return BODIES.has(z)) and kind != "World Title Shot":
 			kind = "World Title Shot" if is_champion(opp) else "Title Defence"
 			mult = rng.randf_range(1.3, 1.9)
+		elif stakes.any(func(z): return String(z).ends_with(" Title")):
+			kind = "Regional Title"
+			mult = rng.randf_range(0.9, 1.3)
 		elif not stakes.is_empty():
 			kind = "Regional Title"
 			mult = rng.randf_range(1.1, 1.5)
@@ -2422,7 +2633,20 @@ func recruits() -> Array:
 			var b: Dictionary = r[i]
 			if not b.mine and int(b.banned_weeks) == 0: out.append(b)
 	out.shuffle()
+	if String(settings.get("start_level", "Regional")) == "Regional":
+		# Local prospects first: a regional gym signs regional men.
+		out.sort_custom(func(x, y): return circuit_of(x) < circuit_of(y))
 	return out.slice(0, 24)
+
+## Signing/creating under a Regional start puts your man on his home
+## circuit whatever his old standing, unless he is a champion/elite.
+func apply_start_level(b: Dictionary) -> void:
+	b["region"] = region_of(String(b.nation))
+	if String(settings.get("start_level", "Regional")) == "Regional" and not is_champion(b) and not is_elite_amateur(b):
+		b.circuit = 0
+		b.circuit_wins = 0
+	elif String(settings.get("start_level", "Regional")) == "National" and not is_champion(b):
+		b.circuit = mini(circuit_of(b), 1)
 
 func my_stable() -> Array:
 	var out: Array = []
@@ -2436,7 +2660,7 @@ func save_game(path: String = "user://canvas_slot1.json") -> bool:
 		"save_name": save_name, "next_id": next_id, "champions": champions,
 		"news": news, "boxers": boxers, "cards": cards, "tournaments": tournaments,
 		"mandatories": mandatories, "tournament_counter": tournament_counter,
-		"oldest_champion": oldest_champion, "version": "1.6G",
+		"oldest_champion": oldest_champion, "version": "1.7", "regional_champions": regional_champions,
 		"booked_bouts": booked_bouts, "custom_belts": custom_belts,
 		"custom_venues": custom_venues, "promoters": promoters, "offers": offers,
 		"next_bout_id": next_bout_id, "settings": settings, "ppv_counter": ppv_counter}
@@ -2509,18 +2733,27 @@ func load_game(path: String = "user://canvas_slot1.json") -> bool:
 	for b in boxers:
 		_normalise_boxer(b)
 	_fix_name_nations()
+	regional_champions = {}
+	for k in (data.get("regional_champions", {}) as Dictionary).keys():
+		regional_champions[String(k)] = int(data.regional_champions[k])
+	var migrated_17 = _migrate_to_17(data)
 	champions = {}
 	var old_format = false
 	for k in data.champions.keys():
 		var v: Variant = data.champions[k]
 		if typeof(v) == TYPE_DICTIONARY:
-			champions[int(k)] = {}
 			for belt in v.keys():
-				champions[int(k)][String(belt)] = int(v[belt])
+				var holder = by_id(int(v[belt]))
+				# Pre-1.7 champions follow their man to his new division.
+				var nd = int(holder.div) if (migrated_17 and not holder.is_empty()) else int(k)
+				if not champions.has(nd): champions[nd] = {}
+				if not champions[nd].has(String(belt)):
+					champions[nd][String(belt)] = int(v[belt])
 		else:
 			old_format = true
 			champions[int(k)] = {"WCB": int(v)}
-	if old_format:
+	if old_format or migrated_17:
+		# Crown every missing belt so all 18 divisions have champions.
 		# v1.1 single champion becomes WCB holder; other bodies crown top contenders
 		for d in DIVISIONS.size():
 			if not champions.has(d): champions[d] = {}
@@ -2533,6 +2766,8 @@ func load_game(path: String = "user://canvas_slot1.json") -> bool:
 			for ri in REGIONAL_BELTS.size():
 				if ranked.size() > 4 + ri * 3:
 					champions[d][REGIONAL_BELTS[ri]] = ranked[4 + ri * 3].id
+	if regional_champions.is_empty():
+		_crown_regional_champions()
 	# rebuild belt lists from the champions table so they can never disagree
 	for b in boxers:
 		b.belts = belts_of(b)
@@ -2560,6 +2795,55 @@ func load_game(path: String = "user://canvas_slot1.json") -> bool:
 	for b in boxers:
 		if booked_bout_of(b).is_empty():
 			b.booked_bout = -1; b.booked_opp = -1; b.booked_abs = 0
+	return true
+
+## v1.7 migration: eight divisions become eighteen. Every man is
+## redistributed by his actual weight (a 52kg "flyweight" is really a
+## super flyweight), thin new divisions are filled with fresh pros,
+## and circuit levels are assigned by standing. Your stable keeps its
+## level; nobody in it is demoted to the regional circuit.
+func _migrate_to_17(data: Dictionary) -> bool:
+	if String(data.get("version", "")) == "1.7":
+		return false
+	for b in boxers:
+		b.div = div_for_weight(float(b.weight_kg))
+		b["region"] = region_of(String(b.nation))
+	for cb in custom_belts:
+		if int(cb.get("div", -1)) >= 0 and int(cb.div) < OLD_DIV_MAP.size():
+			cb["div"] = OLD_DIV_MAP[int(cb.div)]
+	for bout in booked_bouts:
+		if int(bout.get("div", 0)) < OLD_DIV_MAP.size():
+			bout["div"] = OLD_DIV_MAP[int(bout.get("div", 0))]
+	for t in tournaments:
+		if int(t.get("div", 0)) < OLD_DIV_MAP.size():
+			t["div"] = OLD_DIV_MAP[int(t.get("div", 0))]
+	var new_mand: Dictionary = {}
+	for k in mandatories.keys():
+		var parts = String(k).split(":")
+		if parts.size() == 2 and int(parts[0]) < OLD_DIV_MAP.size():
+			new_mand["%d:%s" % [OLD_DIV_MAP[int(parts[0])], parts[1]]] = mandatories[k]
+	mandatories = new_mand
+	# Fill the new divisions so every class has a living rankings list.
+	for d in DIVISIONS.size():
+		var have = 0
+		for b in boxers:
+			if int(b.div) == d and not b.retired: have += 1
+		var target = int(DIV_POOL[d]) - 4
+		while have < target:
+			var nb = make_boxer(d, rng.randf_range(0.05, 0.92), rng.randi_range(19, 36))
+			for body in BODIES:
+				nb.body_points[body] = float(nb.points) + rng.randf_range(-18.0, 18.0)
+			boxers.append(nb)
+			have += 1
+	for d in DIVISIONS.size():
+		var ranked_all = rankings(d)
+		for i in ranked_all.size():
+			var frac = float(i) / float(maxi(1, ranked_all.size()))
+			var lvl = 3 if frac < 0.35 else (2 if frac < 0.55 else (1 if frac < 0.78 else 0))
+			if bool(ranked_all[i].get("mine", false)):
+				lvl = maxi(lvl, 2)
+			ranked_all[i].circuit = lvl
+	add_news("🗺️ The sport expands to eighteen weight classes, bridgerweight included, and regional circuits open in every corner of the world. Rankings have been redrawn by weight.")
 	return true
 
 ## Hotfix 1.3h migration: older saves can hold AI boxers whose name came
@@ -2590,6 +2874,7 @@ func _fix_name_nations() -> void:
 		if bro.is_empty(): continue
 		if bool(b.get("mine", false)) or bool(bro.get("mine", false)): continue
 		bro.nation = b.nation
+		bro["region"] = region_of(String(b.nation))
 		var pool2: Dictionary = NAME_POOL[String(b.nation)]
 		var bro_first = first_of(String(bro.name))
 		if not pool2.first.has(bro_first): bro_first = random_first(String(b.nation))
@@ -2609,14 +2894,16 @@ func _normalise_boxer(b: Dictionary) -> void:
 		"custom_belts": [], "former_champion": false,
 		"am_wins": 0, "am_losses": 0, "am_medal": "", "am_titles": 0, "pedigree": 0,
 		"damage": 0.0, "training_injuries": 0, "unavailable_weeks": 0, "life_events": 0,
-		"farewell": false, "forced_retirement": "", "investigated": false}
+		"farewell": false, "forced_retirement": "", "investigated": false,
+		"region": "", "circuit": 3, "circuit_wins": 0}
 	for k in defaults.keys():
 		if not b.has(k): b[k] = defaults[k]
 	if not b.has("personality"):
 		b["personality"] = {"aggression": int(b.attrs.get("aggression", 50)), "discipline": 50,
 			"confidence": 50, "loyalty": 50, "temper": 50}
-	for k in ["id","div","age","wins","losses","draws","kos","ncs","morale","fitness","potential","peak_age","injured_weeks","rest_weeks","earnings","appeal","contract_weeks","brother_id","ped_weeks","banned_weeks","tests_passed","commitment","earnings_year","earnings_prev","year_wins","year_kos","year_title_wins","awards","tournament_wins","booked_bout","booked_opp","booked_abs","fights_year","last_fight_abs","promoter_id","am_wins","am_losses","am_titles","pedigree","training_injuries","unavailable_weeks","life_events"]:
+	for k in ["id","div","age","wins","losses","draws","kos","ncs","morale","fitness","potential","peak_age","injured_weeks","rest_weeks","earnings","appeal","contract_weeks","brother_id","ped_weeks","banned_weeks","tests_passed","commitment","earnings_year","earnings_prev","year_wins","year_kos","year_title_wins","awards","tournament_wins","booked_bout","booked_opp","booked_abs","fights_year","last_fight_abs","promoter_id","am_wins","am_losses","am_titles","pedigree","training_injuries","unavailable_weeks","life_events","circuit","circuit_wins"]:
 		b[k] = int(b[k])
+	if String(b.get("region", "")) == "": b["region"] = region_of(String(b.nation))
 	b.points = float(b.points)
 	b.weight_kg = float(b.weight_kg)
 	b.height_cm = float(b.height_cm)

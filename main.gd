@@ -2,12 +2,17 @@ extends Control
 ## CANVAS - Boxing Management. Portrait mobile UI, all built in code.
 
 const SimScript := preload("res://sim.gd")
+const DIV_SHORT := ["Minimum", "Lt Fly", "Fly", "Sup Fly", "Bantam", "Sup Bantam",
+	"Feather", "Sup Feather", "Light", "Sup Light", "Welter", "Sup Welter",
+	"Middle", "Sup Middle", "Lt Heavy", "Cruiser", "Bridger", "Heavy"]
 const SLOT_PATHS := ["user://canvas_slot1.json", "user://canvas_slot2.json", "user://canvas_slot3.json"]
 var sim: Sim
 var screen: String = "title"
 var in_game: bool = false
 var current_slot: int = 0
-var sel_div: int = 7
+var sel_div: int = 17
+var sel_scope: String = "World"
+var sel_region: String = "Greece & Balkans"
 var sel_boxer: int = -1
 var fight: Dictionary = {}
 var my_tactic: String = "Balanced"
@@ -19,7 +24,7 @@ var count_step: int = 99 # knockdown count reveal (99 = fully shown)
 var count_timer: float = 0.0
 var count_round_seen: int = -1
 var pending_career_name: String = ""
-var career_cfg: Dictionary = {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard"}
+var career_cfg: Dictionary = {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional"}
 
 var header: Label
 var content: VBoxContainer
@@ -401,7 +406,7 @@ func _screen_title() -> void:
 		pending_new_slot = -2
 		screen = "slots"; refresh()))
 	content.add_child(_button("❓  How to Play", func() -> void: screen = "howto"; refresh()))
-	var ver = _label("v1.6G", 20, DIM)
+	var ver = _label("v1.7", 20, DIM)
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	content.add_child(ver)
 
@@ -451,6 +456,10 @@ func _screen_settings() -> void:
 	_option_row("PED testing", ["Relaxed", "Standard", "Strict"],
 		["Relaxed", "Standard", "Strict"].find(String(career_cfg.ped_testing)),
 		func(i: int) -> void: career_cfg.ped_testing = ["Relaxed", "Standard", "Strict"][i])
+	_option_row("Start level", ["🗺️ Regional — fight around home first", "National — wider map", "Continental", "🌍 World — anywhere from day one"],
+		Sim.CIRCUITS.find(String(career_cfg.get("start_level", "Regional"))),
+		func(i: int) -> void: career_cfg.start_level = Sim.CIRCUITS[i])
+	content.add_child(_label("Regional start: your fighters begin on their home circuit (a Greek fights Greeks, Albanians and Turks around the Balkans) for local money in local halls. Win to graduate National, then Continental, then World.", 22, DIM))
 	content.add_child(_button("🔔 Start Career — %d%s" % [int(career_cfg.start_year), " • BARE KNUCKLE" if bool(career_cfg.bare_knuckle) else ""],
 		func() -> void: _new_career(pending_new_slot, pending_career_name), Color(0.16, 0.35, 0.20)))
 	content.add_child(_button("← Back", func() -> void: screen = "slots"; refresh()))
@@ -496,6 +505,8 @@ func _screen_howto() -> void:
 		"👊 Bare knuckle means five two-minute rounds, no gloves, legal clinch work, more cuts, more knockouts, more injuries.",
 		"🧑‍⚖️ Every fight has a named referee. Strict refs stop fights early, deduct points fast and count hurt men out sooner. Lenient refs let them fight.",
 		"👋 You can recommend a stable fighter retire, with or without a farewell fight. He may refuse. Accumulated damage and training injuries can also force a rare life-changing retirement.",
+		"⚖️ All eighteen weight classes, minimumweight to heavyweight, bridgerweight (224lb) included between cruiserweight and heavyweight. Diet moves men between neighbouring divisions.",
+		"🗺️ Regional circuits: every fighter has a home region. On a Regional start your men fight around home for small purses in local halls, chase the circuit title, and graduate National → Continental → World as they win. Check the Regional tab in Rankings.",
 		"🌃 Outside life can wreck or inspire a career: accidents, arrests, investigations, overturned results, fame and family. Promoters even trade fighters between stables, and superfights headline numbered PPVs.",
 	]
 	for l in lines:
@@ -513,10 +524,11 @@ func boxer_line(b: Dictionary) -> String:
 	var banned = " 🚫BANNED %dw" % int(b.banned_weeks) if int(b.banned_weeks) > 0 else ""
 	var undef = " 🔥UNDEFEATED" if sim.is_undefeated(b) and int(b.wins) >= 8 else ""
 	var booked = " 📅BOOKED" if int(b.get("booked_bout", -1)) != -1 else ""
-	return "#%d %s %s%s%s%s%s%s\n%s, %d, %s • %s • %s • OVR %d • %d-%d-%d (%d KO)" % [
+	return "#%d %s %s%s%s%s%s%s\n%s, %d, %s • %s • %s • OVR %d • %d-%d-%d (%d KO)\n🗺️ %s circuit • %s" % [
 		sim.rank_of(b), sim.flag_of(b.nation), b.name, nick, champ, banned, undef, booked,
 		b.nation, b.age, b.stance, sim.style_of(b), sim.tier_of(b), sim.overall(b),
-		b.wins, b.losses, b.draws, b.kos]
+		b.wins, b.losses, b.draws, b.kos,
+		sim.circuit_label(b), String(b.get("region", sim.region_of(String(b.nation))))]
 
 func _screen_stable() -> void:
 	content.add_child(_label("Your Stable", 34, GOLD))
@@ -547,18 +559,60 @@ func _screen_stable() -> void:
 func _screen_ranks() -> void:
 	content.add_child(_label("Rankings", 34, GOLD))
 	var grid = GridContainer.new()
-	grid.columns = 2
+	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 6)
 	grid.add_theme_constant_override("v_separation", 6)
 	content.add_child(grid)
 	for d in Sim.DIVISIONS.size():
 		var dd = d
-		var b = _button(Sim.DIVISIONS[d], func() -> void: sel_div = dd; refresh(),
+		var b = _button(DIV_SHORT[d], func() -> void: sel_div = dd; refresh(),
 			Color(0.35, 0.28, 0.10) if d == sel_div else PANEL)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(b)
-	var limit = "no limit" if sel_div == 7 else "limit %.1fkg" % float(Sim.DIV_LIMITS[sel_div])
+	var limit = "no limit" if sel_div == Sim.DIVISIONS.size() - 1 else "limit %dlb / %.1fkg" % [int(Sim.DIV_LIMITS_LB[sel_div]), float(Sim.DIV_LIMITS[sel_div])]
 	content.add_child(_label("%s (%s)" % [Sim.DIVISIONS[sel_div], limit], 30, GOLD))
+	var sgrid = GridContainer.new()
+	sgrid.columns = 2
+	sgrid.add_theme_constant_override("h_separation", 6)
+	sgrid.add_theme_constant_override("v_separation", 6)
+	content.add_child(sgrid)
+	for scope_opt in ["World", "Regional"]:
+		var so: String = scope_opt
+		var sb = _button("🌍 World rankings" if so == "World" else "🗺️ Regional circuit", func() -> void: sel_scope = so; refresh(),
+			Color(0.35, 0.28, 0.10) if sel_scope == so else PANEL)
+		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sgrid.add_child(sb)
+	if sel_scope == "Regional":
+		var rgrid = GridContainer.new()
+		rgrid.columns = 2
+		rgrid.add_theme_constant_override("h_separation", 6)
+		rgrid.add_theme_constant_override("v_separation", 6)
+		content.add_child(rgrid)
+		for region_opt in Sim.REGIONS:
+			var ro: String = region_opt
+			var rb = _button(ro, func() -> void: sel_region = ro; refresh(),
+				Color(0.35, 0.28, 0.10) if sel_region == ro else PANEL)
+			rb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			rb.add_theme_font_size_override("font_size", 22)
+			rgrid.add_child(rb)
+		var rc = sim.regional_champion(sel_div, sel_region)
+		var rcv = _panel()
+		rcv.add_child(_label("🗺️ %s %s circuit champion" % [sel_region, Sim.DIVISIONS[sel_div]], 26, GOLD))
+		if rc.is_empty():
+			rcv.add_child(_label("No local fighters in this division yet.", 23, DIM))
+		else:
+			rcv.add_child(_label("%s %s • %d-%d-%d (%d KO) • %s circuit" % [sim.flag_of(rc.nation), rc.name, rc.wins, rc.losses, rc.draws, rc.kos, sim.circuit_label(rc)], 24, GOLD))
+			var rcid: int = rc.id
+			rcv.add_child(_button("View champion", func() -> void: sel_boxer = rcid; screen = "boxer"; refresh()))
+		var rr = sim.regional_rankings(sel_div, sel_region)
+		content.add_child(_label("%s rankings — %d local fighters" % [sel_region, rr.size()], 24, DIM))
+		for i in mini(20, rr.size()):
+			var rb2: Dictionary = rr[i]
+			var rv = _panel()
+			rv.add_child(_label("#%d regional • " % (i + 1) + boxer_line(rb2) + ("  [YOURS]" if rb2.mine else ""), 24, GOLD if rb2.mine else TXT))
+			var rid: int = rb2.id
+			rv.add_child(_button("View", func() -> void: sel_boxer = rid; screen = "boxer"; refresh()))
+		return
 	var bgrid = GridContainer.new()
 	bgrid.columns = 3
 	bgrid.add_theme_constant_override("h_separation", 6)
@@ -600,13 +654,13 @@ func _screen_recruit() -> void:
 	for b in sim.recruits():
 		var v = _panel()
 		v.add_child(_label(boxer_line(b), 24))
-		v.add_child(_label("%s • Potential %d • Peak age %d" % [Sim.DIVISIONS[b.div], b.potential, b.peak_age], 22, DIM))
+		v.add_child(_label("%s • Potential %d • Peak age %d\n🗺️ %s • %s circuit%s" % [Sim.DIVISIONS[b.div], b.potential, b.peak_age, String(b.get("region", "")), sim.circuit_label(b), " — signs onto your regional circuit" if String(sim.settings.get("start_level", "Regional")) == "Regional" else ""], 22, DIM))
 		var fee = sim.signing_fee(b)
 		var id: int = b.id
 		v.add_child(_button("Sign for %s" % money_str(fee), func() -> void:
 			var bx = sim.by_id(id)
 			if sim.money >= fee:
-				sim.money -= fee; bx.mine = true
+				sim.money -= fee; bx.mine = true; sim.apply_start_level(bx)
 				sim.add_news("%s signs %s %s (%s) for %s." % [sim.gym_name, sim.flag_of(bx.nation), bx.name, Sim.DIVISIONS[bx.div], money_str(fee)])
 				autosave()
 			else:
@@ -722,7 +776,7 @@ var create_state: Dictionary = {}
 
 func _screen_create() -> void:
 	if create_state.is_empty():
-		create_state = {"name": "", "nick": "", "nation": 0, "div": 4, "age": 20,
+		create_state = {"name": "", "nick": "", "nation": 0, "div": 10, "age": 20,
 			"stance": 0, "attrs": {}, "personality": {}, "am_wins": 20, "am_losses": 5, "am_medal": 0}
 		for k in Sim.ATTRS: create_state.attrs[k] = 50
 		for k in Sim.PERSONALITY: create_state.personality[k] = 50
@@ -738,7 +792,11 @@ func _screen_create() -> void:
 	for n in sim.NATIONS:
 		nation_labels.append("%s %s" % [sim.flag_of(n), n])
 	_option_row("Nationality", nation_labels, create_state.nation, func(i: int) -> void: create_state.nation = i)
-	_option_row("Division", Sim.DIVISIONS, create_state.div, func(i: int) -> void: create_state.div = i)
+	var div_labels: Array = []
+	for d in Sim.DIVISIONS.size():
+		div_labels.append("%s (%s)" % [Sim.DIVISIONS[d], "200lb+" if d == Sim.DIVISIONS.size() - 1 else "%dlb" % int(Sim.DIV_LIMITS_LB[d])])
+	_option_row("Division", div_labels, create_state.div, func(i: int) -> void: create_state.div = i)
+	content.add_child(_label("🗺️ Home region follows nationality. On a Regional start he fights around home first and graduates by winning.", 22, DIM))
 	_option_row("Stance", ["Orthodox", "Southpaw"], create_state.stance, func(i: int) -> void: create_state.stance = i)
 	_slider_row("Age (any age)", 15, 70, create_state.age, func(v: float) -> void: create_state.age = int(v))
 	content.add_child(_label("⚠️ Extreme ages are allowed. A 15-year-old is a child in a man's sport and a 60-year-old will decline fast. Your call.", 22, RED))
@@ -805,6 +863,7 @@ func _screen_create() -> void:
 		b.appeal = clampi(int(b.appeal) + (25 if sim.is_elite_amateur(b) else 0), 20, 99)
 		b.potential = clampi(sim.overall(b) + 14, 50, 99)
 		b.mine = true
+		sim.apply_start_level(b)
 		sim.boxers.append(b)
 		sim.add_news("%s unveils new signing %s %s at %s." % [sim.gym_name, sim.flag_of(nation), b.name, Sim.DIVISIONS[b.div]])
 		create_state = {}
@@ -880,6 +939,7 @@ func _screen_boxer() -> void:
 	var height_in = float(b.height_cm) / 2.54
 	var feet = int(height_in) / 12
 	var inches = height_in - float(feet * 12)
+	content.add_child(_label("🗺️ %s circuit • Home region: %s • Circuit wins: %d%s" % [sim.circuit_label(b), String(b.get("region", sim.region_of(String(b.nation)))), int(b.get("circuit_wins", 0)), " • 🏆 Circuit champion" if not sim.regional_champion(int(b.div), String(b.get("region", ""))).is_empty() and int(sim.regional_champion(int(b.div), String(b.get("region", ""))).id) == int(b.id) else ""], 24, GOLD))
 	content.add_child(_label("%s • Age %d (peak %d) • Potential %d\nDominant hand: %s • Weight %d st. %d lb. (%d lb.)\nHeight %d' %.1f\" • Reach %.1f\"\nFitness %d%% • Morale %d%% • Commitment %d%% • Appeal %d%%" % [
 		Sim.DIVISIONS[b.div], b.age, b.peak_age, b.potential, String(b.dominant_hand),
 		stones, lbs, int(round(lb)), feet, inches, float(b.reach_cm) / 2.54,
@@ -1070,7 +1130,7 @@ Damage load: %d • Training injuries: %d%s%s" % [
 					sim.move_division(b, int(b.div) - 1, "your call"); autosave(); refresh())
 				down_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				mv.add_child(down_btn)
-			if int(b.div) < 7:
+			if int(b.div) < Sim.DIVISIONS.size() - 1:
 				var up_btn = _button("⬆ Move up to %s" % Sim.DIVISIONS[int(b.div) + 1], func() -> void:
 					sim.move_division(b, int(b.div) + 1, "your call"); autosave(); refresh())
 				up_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
