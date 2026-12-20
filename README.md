@@ -28,6 +28,13 @@ ask you to allow installing from your browser/files app.
   titles, injuries, ageing, retirement, brothers, fighter opinions and
   grudges, tournaments, yearly awards, Hall of Fame and legacy records
 - Weekly fight cards at named venues, a living news feed, three save slots
+- v1.6G: amateur pedigree with Lomachenko-style fast-tracking, custom career
+  start year (1950-2026), bare-knuckle mode (5 x 2-minute rounds), named
+  referees with strict/lenient sensitivity, any-age custom boxers,
+  retirement recommendations and farewell fights, rare life-changing
+  injuries, outside-life events (accidents, law, investigations, overturned
+  results) with an off switch, promoter athlete exchanges and numbered PPV
+  superfights. Career settings are chosen when you start a career.
 
 ## Building
 

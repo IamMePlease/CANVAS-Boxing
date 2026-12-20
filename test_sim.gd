@@ -543,5 +543,88 @@ func _init() -> void:
 	assert(String(sim8.offers[0].kind) == String(offer4.kind), "offer kind persists")
 	assert(sim8.NATIONS.size() == sim7.NATIONS.size(), "nations persist")
 	print("V1.5 TESTS PASSED")
+	# ---------- v1.6G ----------
+	var sim9 = SimScript.new(777)
+	sim9.generate_world(40, {"start_year": 1956, "bare_knuckle": false, "ref_sensitivity": "Strict", "outside_life": true, "ped_testing": "Strict"})
+	assert(sim9.year == 1956, "custom start year")
+	assert(String(sim9.settings.ref_sensitivity) == "Strict", "ref setting stored")
+	# amateur pedigree exists, elite fast-track
+	var elites = 0
+	for b in sim9.boxers:
+		assert(b.has("am_wins") and b.has("pedigree"), "amateur fields")
+		if sim9.is_elite_amateur(b): elites += 1
+	print("elite amateurs=", elites)
+	var prospect: Dictionary = sim9.rankings(4)[30]
+	prospect.wins = 1; prospect.losses = 0; prospect.draws = 0; prospect.ncs = 0
+	prospect.history = []
+	prospect.am_wins = 396; prospect.am_losses = 1; prospect.am_medal = "Gold"; prospect.pedigree = 99
+	prospect.booked_bout = -1; prospect.injured_weeks = 0; prospect.rest_weeks = 0; prospect.banned_weeks = 0
+	var champ9: Dictionary = sim9.by_id(sim9.champion_of(4, "WCB"))
+	champ9.booked_bout = -1; champ9.injured_weeks = 0; champ9.rest_weeks = 0; champ9.banned_weeks = 0
+	var fast = sim9.challenge_check(prospect, champ9)
+	print("elite amateur title check: ", fast)
+	assert(bool(fast.ok), "elite amateur can challenge champion by 2nd fight")
+	# bare knuckle rules
+	var simb = SimScript.new(888)
+	simb.generate_world(40, {"start_year": 2026, "bare_knuckle": true, "ref_sensitivity": "Lenient", "outside_life": false, "ped_testing": "Relaxed"})
+	assert(simb.is_bare_knuckle(), "BK mode on")
+	assert(simb.rounds_for(simb.rankings(7)[0], simb.rankings(7)[1]) == 5, "BK 5 rounds")
+	assert(simb.div_name(7).begins_with("BK "), "BK division naming")
+	var bkf = simb.new_fight(simb.rankings(7)[0], simb.rankings(7)[1], 5)
+	assert(bool(bkf.bare_knuckle) and int(bkf.round_minutes) == 2, "BK fight 2-min rounds")
+	assert(String(bkf.referee) != "" and String(bkf.ref_sensitivity) != "", "referee assigned")
+	while not bkf.done:
+		simb.fight_round(bkf, "Pressure", "Pressure")
+	assert(int(bkf.round) <= 5, "BK fight ends within 5")
+	# outside life off: no life events over weeks
+	for i in 12: simb.advance_week()
+	var life_total = 0
+	for b in simb.boxers: life_total += int(b.get("life_events", 0))
+	assert(life_total == 0, "outside life disabled means no events")
+	# outside life on: events happen over time
+	var siml = SimScript.new(999)
+	siml.generate_world(40, {"start_year": 2026, "outside_life": true})
+	for i in 52: siml.advance_week()
+	var life_on = 0
+	for b in siml.boxers: life_on += int(b.get("life_events", 0))
+	print("outside life events in a year=", life_on)
+	assert(life_on >= 1, "outside life events occur when on")
+	# recommend retirement accept + farewell + decline path
+	var old_man: Dictionary = sim9.rankings(7)[20]
+	old_man.mine = true; old_man.age = 41; old_man.losses = 14; old_man.damage = 90.0
+	old_man.earnings = 5000000; old_man.booked_bout = -1
+	var rec9 = sim9.recommend_retirement(old_man, false, true)
+	assert(bool(rec9.accepted) and bool(old_man.retired), "retirement recommendation accepted")
+	var fare: Dictionary = sim9.rankings(7)[25]
+	fare.mine = true; fare.booked_bout = -1
+	var rec2 = sim9.recommend_retirement(fare, true, true)
+	assert(bool(rec2.accepted) and bool(fare.farewell) and not bool(fare.retired), "farewell fight agreed")
+	# life-changing injury forced retirement (forced via extreme damage loop)
+	var hurt: Dictionary = sim9.rankings(6)[10]
+	hurt.damage = 400.0; hurt.training_injuries = 30; hurt.age = 39
+	var forced = false
+	for i in 300:
+		if sim9._maybe_life_changing_injury(hurt, true):
+			forced = true
+			break
+	assert(forced and bool(hurt.retired), "life-changing injury forces retirement")
+	assert(String(hurt.forced_retirement) != "", "forced retirement recorded")
+	# promoter exchange
+	var exchanged = false
+	for i in 60:
+		if sim9._promoter_exchange():
+			exchanged = true
+			break
+	assert(exchanged, "promoter athlete exchange happens")
+	# referee sensitivity affects foul chance
+	var fouler: Dictionary = sim9.rankings(5)[5]
+	assert(sim9._foul_chance(fouler, "Pressure", "Strict") > sim9._foul_chance(fouler, "Pressure", "Lenient"), "strict ref calls more fouls")
+	# settings + pedigree persist save/load
+	assert(sim9.save_game("user://canvas_slot1.json"), "save v1.6G")
+	var sim10 = SimScript.new()
+	assert(sim10.load_game("user://canvas_slot1.json"), "load v1.6G")
+	assert(sim10.year == 1956 and String(sim10.settings.ref_sensitivity) == "Strict", "settings persist")
+	assert(sim10.by_id(int(prospect.id)).has("am_wins"), "amateur persists")
+	print("V1.6G TESTS PASSED")
 	print("ALL TESTS PASSED")
 	quit()

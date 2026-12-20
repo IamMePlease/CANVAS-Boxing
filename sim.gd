@@ -92,6 +92,10 @@ var promoters: Array = []
 var offers: Array = []
 var next_bout_id: int = 1
 var card_venue_override: Dictionary = {}
+var settings: Dictionary = {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard"}
+var ppv_counter: int = 0
+const REFEREES := ["Mills Lane Jr", "Kenny Bayless", "Tony Weeks", "Harvey Dock", "Steve Smoger", "Jack Reiss", "Victor Loughlin", "Howard Foster", "Giuseppe Quartarone", "Pawel Kardyni"]
+const REF_LEVELS := ["Lenient", "Standard", "Strict"]
 const PROMOTER_DEFS := [
 	["Silas Crowe", "The Showman", 95000000, 35], ["Viktor Dragan", "The Shark", 140000000, 72],
 	["Eddie Marlowe", "Old School", 60000000, 12], ["Rashid Al-Farsi", "The Prince", 300000000, 45],
@@ -108,6 +112,49 @@ func _init(seed_val: int = 0) -> void:
 		NATIONS.append(parts[0])
 		FLAGS[parts[0]] = parts[1]
 		NAME_POOL[parts[0]] = {"first": parts[2].split(","), "last": parts[3].split(",")}
+
+func default_settings() -> Dictionary:
+	return {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard"}
+
+func apply_settings(cfg: Dictionary) -> void:
+	settings = default_settings()
+	for k in cfg.keys(): settings[k] = cfg[k]
+	settings["start_year"] = clampi(int(settings.get("start_year", 2026)), 1950, 2026)
+	if not REF_LEVELS.has(String(settings.get("ref_sensitivity", "Standard"))): settings["ref_sensitivity"] = "Standard"
+	if not ["Relaxed", "Standard", "Strict"].has(String(settings.get("ped_testing", "Standard"))): settings["ped_testing"] = "Standard"
+
+func is_bare_knuckle() -> bool:
+	return bool(settings.get("bare_knuckle", false))
+
+func div_name(div: int) -> String:
+	return ("BK " + DIVISIONS[div]) if is_bare_knuckle() else DIVISIONS[div]
+
+func ref_factor(level: String = "") -> float:
+	var l = level if level != "" else String(settings.get("ref_sensitivity", "Standard"))
+	match l:
+		"Lenient": return 0.55
+		"Strict": return 1.75
+		_: return 1.0
+
+func assign_referee() -> Dictionary:
+	# Career setting is the house style; individual refs drift a notch either way.
+	var base = REF_LEVELS.find(String(settings.get("ref_sensitivity", "Standard")))
+	var idx = clampi(base + (rng.randi_range(-1, 1) if rng.randf() < 0.35 else 0), 0, 2)
+	return {"name": REFEREES[rng.randi() % REFEREES.size()], "sensitivity": REF_LEVELS[idx]}
+
+func amateur_label(b: Dictionary) -> String:
+	var medal = String(b.get("am_medal", ""))
+	var m = (" • " + medal + " medallist") if medal != "" else ""
+	return "Amateur %d-%d%s" % [int(b.get("am_wins", 0)), int(b.get("am_losses", 0)), m]
+
+func is_elite_amateur(b: Dictionary) -> bool:
+	return int(b.get("pedigree", 0)) >= 80
+
+func era_label() -> String:
+	if year < 1970: return "the old-school era of smoke-filled halls"
+	if year < 1990: return "the fifteen-round hangover era"
+	if year < 2010: return "the pay-per-view boom"
+	return "the modern streaming era"
 
 func flag_of(nation: String) -> String:
 	return String(FLAGS.get(nation, "🏳️"))
@@ -227,10 +274,34 @@ func make_boxer(div: int, tier: float, age: int, nation_override: String = "") -
 		"undisputed_divs": [], "tournament_wins": 0, "legacy_bonus": 0.0,
 		"booked_bout": -1, "booked_opp": -1, "booked_abs": 0, "fights_year": 0,
 		"last_fight_abs": -99, "promoter_id": -1, "custom_belts": [], "former_champion": false,
+		"am_wins": 0, "am_losses": 0, "am_medal": "", "am_titles": 0, "pedigree": 0,
+		"damage": 0.0, "training_injuries": 0, "unavailable_weeks": 0, "life_events": 0,
+		"farewell": false, "forced_retirement": "", "investigated": false,
 	}
 	var base_h = 163.0 + float(div) * 4.2
 	b["height_cm"] = base_h + rng.randf_range(-6.0, 9.0)
 	b["reach_cm"] = float(b["height_cm"]) + rng.randf_range(-4.0, 11.0)
+	# Amateur pedigree: most men had a modest unpaid career; a rare few
+	# arrive Lomachenko-style, hundreds of wins and a medal, and get fast-tracked.
+	var elite_chance = 0.015 + maxf(0.0, tier - 0.75) * 0.22
+	if rng.randf() < elite_chance:
+		b.am_wins = rng.randi_range(150, 396)
+		b.am_losses = rng.randi_range(1, 15)
+		b.am_medal = ["Gold", "Gold", "Silver", "Bronze"][rng.randi() % 4]
+		b.am_titles = rng.randi_range(2, 6)
+		b.pedigree = rng.randi_range(84, 99)
+		b.appeal = clampi(int(b.appeal) + 25, 20, 99)
+	elif rng.randf() < 0.16 + tier * 0.2:
+		b.am_wins = rng.randi_range(45, 140)
+		b.am_losses = rng.randi_range(4, 25)
+		b.am_medal = ["", "", "Bronze", "Silver"][rng.randi() % 4]
+		b.am_titles = rng.randi_range(0, 3)
+		b.pedigree = rng.randi_range(58, 82)
+	else:
+		b.am_wins = rng.randi_range(3, 55)
+		b.am_losses = rng.randi_range(2, 30)
+		b.pedigree = clampi(int(round(float(b.am_wins) * 0.7 - float(b.am_losses) * 0.5 + tier * 25.0)), 3, 62)
+	b.points = float(b.pedigree) * 0.55
 	next_id += 1
 	if age >= 23:
 		var fights = rng.randi_range(6, 30)
@@ -241,7 +312,7 @@ func make_boxer(div: int, tier: float, age: int, nation_override: String = "") -
 		if (tier > 0.72 and rng.randf() < 0.45) or (age <= 24 and tier > 0.5 and rng.randf() < 0.35):
 			b.wins = fights; b.losses = 0
 		b.kos = int(round(b.wins * clampf(float(attrs.power) / 130.0, 0.05, 0.8)))
-		b.points = float(b.wins) * 2.0 - float(b.losses) * 3.0 + tier * 60.0
+		b.points = float(b.wins) * 2.0 - float(b.losses) * 3.0 + tier * 60.0 + float(b.pedigree) * 0.35
 		# seeded bout history so the record page is full from day one
 		var kos_left = int(b.kos)
 		var wk = rng.randi_range(1, 52)
@@ -265,7 +336,11 @@ func make_boxer(div: int, tier: float, age: int, nation_override: String = "") -
 			if wk > 52: wk -= 52; yr += 1
 	return b
 
-func generate_world(per_division: int = 40) -> void:
+func generate_world(per_division: int = 40, career_settings: Dictionary = {}) -> void:
+	apply_settings(career_settings)
+	year = int(settings.start_year)
+	week = 1
+	ppv_counter = 0
 	boxers.clear(); champions.clear(); news.clear(); cards.clear(); tournaments.clear(); mandatories.clear()
 	booked_bouts.clear(); offers.clear(); next_bout_id = 1
 	_generate_promoters()
@@ -323,7 +398,13 @@ func generate_world(per_division: int = 40) -> void:
 		pr["stable"] = signed
 	for i in 18:
 		_schedule_cpu_bout(rng.randi_range(2, 9))
-	add_news("A new era begins. Four sanctioning bodies crown champions in all eight divisions.")
+	if is_bare_knuckle():
+		add_news("👊 BARE KNUCKLE: no gloves, five two-minute rounds, clinch fighting legal, cuts and knockouts everywhere. Four bodies crown BK champions in all eight divisions.")
+	else:
+		add_news("A new era begins in %d, %s. Four sanctioning bodies crown champions in all eight divisions." % [year, era_label()])
+	if not bool(settings.get("outside_life", true)):
+		add_news("🕊️ Outside-life events are off in this career. The ring is the only trouble.")
+	add_news("🧑‍⚖️ Referees this era: %s. Strict refs stop fights and deduct points sooner." % String(settings.ref_sensitivity))
 	add_news("🎩 The big promoters are circling. Superfights, purse bids and step-aside money will follow the money.")
 	add_news("📅 Bouts are booked weeks ahead. A fighter with a date cannot be challenged until he has fought.")
 
@@ -361,6 +442,15 @@ func champion_of(div: int, belt: String) -> int:
 	if typeof(v) != TYPE_DICTIONARY:
 		return int(v) if belt == "WCB" else -1
 	return int(v.get(belt, -1))
+
+func sync_belt_list(b: Dictionary) -> void:
+	# b.belts mirrors the champions table across every division, so a
+	# cross-division champion never desyncs from the table.
+	var out: Array = []
+	for d in DIVISIONS.size():
+		for body in BODIES:
+			if champion_of(d, body) == int(b.id) and not out.has(body): out.append(body)
+	b.belts = out
 
 func belts_of(b: Dictionary) -> Array:
 	var out: Array = []
@@ -414,6 +504,7 @@ func _award_belt(b: Dictionary, belt: String, div: int, seeded: bool = false) ->
 		champions[div][belt] = b.id
 		if not b.regional_belts.has(belt): b.regional_belts.append(belt)
 	_record_title(b, belt, div)
+	sync_belt_list(b)
 	if int(b.age) > int(oldest_champion.get("age", 0)) and BODIES.has(belt):
 		oldest_champion = {"name": b.name, "age": int(b.age), "div": DIVISIONS[div]}
 	if is_undisputed(b) and not b.undisputed_divs.has(DIVISIONS[div]):
@@ -425,7 +516,7 @@ func _award_belt(b: Dictionary, belt: String, div: int, seeded: bool = false) ->
 func _remove_belt(b: Dictionary, belt: String, div: int) -> void:
 	if champion_of(div, belt) == int(b.id):
 		champions[div].erase(belt)
-	b.belts.erase(belt)
+	sync_belt_list(b)
 	b.regional_belts.erase(belt)
 	b.custom_belts.erase(belt)
 
@@ -516,6 +607,8 @@ func purse_for(a: Dictionary, b: Dictionary) -> int:
 	elif is_undefeated(a) or is_undefeated(b):
 		base = int(base * 1.2)
 	base = int(base * (0.8 + float(a.appeal + b.appeal) / 500.0))
+	if is_elite_amateur(a) or is_elite_amateur(b): base = int(base * 1.35)
+	if is_bare_knuckle(): base = int(base * 0.85) # smaller purses, bigger spectacle
 	return base
 
 func brothers_refuse(a: Dictionary, b: Dictionary) -> bool:
@@ -526,7 +619,7 @@ func brothers_refuse(a: Dictionary, b: Dictionary) -> bool:
 	return la + lb >= 110
 
 func available(b: Dictionary) -> bool:
-	return not b.retired and int(b.injured_weeks) == 0 and int(b.rest_weeks) == 0 and int(b.banned_weeks) == 0 and int(b.get("booked_bout", -1)) == -1
+	return not b.retired and int(b.injured_weeks) == 0 and int(b.rest_weeks) == 0 and int(b.banned_weeks) == 0 and int(b.get("unavailable_weeks", 0)) == 0 and int(b.get("booked_bout", -1)) == -1
 
 func abs_week() -> int:
 	return year * 52 + week
@@ -556,6 +649,7 @@ func booked_bout_of(b: Dictionary) -> Dictionary:
 func unavailable_reason(b: Dictionary) -> String:
 	if b.retired: return "Retired"
 	if int(b.banned_weeks) > 0: return "🚫 Drug ban, %d wks left" % int(b.banned_weeks)
+	if int(b.get("unavailable_weeks", 0)) > 0: return "⚖️ Unavailable (outside life), %d wks" % int(b.unavailable_weeks)
 	if int(b.injured_weeks) > 0: return "🤕 Injured, %d wks out" % int(b.injured_weeks)
 	var bout = booked_bout_of(b)
 	if not bout.is_empty():
@@ -591,7 +685,8 @@ func challenge_check(a: Dictionary, b: Dictionary, superfight: bool = false) -> 
 			var eligible = body_rank <= 10 or mandatory_for(int(b.div), belt) == int(challenger.id) \
 				or not challenger.regional_belts.is_empty() or not challenger.custom_belts.is_empty() \
 				or bool(challenger.get("former_champion", false)) or not challenger.undisputed_divs.is_empty() \
-				or (is_undefeated(challenger) and int(challenger.wins) >= 12 and body_rank <= 15) or superfight
+				or (is_undefeated(challenger) and int(challenger.wins) >= 12 and body_rank <= 15) or superfight \
+				or (is_elite_amateur(challenger) and total_fights(challenger) <= 6)
 			if not eligible:
 				return {"ok": false, "reason": "🏆 %s is a %s ranked #%d with the %s. A world title shot needs a top-10 ranking, a regional belt, mandatory status, or an unbeaten run. Earn it first." % [challenger.name, tier_of(challenger), body_rank, belt], "rounds": 0, "kind": "", "stakes": stakes}
 		elif REGIONAL_BELTS.has(belt) and mini(ra, rb) > 20 and not superfight:
@@ -599,7 +694,8 @@ func challenge_check(a: Dictionary, b: Dictionary, superfight: bool = false) -> 
 	# Step-up limits: you climb the ladder, you do not teleport up it.
 	if not superfight:
 		var limit = 8
-		if ra <= 5: limit = 40
+		if is_elite_amateur(a) and total_fights(a) <= 6: limit = 40 # Lomachenko clause: pedigree buys the fast track
+		elif ra <= 5: limit = 40
 		elif ra <= 15: limit = 14
 		elif ra <= 25: limit = 11
 		if rb < ra - limit:
@@ -615,6 +711,7 @@ func challenge_check(a: Dictionary, b: Dictionary, superfight: bool = false) -> 
 	return {"ok": true, "reason": "", "rounds": rounds_for(a, b, stakes, superfight), "kind": kind, "stakes": stakes}
 
 func rounds_for(a: Dictionary, b: Dictionary, stakes: Array = [], superfight: bool = false) -> int:
+	if is_bare_knuckle(): return 5 # BKFC-style: five two-minute rounds, titles included
 	if superfight: return 12
 	for belt in stakes:
 		if BODIES.has(belt) or is_custom_belt(belt): return 12
@@ -796,6 +893,10 @@ func _empty_stats() -> Dictionary:
 
 func new_fight(a: Dictionary, b: Dictionary, rounds_total: int, stakes: Array = [], opts: Dictionary = {}) -> Dictionary:
 	if stakes.is_empty() and int(a.div) == int(b.div): stakes = stakes_for(a, b)
+	if not opts.has("referee"):
+		var ref = assign_referee()
+		opts["referee"] = ref.name
+		opts["ref_sensitivity"] = ref.sensitivity
 	return {"a": a.id, "b": b.id, "rounds_total": rounds_total, "round": 0,
 		"hp_a": 100.0, "hp_b": 100.0, "stam_a": 100.0, "stam_b": 100.0,
 		"score_a": 0, "score_b": 0, "kd_a": 0, "kd_b": 0, "log": [],
@@ -808,7 +909,9 @@ func new_fight(a: Dictionary, b: Dictionary, rounds_total: int, stakes: Array = 
 		"bias_id": int(opts.get("bias_id", -1)), "superfight": bool(opts.get("superfight", false)),
 		"kind": String(opts.get("kind", "")), "commentary_used": [], "last_count": {},
 		"count_log": [], "kd_round_a": 0, "kd_round_b": 0, "momentum": 0.0,
-		"three_kd_rule": bool(opts.get("three_kd_rule", true)), "count_out": false}
+		"three_kd_rule": bool(opts.get("three_kd_rule", true)), "count_out": false,
+		"bare_knuckle": is_bare_knuckle(), "round_minutes": 2 if is_bare_knuckle() else 3,
+		"referee": String(opts.get("referee", "")), "ref_sensitivity": String(opts.get("ref_sensitivity", ""))}
 
 func punch_totals(stats: Dictionary) -> Array:
 	var landed = 0
@@ -863,14 +966,14 @@ func _eff(b: Dictionary, stam: float) -> float:
 	var ped = 1.07 if bool(b.ped_using) else 1.0
 	return float(overall(b)) * fit * mor * conf * ped * (0.55 + 0.45 * stam / 100.0)
 
-func _foul_chance(b: Dictionary, tactic: String) -> float:
+func _foul_chance(b: Dictionary, tactic: String, ref_level: String = "") -> float:
 	# uncommon: roughly 0.4%-1.6% per round depending on temper/discipline
 	var c = 0.004
 	c += float(b.personality.temper) / 100.0 * 0.008
 	c += float(b.personality.aggression) / 100.0 * 0.004
 	c -= float(b.personality.discipline) / 100.0 * 0.006
 	if tactic == "Pressure" or tactic == "All-Out Pace": c += 0.003
-	return clampf(c, 0.001, 0.02)
+	return clampf(c * ref_factor(ref_level), 0.0005, 0.035)
 
 ## Pick a commentary template not yet used in this fight (no repeated lines).
 func _pick_template(f: Dictionary, templates: Array) -> String:
@@ -901,6 +1004,8 @@ func _knockdown_count(f: Dictionary, down: Dictionary, dmg: float, hp: float, st
 	var rise_prob = clampf(0.99 - maxf(0.0, severity - 9.0) * 0.030 + (heart - 60.0) * 0.004 \
 		- maxf(0.0, 30.0 - hp) * 0.005, 0.22, 0.995)
 	if flash: rise_prob = maxf(rise_prob, 0.97)
+	# A strict referee counts a hurt man out sooner and waves off wobbly rises.
+	rise_prob = clampf(rise_prob - (ref_factor(String(f.get("ref_sensitivity", ""))) - 1.0) * 0.06, 0.15, 0.995)
 	var counted_out = rng.randf() > rise_prob
 	var rise_at = 10
 	if not counted_out:
@@ -1059,8 +1164,9 @@ func fight_round(f: Dictionary, tactic_a: String, tactic_b: String) -> String:
 	var atk_b = _eff(b, f.stam_b) + mb.atk - edge + rng.randf_range(-9.0, 9.0)
 	var def_a = float(a.attrs.defence) * 0.35 + ma.def
 	var def_b = float(b.attrs.defence) * 0.35 + mb.def
-	var dmg_to_b = maxf(0.0, (atk_a - def_b * 0.55) * 0.16) * (0.7 + float(a.attrs.power) / 160.0)
-	var dmg_to_a = maxf(0.0, (atk_b - def_a * 0.55) * 0.16) * (0.7 + float(b.attrs.power) / 160.0)
+	var bk_mult = 1.38 if bool(f.get("bare_knuckle", false)) else 1.0 # no gloves: every shot cuts and concusses more
+	var dmg_to_b = maxf(0.0, (atk_a - def_b * 0.55) * 0.16) * (0.7 + float(a.attrs.power) / 160.0) * bk_mult
+	var dmg_to_a = maxf(0.0, (atk_b - def_a * 0.55) * 0.16) * (0.7 + float(b.attrs.power) / 160.0) * bk_mult
 	f.body_b += dmg_to_b * ma.body; f.body_a += dmg_to_a * mb.body
 	f.hp_b -= dmg_to_b; f.hp_a -= dmg_to_a
 	f.stam_a = clampf(f.stam_a - (7.0 * ma.drain + f.body_a * 0.05) + float(a.attrs.stamina) * 0.035, 0.0, 100.0)
@@ -1169,16 +1275,18 @@ func fight_round(f: Dictionary, tactic_a: String, tactic_b: String) -> String:
 		var offender = a if side == 0 else b
 		var victim = b if side == 0 else a
 		var tactic = tactic_a if side == 0 else tactic_b
-		if rng.randf() < _foul_chance(offender, tactic):
+		if rng.randf() < _foul_chance(offender, tactic, String(f.get("ref_sensitivity", ""))):
 			var fname = foul_names[rng.randi() % foul_names.size()]
 			if side == 0: f.fouls_a += 1
 			else: f.fouls_b += 1
 			var count = int(f.fouls_a) if side == 0 else int(f.fouls_b)
-			if count >= 3 or rng.randf() < 0.08:
+			var ref_lvl = String(f.get("ref_sensitivity", "Standard"))
+			var dq_at = 2 if ref_lvl == "Strict" else (4 if ref_lvl == "Lenient" else 3)
+			if count >= dq_at or rng.randf() < 0.08 * ref_factor(ref_lvl):
 				if not f.done:
 					f.done = true; f.winner = victim.id; f.method = "DQ"
 				text += " %s is disqualified for %s! The crowd boos as %s's hand is raised." % [offender.name, fname, victim.name]
-			elif count == 2:
+			elif count >= (1 if String(f.get("ref_sensitivity", "Standard")) == "Strict" else 2):
 				if side == 0: f.deductions_a += 1
 				else: f.deductions_b += 1
 				_recalc_scores(f)
@@ -1186,7 +1294,7 @@ func fight_round(f: Dictionary, tactic_a: String, tactic_b: String) -> String:
 			else:
 				text += " The referee warns %s for %s. One more and points come off." % [offender.name, fname]
 			set_opinion(victim, offender.id, opinion_of(victim, offender.id) - 1)
-	if not f.done and rng.randf() < 0.004:
+	if not f.done and rng.randf() < 0.004 * (2.6 if bool(f.get("bare_knuckle", false)) else 1.0) * ref_factor(String(f.get("ref_sensitivity", ""))):
 		if f.round <= 4:
 			f.done = true; f.winner = -1; f.method = "NC"
 			text += " Accidental head clash opens a bad cut. The doctor waves it off: no contest."
@@ -1197,12 +1305,13 @@ func fight_round(f: Dictionary, tactic_a: String, tactic_b: String) -> String:
 			f.method = "Technical Decision" if f.winner != -1 else "Technical Draw"
 			text += " A cut from an accidental clash ends it early. We go to the cards."
 	if not f.done and f.round >= 3 and f.round < f.rounds_total:
-		var rtd_b = f.hp_b < 8.0 or (f.hp_b < 16.0 and f.stam_b < 8.0)
-		var rtd_a = f.hp_a < 8.0 or (f.hp_a < 16.0 and f.stam_a < 8.0)
-		if rtd_b and rng.randf() < 0.15:
+		var stop_hp = 14.0 if String(f.get("ref_sensitivity", "Standard")) == "Strict" else (4.0 if String(f.get("ref_sensitivity", "Standard")) == "Lenient" else 8.0)
+		var rtd_b = f.hp_b < stop_hp or (f.hp_b < stop_hp + 8.0 and f.stam_b < 8.0)
+		var rtd_a = f.hp_a < stop_hp or (f.hp_a < stop_hp + 8.0 and f.stam_a < 8.0)
+		if rtd_b and rng.randf() < 0.15 * ref_factor(String(f.get("ref_sensitivity", ""))):
 			f.done = true; f.winner = a.id; f.method = "RTD"
 			text += " %s's corner waves it off on the stool after round %d. He protested, but his corner had seen enough." % [b.name, f.round]
-		elif rtd_a and rng.randf() < 0.15:
+		elif rtd_a and rng.randf() < 0.15 * ref_factor(String(f.get("ref_sensitivity", ""))):
 			f.done = true; f.winner = b.id; f.method = "RTD"
 			text += " %s's corner waves it off on the stool after round %d. He protested, but his corner had seen enough." % [a.name, f.round]
 	var line = "R%d: %s" % [f.round, text]
@@ -1328,6 +1437,9 @@ func ped_test(b: Dictionary, post_fight: bool) -> bool:
 		b.tests_passed = int(b.tests_passed) + 1
 		return false
 	var detect = 0.45 if post_fight else 0.35
+	match String(settings.get("ped_testing", "Standard")):
+		"Relaxed": detect *= 0.45
+		"Strict": detect = clampf(detect * 1.6, 0.0, 0.9)
 	if rng.randf() >= detect:
 		return false
 	b.ped_using = false
@@ -1336,6 +1448,149 @@ func ped_test(b: Dictionary, post_fight: bool) -> bool:
 	b.morale = clampi(b.morale - 25, 0, 100)
 	add_news("💉 %s %s fails a drug test and is banned for %d weeks!" % [flag_of(b.nation), b.name, b.banned_weeks])
 	_strip_title(b, "failed drug test")
+	return true
+
+## Recommend retirement to a stable fighter. He weighs age, form, damage,
+## injuries, money earned and personality, then accepts or tells you no.
+## force_accept is for tests / farewell logic.
+func recommend_retirement(b: Dictionary, farewell_fight: bool = false, force_accept: bool = false) -> Dictionary:
+	if b.retired: return {"ok": false, "accepted": false, "msg": "Already retired."}
+	var score = 0.0
+	score += maxf(0.0, float(b.age) - 30.0) * 6.0
+	score += float(b.losses) * 2.5
+	score += float(b.get("damage", 0.0)) * 0.55
+	score += float(b.get("training_injuries", 0)) * 4.0
+	score += float(b.injured_weeks) * 2.0
+	if int(b.earnings) > 2000000: score += 18.0
+	elif int(b.earnings) > 500000: score += 9.0
+	score -= float(b.personality.confidence) * 0.35
+	score -= float(b.commitment) * 0.25
+	if is_champion(b): score -= 35.0
+	if is_undefeated(b) and int(b.wins) >= 8: score -= 20.0
+	var accept_prob = clampf(0.12 + score / 160.0, 0.03, 0.96)
+	var accepted = force_accept or rng.randf() < accept_prob
+	if not accepted:
+		b.morale = clampi(b.morale - 6, 0, 100)
+		add_news("🥊 You recommend retirement. %s shakes his head: \"I have got more in me.\" He fights on." % b.name)
+		return {"ok": true, "accepted": false, "msg": "%s refuses. He believes there is more in the tank." % b.name}
+	if farewell_fight and int(b.booked_bout) == -1 and not b.retired:
+		b.farewell = true
+		add_news("👋 %s agrees to retire after one farewell fight. Book him a send-off." % b.name)
+		return {"ok": true, "accepted": true, "farewell": true, "msg": "%s accepts, after one farewell fight." % b.name}
+	_retire_boxer(b, "recommended retirement")
+	return {"ok": true, "accepted": true, "farewell": false, "msg": "%s hangs up the gloves." % b.name}
+
+func _retire_boxer(b: Dictionary, reason: String) -> void:
+	if b.retired: return
+	b.retired = true
+	b.farewell = false
+	var bout = booked_bout_of(b)
+	if not bout.is_empty(): cancel_booking(bout, "retirement.")
+	var was_champ = is_champion(b) or not b.regional_belts.is_empty() or not b.custom_belts.is_empty()
+	if reason == "life-changing injury":
+		b.forced_retirement = reason
+		b.accolades.append("Career ended by a life-changing injury (%d)" % year)
+		add_news("🏥 Doctors force %s %s to retire after a life-changing injury. Record %d-%d (%d KO). The sport can be cruel." % [flag_of(b.nation), b.name, b.wins, b.losses, b.kos])
+	else:
+		add_news("👋 %s %s retires (%s) at %d with a record of %d-%d (%d KO). Amateur %d-%d." % [flag_of(b.nation), b.name, reason, b.age, b.wins, b.losses, b.kos, int(b.get("am_wins", 0)), int(b.get("am_losses", 0))])
+	if was_champ:
+		_strip_title(b, reason)
+	b.legacy_bonus = float(b.legacy_bonus) + 5.0
+
+## Rare, accumulated: brutal KOs, damage load, repeated training injuries,
+## age and bare-knuckle wear raise the risk. Never from one ordinary fight.
+func _maybe_life_changing_injury(b: Dictionary, brutal: bool) -> bool:
+	if b.retired: return false
+	var risk = 0.0004
+	risk += maxf(0.0, float(b.get("damage", 0.0)) - 55.0) * 0.00022
+	risk += float(b.get("training_injuries", 0)) * 0.0009
+	if brutal: risk += 0.006
+	if int(b.age) >= 35: risk += 0.002
+	if is_bare_knuckle(): risk *= 1.8
+	if rng.randf() >= risk: return false
+	_retire_boxer(b, "life-changing injury")
+	return true
+
+## Outside life: accidents, law, substances, family, fame. Toggleable.
+## Includes investigations and result-overturn reviews from the screenshots.
+func _outside_life_week() -> void:
+	if not bool(settings.get("outside_life", true)): return
+	# a couple of incidents a month across 320 men, weighted to fame/temper
+	if rng.randf() > 0.55: return
+	var pool: Array = []
+	for b in boxers:
+		if b.retired: continue
+		var w = 1.0 + float(b.appeal) / 60.0 + float(b.personality.temper) / 70.0 - float(b.personality.discipline) / 90.0
+		if is_champion(b): w += 2.0
+		if rng.randf() < w / 14.0: pool.append(b)
+	if pool.is_empty(): return
+	var b: Dictionary = pool[rng.randi() % pool.size()]
+	b.life_events = int(b.get("life_events", 0)) + 1
+	var roll = rng.randf()
+	if roll < 0.18:
+		var wks = rng.randi_range(4, 20)
+		b.injured_weeks = maxi(int(b.injured_weeks), wks)
+		b.fitness = clampi(b.fitness - 18, 5, 100)
+		add_news("🚑 %s %s is hurt in an accident outside the ring and faces %d weeks out. His team asks for privacy." % [flag_of(b.nation), b.name, wks])
+	elif roll < 0.36:
+		var wks2 = rng.randi_range(3, 16)
+		b.unavailable_weeks = maxi(int(b.get("unavailable_weeks", 0)), wks2)
+		b.appeal = clampi(b.appeal - 8, 5, 99)
+		add_news("⚖️ %s %s is held over an alleged driving offence. He is unavailable for %d weeks while lawyers argue. No verdict yet." % [flag_of(b.nation), b.name, wks2])
+	elif roll < 0.50:
+		b.investigated = true
+		add_news("🔍 BREAKING: the sanctioning bodies open an investigation into %s over an alleged illegal substance. No violation confirmed." % b.name)
+		if bool(b.ped_using) and rng.randf() < 0.65:
+			ped_test(b, true)
+		else:
+			add_news("🔍 The %s investigation closes with no violation found. His name is cleared, mostly." % b.name)
+			b.investigated = false
+	elif roll < 0.62:
+		# overturn review: a past loss to a PED cheat gets studied, sometimes removed
+		var fixed = false
+		for h in b.history:
+			if String(h.result) == "L" and rng.randf() < 0.5:
+				h["result"] = "NC"; h["method"] = "NC (overturned)"
+				b.losses = maxi(0, int(b.losses) - 1); b.ncs = int(b.ncs) + 1
+				add_news("📜 Review complete: %s's loss to %s is removed from his record after the opponent's substance violation. It is now a no contest." % [b.name, String(h.opp_name)])
+				fixed = true
+				break
+		if not fixed:
+			add_news("📜 Officials study removing a loss from %s's record after an old opponent's violation. No final decision." % b.name)
+	elif roll < 0.76:
+		b.morale = clampi(b.morale - rng.randi_range(8, 20), 0, 100)
+		b.fitness = clampi(b.fitness - rng.randi_range(5, 14), 5, 100)
+		add_news("🍾 Fame trouble: %s is photographed partying through camp. His trainer is furious, his fitness suffers." % b.name)
+	elif roll < 0.88:
+		b.morale = clampi(b.morale + rng.randi_range(6, 14), 0, 100)
+		b.commitment = clampi(int(b.commitment) + 4, 5, 100)
+		add_news("👶 %s becomes a father and vows to win for his family. Camp has never looked sharper." % b.name)
+	else:
+		b.morale = clampi(b.morale - 10, 0, 100)
+		add_news("💔 Personal turmoil for %s: a public split and a custody fight drain his focus." % b.name)
+	var bout = booked_bout_of(b)
+	if not bout.is_empty() and (int(b.injured_weeks) > 4 or int(b.get("unavailable_weeks", 0)) > 4 or int(b.banned_weeks) > 0):
+		cancel_booking(bout, "outside-life trouble forces a postponement.")
+
+## Promoter athlete exchange: two stables swap fighters, headline news.
+func _promoter_exchange() -> bool:
+	if promoters.size() < 2: return false
+	var p1: Dictionary = promoters[rng.randi() % promoters.size()]
+	var p2: Dictionary = promoters[rng.randi() % promoters.size()]
+	if int(p1.id) == int(p2.id): return false
+	var s1: Array = []
+	var s2: Array = []
+	for b in boxers:
+		if b.retired or b.mine: continue
+		if int(b.promoter_id) == int(p1.id): s1.append(b)
+		elif int(b.promoter_id) == int(p2.id): s2.append(b)
+	if s1.is_empty() or s2.is_empty(): return false
+	var x: Dictionary = s1[rng.randi() % s1.size()]
+	var y: Dictionary = s2[rng.randi() % s2.size()]
+	x.promoter_id = int(p2.id); y.promoter_id = int(p1.id)
+	p1.stable.erase(x.id); p2.stable.erase(y.id)
+	p1.stable.append(y.id); p2.stable.append(x.id)
+	add_news("🔁 ATHLETE EXCHANGE: %s sends %s %s to %s, while %s %s joins %s. A first-of-its-kind trade between the rival stables." % [p1.name, flag_of(x.nation), x.name, p2.name, flag_of(y.nation), y.name, p1.name])
 	return true
 
 func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
@@ -1451,9 +1706,17 @@ func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 		x.earnings += share
 		x.earnings_year = int(x.earnings_year) + share
 		if x.mine: money += share
-		if rng.randf() < 0.16:
-			x.injured_weeks = rng.randi_range(2, 8)
+		var dmg_taken = (100.0 - float(f.hp_a)) if x.id == a.id else (100.0 - float(f.hp_b))
+		var kd_taken = int(f.kd_a) if x.id == a.id else int(f.kd_b)
+		x.damage = float(x.get("damage", 0.0)) + dmg_taken * 0.06 + float(kd_taken) * 2.2 + (3.0 if is_bare_knuckle() else 0.0)
+		var inj_chance = 0.16 * (1.7 if is_bare_knuckle() else 1.0)
+		if rng.randf() < inj_chance:
+			x.injured_weeks = rng.randi_range(2, 10 if is_bare_knuckle() else 8)
 			add_news("%s picked up an injury and needs %d weeks out." % [x.name, x.injured_weeks])
+		var brutal = winner != -1 and winner != x.id and method in ["KO", "TKO", "RTD"] and (kd_taken >= 2 or dmg_taken > 85.0)
+		_maybe_life_changing_injury(x, brutal)
+		if bool(x.get("farewell", false)) and not x.retired:
+			_retire_boxer(x, "farewell fight")
 	return res
 
 ## --- Weekly world simulation ---
@@ -1503,6 +1766,7 @@ func advance_week() -> void:
 		if b.retired: continue
 		if b.injured_weeks > 0: b.injured_weeks -= 1
 		if b.rest_weeks > 0: b.rest_weeks -= 1
+		if int(b.get("unavailable_weeks", 0)) > 0: b.unavailable_weeks = int(b.unavailable_weeks) - 1
 		if b.banned_weeks > 0:
 			b.banned_weeks -= 1
 			if b.banned_weeks == 0:
@@ -1512,6 +1776,10 @@ func advance_week() -> void:
 		if b.mine and b.injured_weeks == 0 and b.banned_weeks == 0:
 			_train(b)
 			if int(b.booked_bout) != -1: _train(b) # fight camp: double sessions
+		if not b.mine and rng.randf() < 0.003:
+			b.training_injuries = int(b.get("training_injuries", 0)) + 1
+			b.injured_weeks = maxi(int(b.injured_weeks), rng.randi_range(2, 6))
+			b.damage = float(b.get("damage", 0.0)) + 2.0
 		# AI PED temptation: rare, driven by personality and desperation
 		if not b.mine and not bool(b.ped_using) and int(b.banned_weeks) == 0:
 			var temptation = 0.0003
@@ -1552,6 +1820,8 @@ func advance_week() -> void:
 	while booked_bouts.size() < 26 and guard < 30:
 		guard += 1
 		if not _schedule_cpu_bout(rng.randi_range(3, 9)): break
+	_outside_life_week()
+	if rng.randf() < 0.06: _promoter_exchange()
 	_promoter_week()
 	_cpu_offers_week()
 	_callouts_and_mandatories()
@@ -1600,9 +1870,19 @@ func _run_weekly_card(due: Array = []) -> void:
 		var top_bout: Dictionary = due[0]
 		card_venue_override = {"name": String(top_bout.venue), "nation": "", "stars": int(top_bout.stars), "flag": String(top_bout.venue_flag)}
 		venue = card_venue_override
+	var is_ppv = false
+	for bout in due:
+		if String(bout.kind) == "SUPERFIGHT": is_ppv = true
+	var card_name = CARD_NAMES[rng.randi() % CARD_NAMES.size()]
+	if is_ppv:
+		ppv_counter += 1
+		card_name = "CANVAS PPV %d" % ppv_counter
+		add_news("📺 %s is official: a numbered pay-per-view superfight headlines at %s. Where legends are made." % [card_name, String(venue.name)])
+	elif is_bare_knuckle():
+		card_name = "Bare Knuckle " + card_name
 	var card = {"week": week, "year": year, "venue": String(venue.name),
 		"venue_flag": String(venue.get("flag", flag_of(String(venue.get("nation", "British"))))), "stars": int(venue.stars),
-		"name": CARD_NAMES[rng.randi() % CARD_NAMES.size()], "bouts": []}
+		"name": card_name, "bouts": [], "ppv": is_ppv, "bare_knuckle": is_bare_knuckle()}
 	var fought: Dictionary = {}
 	for bout in due:
 		var x = by_id(int(bout.a)); var y = by_id(int(bout.b))
@@ -1789,7 +2069,7 @@ func _promoter_week() -> void:
 			offers.append({"id": next_bout_id, "promoter_id": int(pr.id), "mine_id": int(mine.id),
 				"opp_id": int(opp.id), "purse": purse, "weeks": sf_weeks,
 				"expires_abs": abs_week() + 4, "superfight": int(opp.div) != int(mine.div),
-				"kind": "Superfight", "rounds": 12, "venue": String(sf_venue.name),
+				"kind": "Superfight", "rounds": 5 if is_bare_knuckle() else 12, "venue": String(sf_venue.name),
 				"venue_flag": flag_of(String(sf_venue.nation)), "stars": int(sf_venue.stars),
 				"stakes": stakes_for(mine, opp) if int(mine.div) == int(opp.div) else [],
 				"from_name": "%s \"%s\"" % [pr.name, pr.nick], "negotiations": 0, "short_notice": false,
@@ -1889,7 +2169,10 @@ func generate_cpu_offer(force: bool = false) -> Dictionary:
 		var short_notice = rng.randf() < 0.18 and stakes.is_empty()
 		var kind = "Keep-Busy"
 		var mult = rng.randf_range(0.85, 1.15)
-		if stakes.any(func(z): return BODIES.has(z)):
+		if is_elite_amateur(mine) and total_fights(mine) <= 6 and is_champion(opp):
+			kind = "World Title Shot" # pedigree fast-track, Lomachenko style
+			mult = rng.randf_range(1.5, 2.2)
+		if stakes.any(func(z): return BODIES.has(z)) and kind != "World Title Shot":
 			kind = "World Title Shot" if is_champion(opp) else "Title Defence"
 			mult = rng.randf_range(1.3, 1.9)
 		elif not stakes.is_empty():
@@ -2078,6 +2361,14 @@ func _train(b: Dictionary) -> void:
 			b.attrs[k] = int(b.attrs[k]) + 1
 			b.attr_delta[k] = int(b.attr_delta.get(k, 0)) + 1
 	b.fitness = clampi(b.fitness - 2, 0, 100)
+	# Gym wars leave marks. Repeated training injuries feed the rare
+	# life-changing injury risk.
+	if rng.randf() < 0.006 + float(b.get("damage", 0.0)) * 0.00004:
+		b.training_injuries = int(b.get("training_injuries", 0)) + 1
+		b.injured_weeks = maxi(int(b.injured_weeks), rng.randi_range(2, 7))
+		b.damage = float(b.get("damage", 0.0)) + 2.5
+		add_news("🏋️ %s is hurt in training (injury #%d) and needs %d weeks out." % [b.name, int(b.training_injuries), int(b.injured_weeks)])
+		_maybe_life_changing_injury(b, false)
 
 func _age_everyone() -> void:
 	var newcomers: Array = []
@@ -2145,10 +2436,10 @@ func save_game(path: String = "user://canvas_slot1.json") -> bool:
 		"save_name": save_name, "next_id": next_id, "champions": champions,
 		"news": news, "boxers": boxers, "cards": cards, "tournaments": tournaments,
 		"mandatories": mandatories, "tournament_counter": tournament_counter,
-		"oldest_champion": oldest_champion, "version": "1.5",
+		"oldest_champion": oldest_champion, "version": "1.6G",
 		"booked_bouts": booked_bouts, "custom_belts": custom_belts,
 		"custom_venues": custom_venues, "promoters": promoters, "offers": offers,
-		"next_bout_id": next_bout_id}
+		"next_bout_id": next_bout_id, "settings": settings, "ppv_counter": ppv_counter}
 	var f = FileAccess.open(path, FileAccess.WRITE)
 	if f == null: return false
 	f.store_string(JSON.stringify(data))
@@ -2213,6 +2504,8 @@ func load_game(path: String = "user://canvas_slot1.json") -> bool:
 			clean_offers.append(o)
 	offers = clean_offers
 	next_bout_id = int(data.get("next_bout_id", 1))
+	apply_settings(data.get("settings", {}))
+	ppv_counter = int(data.get("ppv_counter", 0))
 	for b in boxers:
 		_normalise_boxer(b)
 	_fix_name_nations()
@@ -2313,19 +2606,23 @@ func _normalise_boxer(b: Dictionary) -> void:
 		"year_wins": 0, "year_kos": 0, "year_title_wins": 0, "awards": 0,
 		"undisputed_divs": [], "tournament_wins": 0, "legacy_bonus": 0.0, "booked_bout": -1, "booked_opp": -1,
 		"booked_abs": 0, "fights_year": 0, "last_fight_abs": -99, "promoter_id": -1,
-		"custom_belts": [], "former_champion": false}
+		"custom_belts": [], "former_champion": false,
+		"am_wins": 0, "am_losses": 0, "am_medal": "", "am_titles": 0, "pedigree": 0,
+		"damage": 0.0, "training_injuries": 0, "unavailable_weeks": 0, "life_events": 0,
+		"farewell": false, "forced_retirement": "", "investigated": false}
 	for k in defaults.keys():
 		if not b.has(k): b[k] = defaults[k]
 	if not b.has("personality"):
 		b["personality"] = {"aggression": int(b.attrs.get("aggression", 50)), "discipline": 50,
 			"confidence": 50, "loyalty": 50, "temper": 50}
-	for k in ["id","div","age","wins","losses","draws","kos","ncs","morale","fitness","potential","peak_age","injured_weeks","rest_weeks","earnings","appeal","contract_weeks","brother_id","ped_weeks","banned_weeks","tests_passed","commitment","earnings_year","earnings_prev","year_wins","year_kos","year_title_wins","awards","tournament_wins","booked_bout","booked_opp","booked_abs","fights_year","last_fight_abs","promoter_id"]:
+	for k in ["id","div","age","wins","losses","draws","kos","ncs","morale","fitness","potential","peak_age","injured_weeks","rest_weeks","earnings","appeal","contract_weeks","brother_id","ped_weeks","banned_weeks","tests_passed","commitment","earnings_year","earnings_prev","year_wins","year_kos","year_title_wins","awards","tournament_wins","booked_bout","booked_opp","booked_abs","fights_year","last_fight_abs","promoter_id","am_wins","am_losses","am_titles","pedigree","training_injuries","unavailable_weeks","life_events"]:
 		b[k] = int(b[k])
 	b.points = float(b.points)
 	b.weight_kg = float(b.weight_kg)
 	b.height_cm = float(b.height_cm)
 	b.reach_cm = float(b.reach_cm)
 	b.legacy_bonus = float(b.legacy_bonus)
+	b.damage = float(b.get("damage", 0.0))
 	for k in ATTRS:
 		if not b.attrs.has(k): b.attrs[k] = 50
 		b.attrs[k] = int(b.attrs[k])

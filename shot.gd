@@ -26,6 +26,9 @@ func _init() -> void:
 	var scene = load("res://main.tscn").instantiate()
 	root.add_child(scene)
 	await snap(outdir + "/canvas-greeting.png")
+	scene.pending_new_slot = 2
+	scene.pending_career_name = "Screenshot Gym"
+	await go(scene, "settings", "settings")
 	scene._new_career(2, "Screenshot Gym")
 	var rec = scene.sim.recruits()
 	if not rec.is_empty():
@@ -50,6 +53,15 @@ func _init() -> void:
 	await go(scene, "news", "news")
 	await go(scene, "legacy", "legacy")
 	var ranked = scene.sim.rankings(7)
+	# amateur profile: pick an elite amateur if one exists
+	var elite = ranked[0]
+	for b in scene.sim.boxers:
+		if scene.sim.is_elite_amateur(b):
+			elite = b
+			break
+	elite.mine = true
+	scene.sel_boxer = elite.id
+	await go(scene, "boxer", "amateur")
 	scene.sel_boxer = ranked[0].id
 	await go(scene, "boxer", "record")
 	scene.scroll.scroll_vertical = 1250

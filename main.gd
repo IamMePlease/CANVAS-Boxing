@@ -18,6 +18,8 @@ var sel_body: String = ""
 var count_step: int = 99 # knockdown count reveal (99 = fully shown)
 var count_timer: float = 0.0
 var count_round_seen: int = -1
+var pending_career_name: String = ""
+var career_cfg: Dictionary = {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard"}
 
 var header: Label
 var content: VBoxContainer
@@ -342,7 +344,7 @@ func refresh() -> void:
 		var nb2: Button = nav_buttons["news"]
 		nb2.text = "📰\nNews" + (" (%d)" % sim.offers.size() if in_game and not sim.offers.is_empty() else "")
 	if in_game:
-		header.text = "CANVAS  •  %s\nWeek %d, %d   •   %s%s" % [sim.gym_name, sim.week, sim.year, money_str(sim.money),
+		header.text = "CANVAS%s  •  %s\nWeek %d, %d   •   %s%s" % [" BK" if sim.is_bare_knuckle() else "", sim.gym_name, sim.week, sim.year, money_str(sim.money),
 			"   •   📨 %d offer(s)" % sim.offers.size() if not sim.offers.is_empty() else ""]
 	else:
 		header.text = ""
@@ -350,6 +352,7 @@ func refresh() -> void:
 	match screen:
 		"title": _screen_title()
 		"slots": _screen_slots()
+		"settings": _screen_settings()
 		"howto": _screen_howto()
 		"stable": _screen_stable()
 		"ranks": _screen_ranks()
@@ -398,7 +401,7 @@ func _screen_title() -> void:
 		pending_new_slot = -2
 		screen = "slots"; refresh()))
 	content.add_child(_button("❓  How to Play", func() -> void: screen = "howto"; refresh()))
-	var ver = _label("v1.5", 20, DIM)
+	var ver = _label("v1.6G", 20, DIM)
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	content.add_child(ver)
 
@@ -418,8 +421,10 @@ func _screen_slots() -> void:
 		if making_new:
 			var name_edit = _line_edit("Career name (e.g. Athens Gym)")
 			v.add_child(name_edit)
-			v.add_child(_button("Start New Career in Slot %d" % (i + 1), func() -> void:
-				_new_career(slot, name_edit.text), Color(0.16, 0.35, 0.20)))
+			v.add_child(_button("Career Settings → Slot %d" % (i + 1), func() -> void:
+				pending_new_slot = slot
+				pending_career_name = name_edit.text
+				screen = "settings"; refresh(), Color(0.16, 0.35, 0.20)))
 		elif not sum.is_empty():
 			v.add_child(_button("Load Slot %d" % (i + 1), func() -> void: _load_slot(slot),
 				Color(0.16, 0.35, 0.20)))
@@ -428,9 +433,31 @@ func _screen_slots() -> void:
 				refresh(), Color(0.35, 0.16, 0.16)))
 	content.add_child(_button("← Back", func() -> void: screen = "title"; refresh()))
 
+func _screen_settings() -> void:
+	content.add_child(_label("Career Settings", 36, GOLD))
+	content.add_child(_label("Set the era and the rules before the first bell. These lock in for this career.", 23, DIM))
+	_slider_row("Start year", 1950, 2026, int(career_cfg.start_year), func(v: float) -> void: career_cfg.start_year = int(v))
+	content.add_child(_label("Start in 1956 for smoke-filled halls, or 2026 for the streaming era. Ages, news and records all run from your year.", 22, DIM))
+	_option_row("Ruleset", ["🥊 Gloved boxing (12-round titles)", "👊 Bare knuckle (5 x 2-min rounds, no gloves)"],
+		1 if bool(career_cfg.bare_knuckle) else 0,
+		func(i: int) -> void: career_cfg.bare_knuckle = i == 1)
+	content.add_child(_label("Bare knuckle: clinch fighting legal, far more cuts and knockouts, higher injury risk, smaller purses, BK belts.", 22, DIM))
+	_option_row("Referee sensitivity", ["Lenient — lets them fight", "Standard", "Strict — early stoppages, quick deductions"],
+		["Lenient", "Standard", "Strict"].find(String(career_cfg.ref_sensitivity)),
+		func(i: int) -> void: career_cfg.ref_sensitivity = ["Lenient", "Standard", "Strict"][i])
+	_option_row("Outside life", ["On — accidents, law, fame, investigations", "Off — ring only"],
+		0 if bool(career_cfg.outside_life) else 1,
+		func(i: int) -> void: career_cfg.outside_life = i == 0)
+	_option_row("PED testing", ["Relaxed", "Standard", "Strict"],
+		["Relaxed", "Standard", "Strict"].find(String(career_cfg.ped_testing)),
+		func(i: int) -> void: career_cfg.ped_testing = ["Relaxed", "Standard", "Strict"][i])
+	content.add_child(_button("🔔 Start Career — %d%s" % [int(career_cfg.start_year), " • BARE KNUCKLE" if bool(career_cfg.bare_knuckle) else ""],
+		func() -> void: _new_career(pending_new_slot, pending_career_name), Color(0.16, 0.35, 0.20)))
+	content.add_child(_button("← Back", func() -> void: screen = "slots"; refresh()))
+
 func _new_career(slot: int, career_name: String) -> void:
 	sim = SimScript.new()
-	sim.generate_world(40)
+	sim.generate_world(40, career_cfg)
 	sim.save_name = career_name.strip_edges() if career_name.strip_edges() != "" else "Career %d" % (slot + 1)
 	current_slot = slot
 	in_game = true
@@ -464,6 +491,12 @@ func _screen_howto() -> void:
 		"🥊 Knockdowns bring the referee's count. Flash knockdowns rise quick, heavy ones beat it wobbly at eight or nine, and some men do not beat it at all. Three knockdowns in a round ends it.",
 		"🌍 Forty-one nationalities now, from Panama and Puerto Rico to Angola and the Congo, every name matched to its flag.",
 		"💾 Three save slots, autosaved. Continue from the title screen.",
+		"🎓 Amateur pedigree matters. A Lomachenko-style amateur (hundreds of wins, a medal) gets fast-tracked: big fights and even title shots by his second pro bout. Check the amateur record on every profile.",
+		"⚙️ New careers choose a start year (1950-2026), gloved or bare-knuckle rules, referee sensitivity, outside-life events on or off, and PED testing strictness.",
+		"👊 Bare knuckle means five two-minute rounds, no gloves, legal clinch work, more cuts, more knockouts, more injuries.",
+		"🧑‍⚖️ Every fight has a named referee. Strict refs stop fights early, deduct points fast and count hurt men out sooner. Lenient refs let them fight.",
+		"👋 You can recommend a stable fighter retire, with or without a farewell fight. He may refuse. Accumulated damage and training injuries can also force a rare life-changing retirement.",
+		"🌃 Outside life can wreck or inspire a career: accidents, arrests, investigations, overturned results, fame and family. Promoters even trade fighters between stables, and superfights headline numbered PPVs.",
 	]
 	for l in lines:
 		var v = _panel()
@@ -690,7 +723,7 @@ var create_state: Dictionary = {}
 func _screen_create() -> void:
 	if create_state.is_empty():
 		create_state = {"name": "", "nick": "", "nation": 0, "div": 4, "age": 20,
-			"stance": 0, "attrs": {}, "personality": {}}
+			"stance": 0, "attrs": {}, "personality": {}, "am_wins": 20, "am_losses": 5, "am_medal": 0}
 		for k in Sim.ATTRS: create_state.attrs[k] = 50
 		for k in Sim.PERSONALITY: create_state.personality[k] = 50
 	content.add_child(_label("Create a Boxer", 34, GOLD))
@@ -707,7 +740,13 @@ func _screen_create() -> void:
 	_option_row("Nationality", nation_labels, create_state.nation, func(i: int) -> void: create_state.nation = i)
 	_option_row("Division", Sim.DIVISIONS, create_state.div, func(i: int) -> void: create_state.div = i)
 	_option_row("Stance", ["Orthodox", "Southpaw"], create_state.stance, func(i: int) -> void: create_state.stance = i)
-	_slider_row("Age", 18, 34, create_state.age, func(v: float) -> void: create_state.age = int(v))
+	_slider_row("Age (any age)", 15, 70, create_state.age, func(v: float) -> void: create_state.age = int(v))
+	content.add_child(_label("⚠️ Extreme ages are allowed. A 15-year-old is a child in a man's sport and a 60-year-old will decline fast. Your call.", 22, RED))
+	_slider_row("Amateur wins", 0, 396, int(create_state.get("am_wins", 20)), func(v: float) -> void: create_state.am_wins = int(v))
+	_slider_row("Amateur losses", 0, 60, int(create_state.get("am_losses", 5)), func(v: float) -> void: create_state.am_losses = int(v))
+	_option_row("Amateur medal", ["None", "Bronze", "Silver", "Gold"], int(create_state.get("am_medal", 0)),
+		func(i: int) -> void: create_state.am_medal = i)
+	content.add_child(_label("🎓 A huge amateur record with a medal fast-tracks him to big fights by his second pro bout.", 22, DIM))
 	var spent = 0
 	for k in Sim.ATTRS: spent += int(create_state.attrs[k])
 	var budget_label = _label("Points: %d / 560" % spent, 28, GREEN if spent <= 560 else RED)
@@ -757,6 +796,13 @@ func _screen_create() -> void:
 		b.personality = create_state.personality.duplicate()
 		b.wins = 0; b.losses = 0; b.draws = 0; b.kos = 0; b.ncs = 0
 		b.points = 0.0; b.history = []; b.opinions = {}
+		b.am_wins = int(create_state.get("am_wins", 20))
+		b.am_losses = int(create_state.get("am_losses", 5))
+		b.am_medal = ["", "Bronze", "Silver", "Gold"][int(create_state.get("am_medal", 0))]
+		b.pedigree = clampi(int(round(float(b.am_wins) * 0.28 - float(b.am_losses) * 1.2 + float(int(create_state.get("am_medal", 0))) * 12.0)), 0, 99)
+		b.points = float(b.pedigree) * 0.55
+		for body in Sim.BODIES: b.body_points[body] = b.points
+		b.appeal = clampi(int(b.appeal) + (25 if sim.is_elite_amateur(b) else 0), 20, 99)
 		b.potential = clampi(sim.overall(b) + 14, 50, 99)
 		b.mine = true
 		sim.boxers.append(b)
@@ -838,6 +884,18 @@ func _screen_boxer() -> void:
 		Sim.DIVISIONS[b.div], b.age, b.peak_age, b.potential, String(b.dominant_hand),
 		stones, lbs, int(round(lb)), feet, inches, float(b.reach_cm) / 2.54,
 		b.fitness, b.morale, int(b.commitment), b.appeal], 24, DIM))
+	var amv = _panel()
+	amv.add_child(_label("🎓 Amateur pedigree", 26, GOLD))
+	amv.add_child(_label("%s • %d amateur title(s) • Pedigree %d/100%s
+Damage load: %d • Training injuries: %d%s%s" % [
+		sim.amateur_label(b), int(b.get("am_titles", 0)), int(b.get("pedigree", 0)),
+		" • ⭐ ELITE AMATEUR — fast-tracked to big fights" if sim.is_elite_amateur(b) else "",
+		int(b.get("damage", 0.0)), int(b.get("training_injuries", 0)),
+		" • 👋 Farewell fight agreed" if bool(b.get("farewell", false)) else "",
+		" • 🏥 " + String(b.get("forced_retirement", "")) if String(b.get("forced_retirement", "")) != "" else ""], 23,
+		GOLD if sim.is_elite_amateur(b) else TXT))
+	if int(b.get("unavailable_weeks", 0)) > 0:
+		content.add_child(_label("⚖️ Unavailable through outside-life trouble: %d weeks." % int(b.unavailable_weeks), 25, RED))
 	var ev = _panel()
 	ev.add_child(_label("Career earnings", 26, GOLD))
 	ev.add_child(_label("Current year: %s\nPrevious year: %s\nCareer total: %s" % [
@@ -1040,6 +1098,16 @@ func _screen_boxer() -> void:
 								sim.book_bout(sim.by_id(b.id), sim.by_id(hid), 8, "SUPERFIGHT", 5.0, -1, true)
 							autosave(); refresh(), Color(0.40, 0.30, 0.10)))
 					break
+		content.add_child(_label("👋 Retirement", 26, GOLD))
+		content.add_child(_label("Recommend he hangs them up. Age, form, damage, injuries, money and pride all count. He can refuse.", 22, DIM))
+		content.add_child(_button("Recommend retirement", func() -> void:
+			var r = sim.recommend_retirement(b, false)
+			sim.add_news(String(r.msg))
+			autosave(); refresh(), Color(0.35, 0.28, 0.10)))
+		content.add_child(_button("Recommend retirement after a farewell fight", func() -> void:
+			var r2 = sim.recommend_retirement(b, true)
+			sim.add_news(String(r2.msg))
+			autosave(); refresh(), Color(0.35, 0.28, 0.10)))
 		content.add_child(_button("Release from stable", func() -> void:
 			b.mine = false; sim.add_news("%s released by %s." % [b.name, sim.gym_name])
 			autosave(); screen = "stable"; refresh(), Color(0.35, 0.16, 0.16)))
@@ -1200,8 +1268,10 @@ func _screen_fight() -> void:
 	content.add_child(_label("THE CORNER", 34, GOLD))
 	var stakes: Array = fight.get("stakes", [])
 	content.add_child(_label("%s %s  vs  %s %s" % [sim.flag_of(a.nation), a.name, sim.flag_of(b.nation), b.name], 30, GOLD))
-	content.add_child(_label("%s • %d rounds%s" % [Sim.DIVISIONS[int(fight.get("div", a.div))], fight.rounds_total,
-		" • For the %s title(s)" % ", ".join(stakes) if not stakes.is_empty() else ""], 24, DIM))
+	content.add_child(_label("%s • %d rounds x %d min%s%s" % [sim.div_name(int(fight.get("div", a.div))), fight.rounds_total, int(fight.get("round_minutes", 3)),
+		" • For the %s title(s)" % ", ".join(stakes) if not stakes.is_empty() else "",
+		" • 👊 BARE KNUCKLE" if bool(fight.get("bare_knuckle", false)) else ""], 24, DIM))
+	content.add_child(_label("🧑‍⚖️ Referee: %s (%s)" % [String(fight.get("referee", "TBA")), String(fight.get("ref_sensitivity", "Standard"))], 23, DIM))
 	# health: consciousness / core / energy, injuries, knockdowns
 	var hv = _panel()
 	hv.add_child(_label("HEALTH", 26, GOLD))
