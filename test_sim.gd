@@ -955,6 +955,131 @@ func _init() -> void:
 	assert(simx.champion_of(11, "WBX") != xchamp_id, "cross-division belt vacated on retirement")
 	var xholder = simx.by_id(simx.champion_of(11, "WBX"))
 	assert(not xholder.is_empty() and not xholder.retired, "active champion WBX after cross-division retirement")
+
+	# --- v2.0: 0-0 records, debut pipeline, PTS rarity, Sandbox ---
+	var sim20 = SimScript.new(2020)
+	sim20.generate_world(40, {"records_start": "0-0", "mode": "Sandbox"})
+	for b in sim20.boxers:
+		assert(int(b.wins) == 0 and int(b.losses) == 0 and int(b.draws) == 0 and int(b.kos) == 0, "v2.0 everyone 0-0")
+		assert(b.history.is_empty(), "v2.0 no seeded history")
+	var am20 = 0
+	for b in sim20.boxers:
+		if int(b.get("am_wins", 0)) > 0: am20 += 1
+	assert(am20 > 400, "v2.0 amateur records kept (%d)" % am20)
+	var top20 = sim20.rankings(17)[0]
+	var bot20 = sim20.rankings(17)[sim20.rankings(17).size() - 1]
+	assert(sim20.overall(top20) >= sim20.overall(bot20), "v2.0 rankings by rating at 0-0")
+	assert(sim20.is_sandbox() and sim20.zero_records_start(), "v2.0 settings read back")
+	# real 0-0 too
+	var sim20r = SimScript.new(1974)
+	sim20r.generate_world(40, {"start_year": 1974, "roster": "Real", "era": "1970-1979", "records_start": "0-0"})
+	for b in sim20r.boxers:
+		assert(int(b.wins) == 0 and int(b.losses) == 0, "v2.0 real men 0-0 (%s)" % b.name)
+	# debut pipeline across decades: 1985 career, 1990s men arrive in debut year
+	var sim85 = SimScript.new(1985)
+	sim85.generate_world(40, {"start_year": 1988, "roster": "Real", "era": "1980-1989"})
+	var names85 = {}
+	for b in sim85.boxers: names85[String(b.name)] = true
+	var future90 = []
+	for r in Sim.real_rows():
+		if int(r.debut) >= 1990 and int(r.debut) <= 1992 and not names85.has(String(r.name)):
+			future90.append(r)
+	assert(future90.size() >= 10, "v2.0 90s debutants waiting (%d)" % future90.size())
+	for i in 52 * 4: sim85.advance_week()
+	assert(sim85.year >= 1991, "v2.0 career reached the 90s (%d)" % sim85.year)
+	var arrived = 0
+	var signable_debut = 0
+	for r in future90:
+		for b in sim85.boxers:
+			if String(b.name) == String(r.name):
+				arrived += 1
+				if sim85.is_free_agent(b) or int(b.get("pro_since_abs", -1)) >= 0: signable_debut += 1
+	assert(arrived >= 5, "v2.0 90s fighters entered in debut years (%d)" % arrived)
+	print("v2.0 debut pipeline arrived=", arrived, " signable/marked=", signable_debut)
+	# generated prospects yearly, 0-0, headline recruits
+	var simgen = SimScript.new(777)
+	simgen.generate_world(40)
+	for i in 53: simgen.advance_week()
+	var prospects = simgen.recruits().filter(func(b): return simgen.just_turned_pro(b))
+	assert(prospects.size() >= 5, "v2.0 just-turned-pro headline recruits (%d)" % prospects.size())
+	for b in prospects:
+		assert(simgen.total_fights(b) == 0 and simgen.is_free_agent(b), "v2.0 prospect 0-0 free agent")
+	# PTS rarity: seeded history + live decisions
+	var pts_n = 0
+	var dec_n = 0
+	for b in simgen.boxers:
+		for h in b.history:
+			if String(h.method) == "Points" or String(h.method) == "Decision": pts_n += 1
+			if String(h.method).contains("Decision"): dec_n += 1
+	print("v2.0 seeded PTS=", pts_n, " decisions=", dec_n)
+	assert(dec_n > pts_n * 4, "v2.0 seeded PTS rare vs UD/SD/MD")
+	var live_pts = 0
+	var live_dec = 0
+	var pool20 = sim20.rankings(10)
+	for trial in 150:
+		var x: Dictionary = pool20[trial % 12]
+		var y: Dictionary = pool20[(trial + 5) % 12]
+		if x.id == y.id: continue
+		var f20 = sim20.new_fight(x, y, 10)
+		while not f20.done:
+			sim20.fight_round(f20, "Balanced", "Balanced")
+		if String(f20.method) == "Points": live_pts += 1
+		if String(f20.method).contains("Decision"): live_dec += 1
+	print("v2.0 live 10-round PTS=", live_pts, " decisions=", live_dec)
+	assert(live_pts == 0, "v2.0 no PTS at 8+ rounds")
+	assert(live_dec >= 1, "v2.0 decisions happen")
+	# Sandbox controls
+	var champ20 = sim20.by_id(sim20.champion_of(17, "WCB"))
+	var morale_before = int(champ20.morale)
+	var strip_res = sim20.sandbox_strip(champ20, "WCB", false)
+	assert(bool(strip_res.ok), "v2.0 sandbox strip ok")
+	assert(sim20.champion_of(17, "WCB") != int(champ20.id), "v2.0 belt stripped")
+	assert(int(champ20.morale) < morale_before, "v2.0 demotion craters morale")
+	var contender20 = sim20.rankings(17)[2]
+	var award_res = sim20.sandbox_award(contender20, "WCB")
+	assert(bool(award_res.ok) and sim20.champion_of(17, "WCB") == int(contender20.id), "v2.0 sandbox award")
+	var fa20 = sim20.rankings(10)[0]
+	var fb20 = sim20.rankings(10)[5]
+	var bout20 = sim20.sandbox_book(fa20, fb20, 12, ["GBA"], "", 2)
+	assert(not bout20.is_empty() and int(bout20.rounds) == 12, "v2.0 sandbox book any fight")
+	assert(int(fa20.booked_bout) == int(bout20.id), "v2.0 sandbox booking sticks")
+	sim20.sandbox_injure(fb20, 20)
+	assert(int(fb20.injured_weeks) >= 20, "v2.0 sandbox injure")
+	sim20.sandbox_heal(fb20)
+	assert(int(fb20.injured_weeks) == 0, "v2.0 sandbox heal")
+	sim20.sandbox_retire(fb20)
+	assert(bool(fb20.retired), "v2.0 sandbox force retire")
+	sim20.sandbox_unretire(fb20)
+	assert(not bool(fb20.retired), "v2.0 sandbox unretire")
+	var age_before = int(fb20.age)
+	sim20.sandbox_edit(fb20, "age", 1)
+	sim20.sandbox_edit(fb20, "win", 3)
+	sim20.sandbox_edit(fb20, "attrs", 5)
+	assert(int(fb20.age) == age_before + 1 and int(fb20.wins) >= 3, "v2.0 sandbox edit age/record")
+	sim20.sandbox_transfer(fb20, -2)
+	assert(bool(fb20.mine), "v2.0 sandbox transfer to stable")
+	sim20.sandbox_transfer(fb20, -1)
+	assert(sim20.is_free_agent(fb20), "v2.0 sandbox release")
+	if not sim20.promoters.is_empty():
+		sim20.sandbox_transfer(fb20, int(sim20.promoters[0].id))
+		assert(int(fb20.promoter_id) == int(sim20.promoters[0].id), "v2.0 sandbox transfer to promoter")
+	sim20.sandbox_life_event(fb20, "legal")
+	assert(int(fb20.get("unavailable_weeks", 0)) > 0, "v2.0 sandbox life event")
+	sim20.sandbox_drug_fail(contender20)
+	assert(int(contender20.banned_weeks) >= 26 and sim20.champion_of(17, "WCB") != int(contender20.id), "v2.0 sandbox drug fail strips")
+	var div_before = int(fa20.div)
+	sim20.sandbox_move_division(fa20, div_before - 1)
+	assert(int(fa20.div) == div_before - 1, "v2.0 sandbox move division")
+	# CPU still runs in Sandbox: weeks advance, cards happen
+	var cards_before = sim20.cards.size()
+	for i in 10: sim20.advance_week()
+	assert(sim20.cards.size() > cards_before, "v2.0 CPU cards run in Sandbox")
+	# settings persist
+	sim20.save_game("user://canvas_v20.json")
+	var sim20b = SimScript.new()
+	assert(sim20b.load_game("user://canvas_v20.json"), "v2.0 save loads")
+	assert(sim20b.is_sandbox() and sim20b.zero_records_start(), "v2.0 sandbox/0-0 persist")
+	print("V2.0 TESTS PASSED")
 	print("CROSS-DIVISION RETIREMENT TESTS PASSED")
 	print("V1.9 TESTS PASSED")
 	print("ALL TESTS PASSED")

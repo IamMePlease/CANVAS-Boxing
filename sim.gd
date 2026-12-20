@@ -251,7 +251,7 @@ var promoters: Array = []
 var offers: Array = []
 var next_bout_id: int = 1
 var card_venue_override: Dictionary = {}
-var settings: Dictionary = {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional", "roster": "Generated", "era": "2020-2026", "ratings": "CANVAS"}
+var settings: Dictionary = {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional", "roster": "Generated", "era": "2020-2026", "ratings": "CANVAS", "records_start": "Seeded", "mode": "Gym"}
 var ppv_counter: int = 0
 var regional_champions: Dictionary = {} # "div|region" -> boxer_id (circuit title)
 var _id_index: Dictionary = {}
@@ -294,7 +294,7 @@ func _init(seed_val: int = 0) -> void:
 		NAME_POOL[parts[0]] = {"first": parts[2].split(","), "last": parts[3].split(",")}
 
 func default_settings() -> Dictionary:
-	return {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional", "roster": "Generated", "era": "2020-2026", "ratings": "CANVAS"}
+	return {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional", "roster": "Generated", "era": "2020-2026", "ratings": "CANVAS", "records_start": "Seeded", "mode": "Gym"}
 
 func apply_settings(cfg: Dictionary) -> void:
 	settings = default_settings()
@@ -306,6 +306,8 @@ func apply_settings(cfg: Dictionary) -> void:
 	if not ["Generated", "Real", "Mixed"].has(String(settings.get("roster", "Generated"))): settings["roster"] = "Generated"
 	if not ERAS.has(String(settings.get("era", "2020-2026"))): settings["era"] = "2020-2026"
 	if not ["CANVAS", "BoxRec"].has(String(settings.get("ratings", "CANVAS"))): settings["ratings"] = "CANVAS"
+	if not ["Seeded", "0-0"].has(String(settings.get("records_start", "Seeded"))): settings["records_start"] = "Seeded"
+	if not ["Gym", "Sandbox"].has(String(settings.get("mode", "Gym"))): settings["mode"] = "Gym"
 
 func is_bare_knuckle() -> bool:
 	return bool(settings.get("bare_knuckle", false))
@@ -323,6 +325,12 @@ func is_real_world() -> bool:
 
 func boxrec_ratings() -> bool:
 	return String(settings.get("ratings", "CANVAS")) == "BoxRec"
+
+func is_sandbox() -> bool:
+	return String(settings.get("mode", "Gym")) == "Sandbox"
+
+func zero_records_start() -> bool:
+	return String(settings.get("records_start", "Seeded")) == "0-0"
 
 ## Major sanctioning bodies active this year. Real careers run history:
 ## WBA/WBC only before 1983, IBF joins 1983, WBO joins 1988.
@@ -618,6 +626,7 @@ func make_boxer(div: int, tier: float, age: int, nation_override: String = "") -
 		"damage": 0.0, "training_injuries": 0, "unavailable_weeks": 0, "life_events": 0,
 		"farewell": false, "forced_retirement": "", "investigated": false,
 		"region": region_of(nation), "circuit": 0, "circuit_wins": 0, "boxrec_points": 0.0, "free_agent_since": -1,
+		"pro_since_abs": -1, "debut_year": 0,
 	}
 	var base_h = 155.0 + float(div) * 2.2
 	b["height_cm"] = base_h + rng.randf_range(-6.0, 9.0)
@@ -662,8 +671,11 @@ func make_boxer(div: int, tier: float, age: int, nation_override: String = "") -
 		var yr = year - int(fights / 3) - 1
 		for i in fights:
 			var won = i < int(b.wins)
-			var method = "Decision"
-			var rnd = rng.randi_range(6, 12)
+			# PTS (referee's decision) belongs to short early-career
+			# bouts on small shows and is rare; most go UD/SD/MD.
+			var early_bout = i < 6
+			var method = "Points" if early_bout and rng.randf() < 0.18 else ["Unanimous Decision", "Unanimous Decision", "Unanimous Decision", "Split Decision", "Majority Decision"][rng.randi() % 5]
+			var rnd = rng.randi_range(4, 6) if early_bout else rng.randi_range(6, 12)
 			if won and kos_left > 0 and rng.randf() < 0.7:
 				method = "KO" if rng.randf() < 0.5 else "TKO"
 				rnd = rng.randi_range(1, 11)
@@ -674,7 +686,7 @@ func make_boxer(div: int, tier: float, age: int, nation_override: String = "") -
 			var opp_nation = String(NATIONS[rng.randi() % NATIONS.size()])
 			b.history.append({"opp_id": -1, "opp_name": random_name(opp_nation), "opp_nation": opp_nation,
 				"opp_w": rng.randi_range(2, 30), "opp_l": rng.randi_range(0, 14), "opp_d": rng.randi_range(0, 2),
-				"result": "W" if won else "L", "method": method, "round": rnd, "rounds_total": 12 if rnd > 8 else (10 if rnd > 6 else 8),
+				"result": "W" if won else "L", "method": method, "round": rnd, "rounds_total": (6 if early_bout else (12 if rnd > 8 else (10 if rnd > 6 else 8))),
 				"week": wk, "year": yr, "title": false, "div": DIVISIONS[div], "venue": "", "belts": [], "purse": 0, "scores": "", "referee": ""})
 			wk += rng.randi_range(6, 20)
 			if wk > 52: wk -= 52; yr += 1
@@ -776,7 +788,7 @@ func make_real_boxer(r: Dictionary, start_year: int) -> Dictionary:
 	var span = maxi(1, int(r.last) - int(r.debut) + 1)
 	var done_years = clampi(start_year - int(r.debut) + 1, 0, span)
 	var frac = float(done_years) / float(span)
-	if int(r.debut) > start_year: frac = 0.0
+	if int(r.debut) >= start_year: frac = 0.0 # debut year: just left the amateurs, 0-0
 	b["wins"] = int(round(float(r.wins) * frac))
 	b["losses"] = int(round(float(r.losses) * frac))
 	b["kos"] = mini(int(b.wins), int(round(float(r.kos) * frac)))
@@ -788,6 +800,12 @@ func make_real_boxer(r: Dictionary, start_year: int) -> Dictionary:
 	b["points"] = float(b.wins) * 2.0 - float(b.losses) * 3.0 + float(rating - 45) * 2.4 + float(b.pedigree) * 0.3
 	b["earnings"] = int(maxf(0.0, float(rating - 55)) * float(maxi(1, int(b.wins))) * 9000.0)
 	b["boxrec_points"] = seed_boxrec(b) + maxf(0.0, float(rating - 70)) * 12.0
+	b["debut_year"] = int(r.debut)
+	if int(r.debut) >= start_year:
+		b["history"] = []
+		b["earnings"] = 0
+		b["points"] = float(b.pedigree) * 0.55 + float(rating - 45) * 1.2
+		b["boxrec_points"] = seed_boxrec(b)
 	return b
 
 func generate_world(per_division: int = 40, career_settings: Dictionary = {}) -> void:
@@ -860,6 +878,17 @@ func generate_world(per_division: int = 40, career_settings: Dictionary = {}) ->
 				h["opp_w"] = maxi(0, int(opp.wins) - rng.randi_range(0, 6))
 				h["opp_l"] = maxi(0, int(opp.losses) - rng.randi_range(0, 3))
 				h["opp_d"] = int(opp.draws)
+	if zero_records_start():
+		# Everyone begins 0-0: amateur records kept, rankings by rating.
+		for b in boxers:
+			b.wins = 0; b.losses = 0; b.draws = 0; b.kos = 0; b.ncs = 0
+			b.history = []; b.earnings = 0; b.earnings_year = 0; b.earnings_prev = 0
+			b.former_champion = false; b.title_history = {}; b.accolades = []
+			b.points = float(overall(b)) * 2.2 + float(b.get("pedigree", 0)) * 0.6
+			b["boxrec_points"] = seed_boxrec(b)
+		add_news("0️⃣ Everyone starts 0-0. Amateur records stand, professional records do not exist yet, and the first rankings run on rating alone.")
+	if is_sandbox():
+		add_news("🧪 SANDBOX: you control the whole sport — book any fight, strip or award belts, injure, heal, retire, transfer. The CPU still runs the sport around you.")
 	for b in boxers:
 		for body in bodies() + ["RING"]:
 			b.body_points[body] = float(b.points) + rng.randf_range(-18.0, 18.0)
@@ -2056,6 +2085,13 @@ func _decision_name(f: Dictionary, side: int) -> String:
 		return "Split Draw" if cards_a > 0 and cards_b > 0 else "Majority Draw"
 	var win_cards = cards_a if side > 0 else cards_b
 	var lose_cards = cards_b if side > 0 else cards_a
+	# PTS: referee's decision, only short early-career bouts, and rare.
+	# Eight rounds and up always go to the judges: UD/SD/MD.
+	if int(f.get("rounds_total", 12)) <= 6 and win_cards == 3:
+		var fa = by_id(int(f.get("a", -1)))
+		var fb = by_id(int(f.get("b", -1)))
+		var early = (fa.is_empty() or total_fights(fa) < 8) and (fb.is_empty() or total_fights(fb) < 8)
+		if early and rng.randf() < 0.22: return "Points"
 	if win_cards == 3: return "Unanimous Decision"
 	if lose_cards == 1: return "Split Decision"
 	return "Majority Decision"
@@ -2675,7 +2711,7 @@ func _contracts_week() -> void:
 		var agents: Array = []
 		for i in 90:
 			var b3: Dictionary = boxers[rng.randi() % boxers.size()]
-			if is_free_agent(b3) and overall(b3) >= 64 and int(b3.banned_weeks) == 0:
+			if is_free_agent(b3) and overall(b3) >= 64 and int(b3.banned_weeks) == 0 and not (just_turned_pro(b3) and abs_week() - int(b3.get("pro_since_abs", -999)) < 26):
 				agents.append(b3)
 		if not agents.is_empty():
 			agents.sort_custom(func(x, y): return overall(x) > overall(y))
@@ -3369,8 +3405,17 @@ func _age_everyone() -> void:
 					add_news("👬 %s, younger brother of %s, turns professional at %s." % [nb.name, elder.name, DIVISIONS[nb.div]])
 			newcomers.append(nb)
 			add_news("Amateur prospect %s %s (%s) turns professional at %s." % [flag_of(nb.nation), nb.name, nb.nation, DIVISIONS[nb.div]])
+	# A fresh class of amateurs turns pro every year (generated/mixed),
+	# 0-0 with amateur pedigree, signable before promoters grab them.
+	if not is_real_mode():
+		for d in DIVISIONS.size():
+			var prospect = make_boxer(d, rng.randf_range(0.08, 0.62), rng.randi_range(18, 23))
+			newcomers.append(prospect)
 	for nb in newcomers:
 		nb.free_agent_since = abs_week()
+		nb.pro_since_abs = abs_week()
+		nb.debut_year = year
+		nb.circuit = 0
 		for body in bodies() + ["RING"]:
 			nb.body_points[body] = float(nb.points) + rng.randf_range(-10.0, 10.0)
 		boxers.append(nb)
@@ -3382,31 +3427,41 @@ func _age_everyone() -> void:
 		for r in real_rows():
 			if int(r.debut) == year and not present.has(String(r.name)):
 				var nb2 = make_real_boxer(r, year)
+				nb2.wins = 0; nb2.losses = 0; nb2.draws = 0; nb2.kos = 0; nb2.history = []
 				nb2.free_agent_since = abs_week()
+				nb2.pro_since_abs = abs_week()
+				nb2.promoter_id = -1; nb2.contract_weeks = 0
 				for body in bodies() + ["RING"]:
 					nb2.body_points[body] = float(nb2.points) + rng.randf_range(-10.0, 10.0)
 				nb2.circuit = 0
 				boxers.append(nb2)
-				add_news("🌍 %s %s turns professional at %s. Remember the name." % [flag_of(nb2.nation), nb2.name, DIVISIONS[int(nb2.div)]])
+				add_news("🌍 %s %s turns professional at %s, 0-0 off a %s amateur career. He is a free agent — sign him before a promoter does." % [flag_of(nb2.nation), nb2.name, DIVISIONS[int(nb2.div)], amateur_label(nb2)])
 		_index_dirty = true
 
+func just_turned_pro(b: Dictionary) -> bool:
+	return total_fights(b) == 0 and int(b.get("pro_since_abs", -1)) >= 0 and abs_week() - int(b.get("pro_since_abs", -999)) <= 104
+
 func recruits() -> Array:
-	# Free agents of ANY ranking headline the market (real names included);
-	# promoter men ranked 18+ can be bought out underneath them.
+	# Just-turned-pro amateurs headline (sign them before a promoter
+	# does), then free agents of ANY ranking, then promoter buyouts.
+	var prospects: Array = []
 	var agents: Array = []
 	var others: Array = []
 	for b in boxers:
 		if b.retired or b.mine or int(b.banned_weeks) != 0: continue
-		if is_free_agent(b):
+		if is_free_agent(b) and just_turned_pro(b):
+			prospects.append(b)
+		elif is_free_agent(b):
 			agents.append(b)
 		elif rank_of(b) >= 18:
 			others.append(b)
+	prospects.sort_custom(func(x, y): return int(y.get("pedigree", 0)) + overall(y) > int(x.get("pedigree", 0)) + overall(x))
 	agents.sort_custom(func(x, y): return overall(x) > overall(y))
 	others.shuffle()
 	if String(settings.get("start_level", "Regional")) == "Regional":
 		others.sort_custom(func(x, y): return circuit_of(x) < circuit_of(y))
-	var out: Array = agents.slice(0, 14) + others.slice(0, 14)
-	return out.slice(0, 24)
+	var out: Array = prospects.slice(0, 10) + agents.slice(0, 12) + others.slice(0, 12)
+	return out.slice(0, 28)
 
 func free_agents() -> Array:
 	var out: Array = []
@@ -3432,6 +3487,169 @@ func my_stable() -> Array:
 	out.sort_custom(func(x, y): return overall(x) > overall(y))
 	return out
 
+
+## --- v2.0 Sandbox: the player runs the whole sport -------------------
+## CPU bookings, offers, promoters and auto-advance keep running; these
+## are god-controls layered on top. Every action posts news.
+func sandbox_book(a: Dictionary, b: Dictionary, rounds: int, stakes: Array = [], venue_name: String = "", weeks_ahead: int = 4) -> Dictionary:
+	if a.is_empty() or b.is_empty() or a.id == b.id or a.retired or b.retired: return {}
+	for x in [a, b]:
+		var old = booked_bout_of(x)
+		if not old.is_empty(): cancel_booking(old, "🧪 Sandbox rebooks %s." % x.name)
+	var venue = pick_venue(3)
+	if venue_name != "":
+		for v in all_venues():
+			if String(v.name) == venue_name: venue = v
+	var clean_stakes: Array = []
+	for belt in stakes:
+		if bodies().has(String(belt)) or REGIONAL_BELTS.has(String(belt)) or String(belt) == "RING":
+			clean_stakes.append(String(belt))
+	var bout = {"id": next_bout_id, "a": int(a.id), "b": int(b.id),
+		"week_abs": abs_week() + maxi(1, weeks_ahead), "rounds": clampi(rounds, 4, 12),
+		"stakes": clean_stakes, "kind": "🧪 SANDBOX" + (" TITLE" if not clean_stakes.is_empty() else ""),
+		"purse_mult": 2.0, "promoter_id": -1, "superfight": int(a.div) != int(b.div),
+		"venue": String(venue.name), "venue_flag": flag_of(String(venue.nation)),
+		"capacity": int(venue.capacity), "stars": int(venue.stars),
+		"div": int(a.div), "bias_id": -1}
+	next_bout_id += 1
+	booked_bouts.append(bout)
+	for x in [a, b]:
+		x.booked_bout = int(bout.id)
+		x.booked_opp = int(b.id) if x.id == a.id else int(a.id)
+		x.booked_abs = int(bout.week_abs)
+	add_news("🧪 SANDBOX BOOKED: %s %s vs %s %s, %d rounds at %s in %d weeks%s." % [flag_of(a.nation), a.name, flag_of(b.nation), b.name, int(bout.rounds), String(bout.venue), weeks_ahead, " for the " + belt_labels(clean_stakes, a) + " title(s)" if not clean_stakes.is_empty() else ""])
+	return bout
+
+## Strip/demote: belt gone, morale craters, promoter fumes, and a proud
+## or ageing man may walk away from the sport entirely. elevate=true
+## crowns the next contender (vacate); false leaves it vacant (demote).
+func sandbox_strip(b: Dictionary, belt: String = "", elevate: bool = false) -> Dictionary:
+	var held = held_titles(b)
+	if belt != "": held = held.filter(func(t): return String(t[1]) == belt)
+	if held.is_empty(): return {"ok": false, "msg": "%s holds no such belt." % b.name}
+	var labels: Array = []
+	for title in held:
+		labels.append("%s %s" % [DIVISIONS[int(title[0])], belt_label(String(title[1]), b)])
+		_remove_belt(b, String(title[1]), int(title[0]))
+		if elevate: _elevate(int(title[0]), String(title[1]), b.id)
+	sync_belt_list(b)
+	b.morale = clampi(int(b.morale) - 28, 0, 100)
+	b.former_champion = true
+	var prom = promoter_of(b)
+	add_news("🧪 SANDBOX DEMOTION: %s %s is stripped of the %s title(s). Morale craters%s." % [flag_of(b.nation), b.name, ", ".join(labels), " and %s is furious" % String(prom.get("company", prom.name)) if not prom.is_empty() else ""])
+	var retire_prob = 0.06 + maxf(0.0, float(b.age) - 30.0) * 0.035 + maxf(0.0, 45.0 - float(b.morale)) * 0.006
+	retire_prob -= float(b.personality.confidence) * 0.0015
+	var retired_now = rng.randf() < clampf(retire_prob, 0.02, 0.65)
+	if retired_now:
+		_retire_boxer(b, "walked away after being demoted")
+	return {"ok": true, "retired": retired_now, "msg": "%s stripped of %s.%s" % [b.name, ", ".join(labels), " He retires in disgust." if retired_now else ""]}
+
+func sandbox_award(b: Dictionary, belt: String) -> Dictionary:
+	if b.retired: return {"ok": false, "msg": "Retired men hold no belts."}
+	var div = int(b.div)
+	var prev = by_id(champion_of(div, belt))
+	if not prev.is_empty() and prev.id != b.id:
+		_remove_belt(prev, belt, div)
+		prev.morale = clampi(int(prev.morale) - 14, 0, 100)
+		sync_belt_list(prev)
+	_award_belt(b, belt, div)
+	sync_belt_list(b)
+	b.morale = clampi(int(b.morale) + 15, 0, 100)
+	add_news("🧪 SANDBOX: %s %s is handed the %s %s title%s." % [flag_of(b.nation), b.name, belt_label(belt, b), DIVISIONS[div], " taken from " + prev.name if not prev.is_empty() and prev.id != b.id else ""])
+	return {"ok": true, "msg": "%s is %s %s champion." % [b.name, belt_label(belt, b), DIVISIONS[div]]}
+
+func sandbox_injure(b: Dictionary, weeks: int) -> void:
+	b.injured_weeks = maxi(int(b.injured_weeks), weeks)
+	b.fitness = clampi(int(b.fitness) - (10 if weeks <= 6 else 25), 5, 100)
+	b.damage = float(b.get("damage", 0.0)) + float(weeks) * 0.6
+	var bout = booked_bout_of(b)
+	if not bout.is_empty() and weeks > 4: cancel_booking(bout, "🧪 Sandbox injury postpones it.")
+	add_news("🧪 SANDBOX: %s %s is hurt and faces %d weeks out." % [flag_of(b.nation), b.name, weeks])
+
+func sandbox_heal(b: Dictionary) -> void:
+	b.injured_weeks = 0; b.unavailable_weeks = 0; b.banned_weeks = 0
+	b.fitness = 100; b.damage = maxf(0.0, float(b.get("damage", 0.0)) - 20.0)
+	add_news("🧪 SANDBOX: %s %s is fully healed and cleared to fight." % [flag_of(b.nation), b.name])
+
+func sandbox_retire(b: Dictionary) -> void:
+	_retire_boxer(b, "🧪 Sandbox decree")
+
+func sandbox_unretire(b: Dictionary) -> void:
+	b.retired = false; b.forced_retirement = ""; b.farewell = false
+	b.morale = clampi(int(b.morale) + 10, 0, 100)
+	_index_dirty = true
+	add_news("🧪 SANDBOX: %s %s comes out of retirement. The gloves are back on." % [flag_of(b.nation), b.name])
+
+func sandbox_move_division(b: Dictionary, target: int) -> bool:
+	var bout = booked_bout_of(b)
+	if not bout.is_empty(): cancel_booking(bout, "🧪 Sandbox moves %s." % b.name)
+	return move_division(b, target, "🧪 Sandbox decree")
+
+func sandbox_edit(b: Dictionary, what: String, delta: int) -> void:
+	match what:
+		"attrs":
+			for k in b.attrs.keys():
+				b.attrs[k] = clampi(int(b.attrs[k]) + delta, 15, 99)
+			_ovr_cache.clear()
+			add_news("🧪 SANDBOX: %s's attributes %s by %d across the board." % [b.name, "rise" if delta > 0 else "fall", absi(delta)])
+		"morale":
+			b.morale = clampi(int(b.morale) + delta, 0, 100)
+		"age":
+			b.age = clampi(int(b.age) + delta, 15, 70)
+			add_news("🧪 SANDBOX: %s is now %d years old. Do not ask how." % [b.name, b.age])
+		"money":
+			money += delta
+			b.earnings = maxi(0, int(b.earnings) + delta)
+		"win":
+			b.wins = maxi(0, int(b.wins) + delta)
+			if delta > 0: b.kos = mini(int(b.wins), int(b.kos) + delta)
+		"loss":
+			b.losses = maxi(0, int(b.losses) + delta)
+	if what in ["win", "loss"]:
+		b.points = float(b.wins) * 2.0 - float(b.losses) * 3.0 + float(overall(b) - 45) * 2.0
+		b["boxrec_points"] = seed_boxrec(b)
+		_rank_cache.clear(); _rank_of_cache.clear()
+
+## dest: -2 = your stable, -1 = free agent, >=0 = promoter id.
+func sandbox_transfer(b: Dictionary, dest: int) -> void:
+	var old = promoter_of(b)
+	if not old.is_empty(): (old.stable as Array).erase(b.id)
+	if dest == -2:
+		b.mine = true; b.promoter_id = -1; b.contract_weeks = 104; b.free_agent_since = -1
+		add_news("🧪 SANDBOX: %s %s is transferred to %s." % [flag_of(b.nation), b.name, gym_name])
+	elif dest == -1:
+		release_to_free_agency(b, "🧪 Sandbox release")
+	else:
+		for pr in promoters:
+			if int(pr.id) == dest:
+				b.mine = false; b.promoter_id = dest; b.contract_weeks = 104; b.free_agent_since = -1
+				(pr.stable as Array).append(b.id)
+				add_news("🧪 SANDBOX: %s %s is transferred to %s (%s)." % [flag_of(b.nation), b.name, pr.name, String(pr.get("company", pr.nick))])
+				return
+
+func sandbox_life_event(b: Dictionary, kind: String) -> void:
+	b.life_events = int(b.get("life_events", 0)) + 1
+	match kind:
+		"accident":
+			b.injured_weeks = maxi(int(b.injured_weeks), 10); b.fitness = clampi(int(b.fitness) - 18, 5, 100)
+			add_news("🚑 🧪 %s %s is hurt in an accident outside the ring. Ten weeks out." % [flag_of(b.nation), b.name])
+		"legal":
+			b.unavailable_weeks = maxi(int(b.get("unavailable_weeks", 0)), 8); b.appeal = clampi(int(b.appeal) - 8, 5, 99)
+			add_news("⚖️ 🧪 %s %s is held over an alleged offence. Unavailable eight weeks." % [flag_of(b.nation), b.name])
+		"fame":
+			b.morale = clampi(int(b.morale) - 15, 0, 100); b.fitness = clampi(int(b.fitness) - 10, 5, 100)
+			add_news("🍾 🧪 Fame trouble: %s parties through camp." % b.name)
+		_:
+			b.morale = clampi(int(b.morale) + 12, 0, 100)
+			add_news("👶 🧪 %s becomes a father and vows to win for his family." % b.name)
+
+func sandbox_drug_fail(b: Dictionary) -> void:
+	b.ped_using = false; b.ped_weeks = 0
+	b.banned_weeks = rng.randi_range(26, 52)
+	b.morale = clampi(int(b.morale) - 25, 0, 100)
+	add_news("💉 🧪 SANDBOX: %s %s fails a drug test and is banned for %d weeks!" % [flag_of(b.nation), b.name, b.banned_weeks])
+	_strip_title(b, "failed drug test")
+
 func save_game(path: String = "user://canvas_slot1.json") -> bool:
 	var data = {"week": week, "year": year, "money": money, "gym_name": gym_name,
 		"save_name": save_name, "next_id": next_id, "champions": champions,
@@ -3440,7 +3658,7 @@ func save_game(path: String = "user://canvas_slot1.json") -> bool:
 		"oldest_champion": oldest_champion, "regional_champions": regional_champions,
 		"booked_bouts": booked_bouts, "custom_belts": custom_belts,
 		"custom_venues": custom_venues, "promoters": promoters, "offers": offers,
-		"next_bout_id": next_bout_id, "settings": settings, "ppv_counter": ppv_counter, "version": "1.9h3"}
+		"next_bout_id": next_bout_id, "settings": settings, "ppv_counter": ppv_counter, "version": "2.0"}
 	# Binary variant encoding is far faster than JSON.stringify on a
 	# 642-boxer world and roughly half the size; load detects the magic.
 	var raw_bytes = var_to_bytes(data)
@@ -3641,7 +3859,7 @@ func _ensure_champions() -> void:
 ## and circuit levels are assigned by standing. Your stable keeps its
 ## level; nobody in it is demoted to the regional circuit.
 func _migrate_to_17(data: Dictionary) -> bool:
-	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3"]:
+	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0"]:
 		return false
 	for b in boxers:
 		b.div = div_for_weight(float(b.weight_kg))
@@ -3735,7 +3953,7 @@ func _normalise_boxer(b: Dictionary) -> void:
 		"am_wins": 0, "am_losses": 0, "am_medal": "", "am_titles": 0, "pedigree": 0,
 		"damage": 0.0, "training_injuries": 0, "unavailable_weeks": 0, "life_events": 0,
 		"farewell": false, "forced_retirement": "", "investigated": false,
-		"region": "", "circuit": 3, "circuit_wins": 0, "real": false, "real_name": "", "boxrec_points": -1.0, "free_agent_since": -1}
+		"region": "", "circuit": 3, "circuit_wins": 0, "real": false, "real_name": "", "boxrec_points": -1.0, "free_agent_since": -1, "pro_since_abs": -1, "debut_year": 0}
 	for k in defaults.keys():
 		if not b.has(k): b[k] = defaults[k]
 	if not b.has("personality"):
