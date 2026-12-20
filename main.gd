@@ -2,7 +2,7 @@ extends Control
 ## CANVAS - Boxing Management. Portrait mobile UI, all built in code.
 
 const SimScript := preload("res://sim.gd")
-const VERSION := "3.0 Public" # keep synced with export_presets.cfg version/name
+const VERSION := "3.1" # keep synced with export_presets.cfg version/name
 const DIV_SHORT := ["Minimum", "Lt Fly", "Fly", "Sup Fly", "Bantam", "Sup Bantam",
 	"Feather", "Sup Feather", "Light", "Sup Light", "Welter", "Sup Welter",
 	"Middle", "Sup Middle", "Lt Heavy", "Cruiser", "Bridger", "Heavy"]
@@ -15,6 +15,10 @@ var sel_div: int = 17
 var sel_scope: String = "World"
 var sel_region: String = "Greece & Balkans"
 var sel_boxer: int = -1
+var boxer_stack: Array = [] # v3.1 back navigation through record links
+var ranks_page: int = 0
+var recruit_query: String = ""
+var recruit_div: int = -1
 var fight: Dictionary = {}
 var my_tactic: String = "Balanced"
 var opp_tactic: String = "Balanced"
@@ -806,7 +810,7 @@ func _screen_ranks() -> void:
 	content.add_child(grid)
 	for d in Sim.DIVISIONS.size():
 		var dd = d
-		var b = _button(DIV_SHORT[d], func() -> void: sel_div = dd; refresh(),
+		var b = _button(DIV_SHORT[d], func() -> void: sel_div = dd; ranks_page = 0; refresh(),
 			Color(0.35, 0.28, 0.10) if d == sel_div else PANEL)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(b)
@@ -815,7 +819,7 @@ func _screen_ranks() -> void:
 		ggrid.add_theme_constant_override("h_separation", 6); content.add_child(ggrid)
 		for g in ["M", "F"]:
 			var gg: String = g
-			var gb = _button("♂️ Men" if gg == "M" else "♀️ Women", func() -> void: sel_gender = gg; refresh(), Color(0.35, 0.28, 0.10) if sel_gender == gg else PANEL)
+			var gb = _button("♂️ Men" if gg == "M" else "♀️ Women", func() -> void: sel_gender = gg; ranks_page = 0; refresh(), Color(0.35, 0.28, 0.10) if sel_gender == gg else PANEL)
 			gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; ggrid.add_child(gb)
 	var limit = "no limit" if sel_div == Sim.DIVISIONS.size() - 1 else "limit %dlb / %.1fkg" % [int(Sim.DIV_LIMITS_LB[sel_div]), float(Sim.DIV_LIMITS[sel_div])]
 	content.add_child(_label("%s (%s)" % [Sim.DIVISIONS[sel_div], limit], 30, GOLD))
@@ -854,7 +858,7 @@ func _screen_ranks() -> void:
 			rcv.add_child(_button("View champion", func() -> void: sel_boxer = rcid; screen = "boxer"; refresh()))
 		var rr = sim.regional_rankings(sel_div, sel_region)
 		content.add_child(_label("%s rankings — %d local fighters" % [sel_region, rr.size()], 24, DIM))
-		for i in mini(20, rr.size()):
+		for i in mini(40, rr.size()):
 			var rb2: Dictionary = rr[i]
 			var rv = _panel()
 			rv.add_child(_label("#%d regional • " % (i + 1) + boxer_line(rb2) + ("  [YOURS]" if rb2.mine else ""), 24, GOLD if rb2.mine else TXT))
@@ -891,18 +895,52 @@ func _screen_ranks() -> void:
 	elif sim.boxrec_ratings():
 		content.add_child(_label("📊 BoxRec ratings — record quality decides: journeymen and 0-0 men are unrated, stars run 1 (rare) to 5.", 24, DIM))
 	var r = sim.rankings(sel_div, sel_body, sel_gender)
-	for i in mini(20, r.size()):
+	var page_size = 25
+	var pages = maxi(1, int(ceil(float(r.size()) / float(page_size))))
+	ranks_page = clampi(ranks_page, 0, pages - 1)
+	content.add_child(_label("%d %s in %s — page %d of %d" % [r.size(), "women" if sel_gender == "F" else "men", Sim.DIVISIONS[sel_div], ranks_page + 1, pages], 24, DIM))
+	var pgrid = GridContainer.new(); pgrid.columns = 2
+	pgrid.add_theme_constant_override("h_separation", 6); content.add_child(pgrid)
+	var prev_b = _button("⬅ Prev 25", func() -> void: ranks_page = maxi(0, ranks_page - 1); refresh())
+	prev_b.disabled = ranks_page == 0
+	var next_b = _button("Next 25 ➡", func() -> void: ranks_page = mini(pages - 1, ranks_page + 1); refresh())
+	next_b.disabled = ranks_page >= pages - 1
+	pgrid.add_child(prev_b); pgrid.add_child(next_b)
+	for i in range(ranks_page * page_size, mini(r.size(), (ranks_page + 1) * page_size)):
 		var b: Dictionary = r[i]
 		var v = _panel()
 		var mine = "  [YOURS]" if b.mine else ""
 		v.add_child(_label(boxer_line(b) + mine, 24, GOLD if sim.is_champion(b) else TXT))
 		var id: int = b.id
-		v.add_child(_button("View", func() -> void: sel_boxer = id; screen = "boxer"; refresh()))
+		v.add_child(_button("View", func() -> void: open_boxer(id)))
 
 func _screen_recruit() -> void:
 	content.add_child(_label("Recruitment & Free Agents", 34, GOLD))
 	content.add_child(_label("🆓 Free agents of any ranking headline the market — contracts expire, promoters release men, and anyone can sign them. Promoter men ranked 18+ cost a buyout. Wages and diet are paid weekly.", 23, DIM))
-	for b in sim.recruits():
+	var search = LineEdit.new()
+	search.placeholder_text = "Search signing pool by name or nation…"
+	search.text = recruit_query
+	search.custom_minimum_size = Vector2(0, 76)
+	search.add_theme_font_size_override("font_size", 28)
+	search.text_changed.connect(func(t: String) -> void: recruit_query = t)
+	search.text_submitted.connect(func(_t: String) -> void: refresh())
+	content.add_child(search)
+	content.add_child(_button("🔍 Search", func() -> void: refresh()))
+	var dgrid2 = GridContainer.new(); dgrid2.columns = 3
+	dgrid2.add_theme_constant_override("h_separation", 6); dgrid2.add_theme_constant_override("v_separation", 6)
+	content.add_child(dgrid2)
+	var all_b = _button("All divisions", func() -> void: recruit_div = -1; refresh(), Color(0.35, 0.28, 0.10) if recruit_div == -1 else PANEL)
+	dgrid2.add_child(all_b)
+	for d in Sim.DIVISIONS.size():
+		var dd2 = d
+		var db = _button(DIV_SHORT[d], func() -> void: recruit_div = dd2; refresh(), Color(0.35, 0.28, 0.10) if recruit_div == d else PANEL)
+		db.add_theme_font_size_override("font_size", 22)
+		dgrid2.add_child(db)
+	var pool_list = sim.recruits()
+	if recruit_query.strip_edges() != "" or recruit_div != -1:
+		pool_list = sim.search_signable(recruit_query, recruit_div)
+		content.add_child(_label("%d signable match(es)" % pool_list.size(), 24, GOLD))
+	for b in pool_list:
 		var v = _panel()
 		v.add_child(_label(boxer_line(b), 24))
 		var status_line = "🎓 JUST TURNED PRO — 0-0, amateur %d-%d%s. Sign him before a promoter does" % [int(b.get("am_wins", 0)), int(b.get("am_losses", 0)), " " + String(b.get("am_medal", "")) if String(b.get("am_medal", "")) != "" else ""] if sim.just_turned_pro(b) and sim.is_free_agent(b) else ("🆓 FREE AGENT — sign him before a promoter does" if sim.is_free_agent(b) else "🎩 Under contract to %s (%d wks left) — buyout fee" % [String(sim.promoter_of(b).get("company", sim.promoter_of(b).name)) if not sim.promoter_of(b).is_empty() else "a promoter", int(b.get("contract_weeks", 0))])
@@ -1184,11 +1222,27 @@ func _slider_row(title: String, lo: float, hi: float, val: float, cb: Callable) 
 	box.add_child(s)
 	content.add_child(box)
 
+func open_boxer(id: int) -> void:
+	if screen == "boxer" and sel_boxer != -1 and sel_boxer != id:
+		boxer_stack.append(sel_boxer)
+	sel_boxer = id
+	screen = "boxer"
+	expanded_bout = ""
+	refresh()
+
 # --- Boxer detail / record / fight setup ---
 func _screen_boxer() -> void:
 	var b = sim.by_id(sel_boxer)
 	if b.is_empty():
 		content.add_child(_label("Boxer not found.", 26)); return
+	if not boxer_stack.is_empty():
+		var back_id: int = int(boxer_stack[-1])
+		var back_b = sim.by_id(back_id)
+		content.add_child(_button("⬅ Back to %s" % (back_b.name if not back_b.is_empty() else "previous boxer"), func() -> void:
+			boxer_stack.pop_back()
+			sel_boxer = back_id
+			expanded_bout = ""
+			refresh()))
 	content.add_child(_label(boxer_line(b), 30, GOLD))
 	var lb = float(b.weight_kg) * 2.20462
 	var stones = int(lb) / 14
@@ -1310,7 +1364,7 @@ Damage load: %d • Training injuries: %d%s%s" % [
 			hl.custom_minimum_size.x = int(col[1])
 			head.add_child(hl)
 		rv.add_child(head)
-	for hi in mini(40, hist.size()):
+	for hi in mini(60, hist.size()):
 		var h: Dictionary = hist[hi]
 		var row_key = "%d:%d" % [int(b.id), hi]
 		var row = HBoxContainer.new()
@@ -1320,11 +1374,21 @@ Damage load: %d • Training injuries: %d%s%s" % [
 		date_l.custom_minimum_size.x = 88
 		row.add_child(date_l)
 		var opp_flag = (sim.flag_of(String(h.opp_nation)) + " ") if h.has("opp_nation") else ""
-		var opp_l = _label(opp_flag + String(h.opp_name) + (" ★" if bool(h.get("title", false)) else ""), 23, TXT)
-		opp_l.custom_minimum_size.x = 150
-		opp_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		opp_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		row.add_child(opp_l)
+		var opp_text = opp_flag + String(h.opp_name) + (" ★" if bool(h.get("title", false)) else "")
+		var linked = sim.resolve_record_opponent(h, int(b.id))
+		if not linked.is_empty():
+			var lid: int = int(linked.id)
+			var opp_btn = _button(opp_text + " ›", func() -> void: open_boxer(lid), Color(0.13, 0.16, 0.24))
+			opp_btn.custom_minimum_size = Vector2(150, 52)
+			opp_btn.add_theme_font_size_override("font_size", 24)
+			opp_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			row.add_child(opp_btn)
+		else:
+			var opp_l = _label(opp_text, 23, DIM) # invented seeded name: greyed, no page to open
+			opp_l.custom_minimum_size.x = 150
+			opp_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			opp_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			row.add_child(opp_l)
 		var wld = HBoxContainer.new()
 		wld.add_theme_constant_override("separation", 4)
 		wld.custom_minimum_size.x = 78

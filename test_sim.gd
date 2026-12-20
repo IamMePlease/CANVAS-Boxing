@@ -5,7 +5,7 @@ func _init() -> void:
 	var SimScript = load("res://sim.gd")
 	var sim = SimScript.new(12345)
 	sim.generate_world(40)
-	assert(sim.boxers.filter(func(x): return String(x.get("gender", "M")) == "M").size() == 642, "642 men across 18 divisions")
+	assert(sim.boxers.filter(func(x): return String(x.get("gender", "M")) == "M").size() >= 2000, "rich divisions: 2000+ men across 18 divisions")
 	assert(sim.NATIONS.size() >= 30, "30+ nations")
 	var total_names = 0
 	for n in sim.NATIONS:
@@ -792,6 +792,30 @@ func _init() -> void:
 	DirAccess.remove_absolute("user://canvas_legacy.json.meta")
 	var sim_leg = SimScript.new()
 	assert(sim_leg.load_game("user://canvas_legacy.json"), "legacy JSON save loads")
+	# v3.1 rich worlds are big: free earlier worlds so the suite fits in memory
+	sim = null
+	sim2 = null
+	sim3 = null
+	simv = null
+	simv2 = null
+	simn = null
+	simn2 = null
+	sim4 = null
+	sim5 = null
+	sim6 = null
+	sim7 = null
+	sim8 = null
+	sim9 = null
+	simb = null
+	siml = null
+	sim10 = null
+	sim17 = null
+	sim_old = null
+	sim_mig = null
+	sim70 = null
+	sim_mix = null
+	sim70b = null
+	sim_leg = null
 	print("V1.8 TESTS PASSED")
 
 	# ---- hotfix 1.8h: auto-advance pause conditions ----
@@ -866,6 +890,31 @@ func _init() -> void:
 	assert(sim_q.auto_pause_reason(snap_q) == "", "auto: quiet real week keeps rolling")
 	print("V1.8h TESTS PASSED")
 
+	sim = null
+	sim2 = null
+	sim3 = null
+	simv = null
+	simv2 = null
+	simn = null
+	simn2 = null
+	sim4 = null
+	sim5 = null
+	sim6 = null
+	sim7 = null
+	sim8 = null
+	sim9 = null
+	simb = null
+	siml = null
+	sim10 = null
+	sim17 = null
+	sim_old = null
+	sim_mig = null
+	sim70 = null
+	sim_mix = null
+	sim70b = null
+	sim_leg = null
+	sim_a = null
+	sim_q = null
 	# ---- v1.9: all-real mode, real belts/venues/refs/promoters, free agency, BoxRec, record rows ----
 	var sim19 = SimScript.new(1974)
 	sim19.generate_world(40, {"start_year": 1974, "roster": "Real", "era": "1970-1979", "ratings": "BoxRec"})
@@ -956,6 +1005,36 @@ func _init() -> void:
 	var xholder = simx.by_id(simx.champion_of(11, "WBX"))
 	assert(not xholder.is_empty() and not xholder.retired, "active champion WBX after cross-division retirement")
 
+	sim = null
+	sim2 = null
+	sim3 = null
+	simv = null
+	simv2 = null
+	simn = null
+	simn2 = null
+	sim4 = null
+	sim5 = null
+	sim6 = null
+	sim7 = null
+	sim8 = null
+	sim9 = null
+	simb = null
+	siml = null
+	sim10 = null
+	sim17 = null
+	sim_old = null
+	sim_mig = null
+	sim70 = null
+	sim_mix = null
+	sim70b = null
+	sim_leg = null
+	sim_a = null
+	sim_q = null
+	sim19 = null
+	sim83 = null
+	sim24 = null
+	sim19b = null
+	simx = null
 	# --- v2.0: 0-0 records, debut pipeline, PTS rarity, Sandbox ---
 	var sim20 = SimScript.new(2020)
 	sim20.generate_world(40, {"records_start": "0-0", "mode": "Sandbox"})
@@ -1017,8 +1096,8 @@ func _init() -> void:
 	var live_dec = 0
 	var pool20 = sim20.rankings(10)
 	for trial in 150:
-		var x: Dictionary = pool20[trial % 12]
-		var y: Dictionary = pool20[(trial + 5) % 12]
+		var x: Dictionary = pool20[trial % 40]
+		var y: Dictionary = pool20[(trial + 13) % 40]
 		if x.id == y.id: continue
 		var f20 = sim20.new_fight(x, y, 10)
 		while not f20.done:
@@ -1080,6 +1159,41 @@ func _init() -> void:
 	assert(sim20b.load_game("user://canvas_v20.json"), "v2.0 save loads")
 	assert(sim20b.is_sandbox() and sim20b.zero_records_start(), "v2.0 sandbox/0-0 persist")
 
+	sim = null
+	sim2 = null
+	sim3 = null
+	simv = null
+	simv2 = null
+	simn = null
+	simn2 = null
+	sim4 = null
+	sim5 = null
+	sim6 = null
+	sim7 = null
+	sim8 = null
+	sim9 = null
+	simb = null
+	siml = null
+	sim10 = null
+	sim17 = null
+	sim_old = null
+	sim_mig = null
+	sim70 = null
+	sim_mix = null
+	sim70b = null
+	sim_leg = null
+	sim_a = null
+	sim_q = null
+	sim19 = null
+	sim83 = null
+	sim24 = null
+	sim19b = null
+	simx = null
+	sim20 = null
+	sim20r = null
+	sim85 = null
+	simgen = null
+	sim20b = null
 	# --- v2.1 record-based ratings ---
 	var sim21 = SimScript.new(4242)
 	sim21.generate_world(40, {"roster": "Real", "era": "1970-1979", "start_year": 1974, "records_start": "0-0", "ratings": "BoxRec"})
@@ -1119,6 +1233,43 @@ func _init() -> void:
 	var pts_b21 = sim21b.boxrec_points(champ21)
 	sim21b._update_boxrec(champ21, journey, int(champ21.id), "KO")
 	assert(sim21b.boxrec_points(champ21) - pts_b21 <= 7.0, "v2.1 beating journeyman pays almost nothing")
+	sim = null
+	sim2 = null
+	sim3 = null
+	simv = null
+	simv2 = null
+	simn = null
+	simn2 = null
+	sim4 = null
+	sim5 = null
+	sim6 = null
+	sim7 = null
+	sim8 = null
+	sim9 = null
+	simb = null
+	siml = null
+	sim10 = null
+	sim17 = null
+	sim_old = null
+	sim_mig = null
+	sim70 = null
+	sim_mix = null
+	sim70b = null
+	sim_leg = null
+	sim_a = null
+	sim_q = null
+	sim19 = null
+	sim83 = null
+	sim24 = null
+	sim19b = null
+	simx = null
+	sim20 = null
+	sim20r = null
+	sim85 = null
+	simgen = null
+	sim20b = null
+	sim21 = null
+	sim21b = null
 	# --- v3.0 Public ---
 	var sim30 = SimScript.new(777)
 	sim30.generate_world(40, {"women": "Mixed cards", "roster": "Mixed", "era": "2020-2026", "start_year": 2023})
@@ -1182,6 +1333,78 @@ func _init() -> void:
 	assert(bool(sim30.comeback_offer(retired30).ok), "v3 comeback")
 	sim30.year = 2024; sim30.olympics()
 	assert(sim30.boxers.any(func(x): return String(x.get("am_medal", "")) != "" and int(x.wins) == 0), "v3 olympics prospects")
+	sim_a = null
+	sim_q = null
+	sim19 = null
+	sim83 = null
+	sim24 = null
+	sim19b = null
+	simx = null
+	sim20 = null
+	sim20r = null
+	sim85 = null
+	simgen = null
+	sim20b = null
+	sim21 = null
+	sim21b = null
+	sim30 = null
+	sim30b = null
+	# ---- v3.1: rich divisions + clickable record opponents ----
+	var sim31 = SimScript.new(3131)
+	sim31.generate_world(40, {"start_year": 2026})
+	for d in Sim.DIVISIONS.size():
+		var men31 = sim31.rankings(d).size()
+		assert(men31 >= 100 and men31 <= 200, "v3.1 men per division 100-200 div %d (%d)" % [d, men31])
+		var women31 = sim31.rankings(d, "", "F").size()
+		assert(women31 >= 40 and women31 <= 110, "v3.1 women per division div %d (%d)" % [d, women31])
+	print("v3.1 world boxers=", sim31.boxers.size())
+	# Mixed fills to rich target; Real stays all-real and honest
+	var sim31m = SimScript.new(3132)
+	sim31m.generate_world(40, {"start_year": 2023, "roster": "Mixed", "era": "2020-2026"})
+	assert(sim31m.rankings(17).size() >= 100, "v3.1 mixed heavyweight rich (%d)" % sim31m.rankings(17).size())
+	var sim31r = SimScript.new(3133)
+	sim31r.generate_world(40, {"start_year": 2023, "roster": "Real", "era": "2020-2026"})
+	for b in sim31r.boxers:
+		assert(bool(b.get("real", false)) or bool(b.get("mine", false)), "v3.1 real mode all real")
+	print("v3.1 real 2023 men=", sim31r.boxers.filter(func(x): return String(x.get("gender","M"))=="M").size())
+	# clickable opponents: live bout stores opp_id and resolves; seeded
+	# real names resolve; invented names do not.
+	var cx31: Dictionary = sim31.rankings(10)[30]
+	var cy31: Dictionary = sim31.rankings(10)[31]
+	cx31.rest_weeks = 0; cy31.rest_weeks = 0; cx31.injured_weeks = 0; cy31.injured_weeks = 0
+	sim31._sim_bout(cx31, cy31, 8, true)
+	var last_h: Dictionary = cx31.history[-1]
+	assert(int(last_h.get("opp_id", -1)) == int(cy31.id), "v3.1 bout stores opp_id")
+	assert(int(sim31.resolve_record_opponent(last_h, int(cx31.id)).id) == int(cy31.id), "v3.1 record link by id")
+	assert(sim31.resolve_record_opponent({"opp_id": -1, "opp_name": "Invented Nobodyxyz"}, int(cx31.id)).is_empty(), "v3.1 invented seeded name unlinked")
+	assert(int(sim31.resolve_record_opponent({"opp_id": -1, "opp_name": String(cy31.name)}, int(cx31.id)).id) == int(cy31.id), "v3.1 record link by name fallback")
+	var real_linked = 0
+	for b in sim31r.boxers:
+		for h in b.history:
+			if int(h.get("opp_id", -1)) != -1: real_linked += 1
+	assert(real_linked > 100, "v3.1 seeded real opponents linkable (%d)" % real_linked)
+	# signing search
+	var found31 = sim31.search_signable(String(cy31.name).split(" ")[-1], 10)
+	assert(found31.any(func(x): return int(x.id) == int(cy31.id)), "v3.1 signing search finds man")
+	assert(sim31.search_signable("", 17).size() > 0, "v3.1 signing division filter")
+	# save size + roundtrip at rich scale
+	assert(sim31.save_game("user://canvas_v31.json"), "v3.1 save")
+	var f31 = FileAccess.open("user://canvas_v31.json", FileAccess.READ)
+	var save_bytes = f31.get_length(); f31.close()
+	print("v3.1 save bytes=", save_bytes)
+	assert(save_bytes < 6000000, "v3.1 save under 6MB (%d)" % save_bytes)
+	var sim31l = SimScript.new()
+	assert(sim31l.load_game("user://canvas_v31.json"), "v3.1 load")
+	assert(sim31l.boxers.size() == sim31.boxers.size(), "v3.1 load keeps rich world")
+	# a year of rich weeks: depth actually fights
+	var fights_before = 0
+	for b in sim31.boxers: fights_before += int(b.wins) + int(b.losses)
+	for i in 26: sim31.advance_week()
+	var fights_after = 0
+	for b in sim31.boxers: fights_after += int(b.wins) + int(b.losses)
+	print("v3.1 bouts in 26 weeks=", (fights_after - fights_before) / 2)
+	assert(fights_after - fights_before >= 800, "v3.1 depth fights weekly")
+	print("V3.1 TESTS PASSED")
 	print("V3.0 PUBLIC TESTS PASSED")
 	print("V2.1 TESTS PASSED")
 	print("V2.0 TESTS PASSED")

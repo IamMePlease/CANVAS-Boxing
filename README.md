@@ -128,3 +128,19 @@ godot --headless --script test_sim.gd
 - Slower, honest weight jumping: one division at a time, months to
   settle, ranking earned again. World title shots require at least 10
   pro fights for everyone, elite amateurs included. Eliminators need 8+.
+
+## v3.1 — rich divisions, clickable records
+
+- Divisions are rich like real boxing: 100-200 men per weight class
+  (about 2,165 men) and 48-80 women per class in Generated and Mixed
+  worlds, with weekly cards and off-card bouts scaled so the depth
+  actually fights. Rankings paginate 25 at a time with the full count
+  shown, and the signing pool gains name/nation search plus a division
+  filter. Real mode stays all-real with no invented fill, so its
+  divisions are as deep as the real database honestly allows.
+- Tap an opponent's name on any record table to open his page, with a
+  back button returning to the man you came from. Seeded real opponents
+  link too; invented seeded names are greyed out.
+- Performance work for the bigger world: champion checks and belt
+  syncing no longer scan every division, matchmaking samples divisions,
+  and depth boxers' diet upkeep is staggered.
