@@ -44,10 +44,6 @@ jobs:
       - name: Configure Godot editor settings (SDK, JDK, debug keystore)
         run: |
           mkdir -p ~/.config/godot build
-          keytool -genkeypair -v -keystore debug.keystore -alias androiddebugkey \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass android -keypass android \
-            -dname "CN=Android Debug,O=Android,C=US"
           cat > ~/.config/godot/editor_settings-4.8.tres <<EOF
           [gd_resource type="EditorSettings" format=3]
 
