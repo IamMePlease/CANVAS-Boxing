@@ -2,6 +2,7 @@ extends Control
 ## CANVAS - Boxing Management. Portrait mobile UI, all built in code.
 
 const SimScript := preload("res://sim.gd")
+const VERSION := "1.9h" # keep synced with export_presets.cfg version/name
 const DIV_SHORT := ["Minimum", "Lt Fly", "Fly", "Sup Fly", "Bantam", "Sup Bantam",
 	"Feather", "Sup Feather", "Light", "Sup Light", "Welter", "Sup Welter",
 	"Middle", "Sup Middle", "Lt Heavy", "Cruiser", "Bridger", "Heavy"]
@@ -477,7 +478,7 @@ func refresh() -> void:
 		var nb2: Button = nav_buttons["news"]
 		nb2.text = "📰\nNews" + (" (%d)" % sim.offers.size() if in_game and not sim.offers.is_empty() else "")
 	if in_game:
-		header.text = "CANVAS%s  •  %s\nWeek %d, %d   •   %s%s" % [" BK" if sim.is_bare_knuckle() else "", sim.gym_name, sim.week, sim.year, money_str(sim.money),
+		header.text = "CANVAS v%s%s  •  %s\nWeek %d, %d   •   %s%s" % [VERSION, " BK" if sim.is_bare_knuckle() else "", sim.gym_name, sim.week, sim.year, money_str(sim.money),
 			"   •   📨 %d offer(s)" % sim.offers.size() if not sim.offers.is_empty() else ""]
 	else:
 		header.text = ""
@@ -534,7 +535,7 @@ func _screen_title() -> void:
 		pending_new_slot = -2
 		screen = "slots"; refresh()))
 	content.add_child(_button("❓  How to Play", func() -> void: screen = "howto"; refresh()))
-	var ver = _label("v1.8", 20, DIM)
+	var ver = _label("CANVAS Boxing v" + VERSION, 24, GOLD)
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	content.add_child(ver)
 
@@ -614,6 +615,7 @@ func _screen_settings() -> void:
 		Sim.CIRCUITS.find(String(career_cfg.get("start_level", "Regional"))),
 		func(i: int) -> void: career_cfg.start_level = Sim.CIRCUITS[i])
 	content.add_child(_label("Regional start: your fighters begin on their home circuit (a Greek fights Greeks, Albanians and Turks around the Balkans) for local money in local halls. Win to graduate National, then Continental, then World.", 22, DIM))
+	content.add_child(_label("CANVAS Boxing v" + VERSION, 22, DIM))
 	content.add_child(_button("🔔 Start Career — %d%s" % [int(career_cfg.start_year), " • BARE KNUCKLE" if bool(career_cfg.bare_knuckle) else ""],
 		func() -> void: _new_career(pending_new_slot, pending_career_name), Color(0.16, 0.35, 0.20)))
 	content.add_child(_button("← Back", func() -> void: screen = "slots"; refresh()))
@@ -640,6 +642,7 @@ func _load_slot(slot: int) -> void:
 
 func _screen_howto() -> void:
 	content.add_child(_label("How to Play", 36, GOLD))
+	content.add_child(_label("CANVAS Boxing Management v" + VERSION, 24, DIM))
 	var lines = [
 		"You run a boxing stable. Recruit or create fighters, train them, feed them, and climb the ladder. A journeyman cannot challenge the champion: world title shots need a top-10 ranking, a regional belt, mandatory status, or an unbeaten run.",
 		"📅 Fights are booked weeks ahead with a training camp. A booked fighter cannot be challenged. Champions fight two or three times a year, prospects more often. Early bouts are four and six rounds, contenders eight, eliminators ten, titles twelve. Decisions come as UD, SD or MD, draws as split, majority or unanimous.",
