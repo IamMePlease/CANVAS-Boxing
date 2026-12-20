@@ -189,7 +189,7 @@ func _init() -> void:
 		sum_landed += int(tf.stats_a[pk][0]); sum_thrown += int(tf.stats_a[pk][1])
 		assert(int(tf.stats_a[pk][0]) <= int(tf.stats_a[pk][1]), "landed <= thrown")
 	assert(tot_a[0] == sum_landed and tot_a[1] == sum_thrown, "punch totals sum")
-	assert(tot_a[1] > 100, "real punch volume")
+	assert(tot_a[1] > (100 if int(tf.round) >= 6 else 15), "real punch volume for rounds fought")
 	assert(tf.judges[0].size() == int(tf.round), "judge cards per round")
 	var jtot = simv.judge_totals(tf)
 	assert(jtot.size() == 3, "three judges")
@@ -732,6 +732,10 @@ func _init() -> void:
 		if int(r.rating) < 70: journeymen += 1
 	print("real journeymen/gatekeepers (rating<70)=", journeymen)
 	assert(journeymen >= 80, "journeymen present in database")
+	for _old in []: pass
+	sim = null; sim2 = null; sim3 = null; simv = null; simv2 = null; simn = null; simn2 = null
+	sim4 = null; sim5 = null; sim6 = null; sim7 = null; sim8 = null; sim9 = null
+	simb = null; siml = null; sim10 = null; sim17 = null; sim_old = null; sim_mig = null
 	for era in Sim.ERAS:
 		var rng_e: Array = Sim.ERA_RANGES[era]
 		var mid = (int(rng_e[0]) + int(rng_e[1])) / 2
@@ -758,6 +762,7 @@ func _init() -> void:
 				assert(sim_e.champion_of(d, body) != -1, "era %s champion div %d %s" % [era, d, body])
 		for i in 8: sim_e.advance_week()
 		assert(sim_e.cards.size() > 0, "era %s cards run" % era)
+		sim_e = null
 	# era stars present at the right age
 	var sim70 = SimScript.new(1974)
 	sim70.generate_world(40, {"start_year": 1974, "roster": "Real", "era": "1970-1979", "start_level": "World"})
@@ -1497,6 +1502,75 @@ func _init() -> void:
 			if hid2 != -1:
 				var hb2 = simh.by_id(hid2)
 				assert(not hb2.retired and not simh.is_champion(hb2) and simh.circuit_of(hb2) < 3 and simh._fresh_rank(hb2) > 10, "v3.1h no gatekeeper after 26 weeks div %d %s" % [d, belt])
+
+	# --- v3.3 calendar dates, round progression, journeyman starts, profile ---
+	assert(SimScript.fmt_date(1995, 8) == "19 Feb 1995", "v3.3 date week 8")
+	assert(SimScript.fmt_date_iso(1995, 8) == "1995-02-19", "v3.3 iso date")
+	assert(SimScript.fmt_month_year(1995, 8) == "February 1995", "v3.3 month year")
+	assert(simh.fmt_date_abs(simh.abs_week()) == simh.today_text(), "v3.3 abs date roundtrip")
+	assert(simh.news.is_empty() or not String(simh.news[0]).begins_with("Wk "), "v3.3 news dated not weeked")
+	var sim33 = SimScript.new(33033)
+	sim33.generate_world(40)
+	# progression: novice 4, building 6, established 8, contender 10, title 12
+	var div33 = sim33.rankings(12)
+	var novice: Dictionary = {}
+	var journeyman33: Dictionary = {}
+	var established: Dictionary = {}
+	for cand in div33:
+		if novice.is_empty() and sim33.total_fights(cand) >= 15 and not sim33.is_champion(cand): novice = cand
+		if journeyman33.is_empty() and cand.id != novice.get("id", -1) and sim33.is_journeyman(cand) and sim33.available(cand): journeyman33 = cand
+		if established.is_empty() and cand.id != novice.get("id", -1) and int(cand.wins) >= 18 and int(cand.losses) <= 2 and not sim33.is_champion(cand): established = cand
+	assert(not novice.is_empty() and not journeyman33.is_empty() and not established.is_empty(), "v3.3 fixtures found")
+	novice.wins = 0; novice.losses = 0; novice.draws = 0; novice.ncs = 0; novice.history = []
+	novice.pedigree = 30; novice.am_wins = 10; novice.am_medal = ""; novice.circuit = 0; novice.booked_bout = -1
+	novice.injured_weeks = 0; novice.rest_weeks = 0; novice.banned_weeks = 0; novice.unavailable_weeks = 0
+	assert(sim33.progression_rounds(novice) == 4, "v3.3 debutant 4 rounds")
+	assert(sim33.rounds_for(novice, journeyman33) <= 6, "v3.3 novice bout short")
+	novice.wins = 5
+	assert(sim33.progression_rounds(novice) == 6, "v3.3 5 fights 6 rounds")
+	novice.wins = 9
+	assert(sim33.progression_rounds(novice) == 8, "v3.3 9 fights 8 rounds")
+	novice.wins = 15
+	assert(sim33.progression_rounds(novice) >= 10, "v3.3 15 fights 10+ rounds")
+	# elite amateur steps up sooner but not to 12
+	novice.wins = 0; novice.pedigree = 95; novice.am_wins = 300; novice.am_medal = "Gold"
+	assert(sim33.progression_rounds(novice) == 6, "v3.3 elite amateur debut 6 rounds")
+	assert(not sim33.early_career(novice), "v3.3 elite amateur not early-restricted")
+	novice.pedigree = 30; novice.am_wins = 10; novice.am_medal = ""
+	# early opponent rule: established winner blocked, journeyman allowed
+	journeyman33.booked_bout = -1; journeyman33.injured_weeks = 0; journeyman33.rest_weeks = 0
+	journeyman33.banned_weeks = 0; journeyman33.unavailable_weeks = 0
+	established.booked_bout = -1; established.injured_weeks = 0; established.rest_weeks = 0
+	established.banned_weeks = 0; established.unavailable_weeks = 0
+	if String(established.get("region", "")) != String(novice.get("region", "")):
+		established.region = novice.region
+	if String(journeyman33.get("region", "")) != String(novice.get("region", "")):
+		journeyman33.region = novice.region
+	assert(sim33.early_opponent_ok(novice, journeyman33), "v3.3 journeyman ok early")
+	assert(not sim33.early_opponent_ok(novice, established), "v3.3 established blocked early")
+	var chk_est = sim33.challenge_check(novice, established)
+	assert(not bool(chk_est.ok), "v3.3 challenge established blocked for novice")
+	# champion never in a 4-rounder
+	var champ33 = sim33.by_id(sim33.champion_of(12, sim33.bodies()[0]))
+	assert(sim33.progression_rounds(champ33) == 12, "v3.3 champion 12 rounds")
+	assert(sim33.rounds_for(champ33, established, [sim33.bodies()[0]]) == 12, "v3.3 title 12")
+	# profile richness
+	var prof33 = sim33.profile_of(champ33)
+	for k in ["alias", "division", "status", "bouts", "rounds_boxed", "ko_pct", "career", "debut", "sex", "nationality", "stance", "height_cm", "reach_cm", "residence", "birthplace"]:
+		assert(prof33.has(k), "v3.3 profile field " + k)
+	assert(int(prof33.bouts) == sim33.total_fights(champ33), "v3.3 profile bouts")
+	assert(String(prof33.residence) != "" and String(prof33.birthplace) != "", "v3.3 profile places")
+	# record rows carry weights/notes; form dots read in order
+	var hist_man: Dictionary = {}
+	for cand in div33:
+		if cand.history.size() >= 8: hist_man = cand; break
+	assert(not hist_man.is_empty(), "v3.3 history fixture")
+	var hrow: Dictionary = hist_man.history[-1]
+	assert(float(hrow.get("weight_kg", 0.0)) > 0.0 and float(hrow.get("opp_weight_kg", 0.0)) > 0.0, "v3.3 record weights")
+	assert(sim33.form_before(hist_man, 0).size() == 6, "v3.3 last six form")
+	assert(String(hist_man.history[0].get("notes", "")).contains("debut"), "v3.3 debut note")
+	sim33 = null
+	print("V3.3 TESTS PASSED")
 	print("V3.1H TESTS PASSED")
 	print("V3.1 TESTS PASSED")
 	print("V3.0 PUBLIC TESTS PASSED")

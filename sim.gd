@@ -764,8 +764,10 @@ func make_boxer(div: int, tier: float, age: int, nation_override: String = "") -
 		"damage": 0.0, "training_injuries": 0, "unavailable_weeks": 0, "life_events": 0,
 		"farewell": false, "forced_retirement": "", "investigated": false,
 		"region": region_of(nation), "circuit": 0, "circuit_wins": 0, "boxrec_points": 0.0, "free_agent_since": -1,
-		"pro_since_abs": -1, "debut_year": 0, "gender": "M", "camp": "Home gym", "sparring": "Club level", "cutman": 50, "hype": 0, "div_move_abs": -999, "exhibition": false,
+		"pro_since_abs": -1, "debut_year": 0, "residence": "", "birthplace": "", "gender": "M", "camp": "Home gym", "sparring": "Club level", "cutman": 50, "hype": 0, "div_move_abs": -999, "exhibition": false,
 	}
+	b["birthplace"] = city_for(nation)
+	b["residence"] = b["birthplace"] if rng.randf() < 0.55 else city_for(nation)
 	var base_h = 155.0 + float(div) * 2.2
 	b["height_cm"] = base_h + rng.randf_range(-6.0, 9.0)
 	b["reach_cm"] = float(b["height_cm"]) + rng.randf_range(-4.0, 11.0)
@@ -813,22 +815,28 @@ func make_boxer(div: int, tier: float, age: int, nation_override: String = "") -
 			# bouts on small shows and is rare; most go UD/SD/MD.
 			var early_bout = i < 6
 			var method = "Points" if early_bout and rng.randf() < 0.18 else ["Unanimous Decision", "Unanimous Decision", "Unanimous Decision", "Split Decision", "Majority Decision"][rng.randi() % 5]
-			var rnd = rng.randi_range(4, 6) if early_bout else rng.randi_range(6, 12)
+			var sched = 4 if i < 3 else (6 if i < 7 else (8 if i < 12 else (10 if i < 18 else 12)))
+			var rnd = sched if method.ends_with("Decision") or method == "Points" else rng.randi_range(1, sched)
 			if won and kos_left > 0 and rng.randf() < 0.7:
 				method = "KO" if rng.randf() < 0.5 else "TKO"
-				rnd = rng.randi_range(1, 11)
+				rnd = rng.randi_range(1, sched)
 				kos_left -= 1
 			elif not won and rng.randf() < 0.3:
 				method = "TKO"
-				rnd = rng.randi_range(2, 11)
+				rnd = rng.randi_range(1, sched)
 			var opp_nation = String(NATIONS[rng.randi() % NATIONS.size()])
+			if i == 0: b["debut_year"] = yr
 			b.history.append({"opp_id": -1, "opp_name": random_name(opp_nation), "opp_nation": opp_nation,
-				"opp_w": rng.randi_range(1, int(4.0 + tier * 30.0)) if won else rng.randi_range(6, 32), "opp_l": rng.randi_range(0, int(16.0 - tier * 12.0)) if won else rng.randi_range(0, 8), "opp_d": rng.randi_range(0, 2),
-				"result": "W" if won else "L", "method": method, "round": rnd, "rounds_total": (6 if early_bout else (12 if rnd > 8 else (10 if rnd > 6 else 8))),
-				"week": wk, "year": yr, "title": false, "div": DIVISIONS[div], "venue": "", "belts": [], "purse": 0, "scores": "", "referee": ""})
+				"opp_w": (rng.randi_range(0, 6) if i < 8 else rng.randi_range(1, int(4.0 + tier * 30.0))) if won else rng.randi_range(6, 32), "opp_l": (rng.randi_range(4, 22) if i < 8 else rng.randi_range(0, int(16.0 - tier * 12.0))) if won else rng.randi_range(0, 8), "opp_d": rng.randi_range(0, 2),
+				"result": "W" if won else "L", "method": method, "round": rnd, "rounds_total": sched,
+				"week": wk, "year": yr, "title": sched == 12 and rng.randf() < 0.3, "div": DIVISIONS[div],
+				"venue": city_for(opp_nation), "belts": [], "purse": 0, "scores": "", "referee": "",
+				"weight_kg": float(b.weight_kg) + rng.randf_range(-0.8, 0.8),
+				"opp_weight_kg": float(b.weight_kg) + rng.randf_range(-1.5, 1.5),
+				"notes": "Pro debut." if i == 0 else ""})
 			wk += rng.randi_range(6, 20)
 			if wk > 52: wk -= 52; yr += 1
-		b.history.shuffle()
+		# chronological: debut first, form dots read in order
 	return b
 
 ## --- Real boxers -----------------------------------------------------
@@ -1126,7 +1134,7 @@ func generate_world(per_division: int = 40, career_settings: Dictionary = {}) ->
 		add_news("🗺️ Regional start: your fighters begin on their home circuit, fighting men from around their region for local money. Win your way to National, Continental, then World level.")
 
 func add_news(s: String) -> void:
-	news.push_front("Wk %d %d: %s" % [week, year, s])
+	news.push_front("%s: %s" % [fmt_date(year, week), s])
 	if news.size() > 80: news.resize(80)
 
 func by_id(id: int) -> Dictionary:
@@ -1461,6 +1469,160 @@ func available(b: Dictionary) -> bool:
 func abs_week() -> int:
 	return year * 52 + week
 
+## --- v3.3 calendar dates -------------------------------------------------
+## The sim still ticks in weeks internally, but every date the player sees
+## is a real calendar date: week 1 starts 1 Jan, each tick adds seven days.
+const MONTH_NAMES := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+const MONTH_FULL := ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+const MONTH_DAYS := [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+static func date_parts(y: int, w: int) -> Array: # [year, month 1-12, day]
+	var leap = (y % 4 == 0 and y % 100 != 0) or y % 400 == 0
+	var doy = clampi((w - 1) * 7 + 1, 1, 366 if leap else 365)
+	var m = 0
+	while m < 11:
+		var dim = MONTH_DAYS[m] + (1 if m == 1 and leap else 0)
+		if doy <= dim: break
+		doy -= dim; m += 1
+	return [y, m + 1, doy]
+
+static func fmt_date(y: int, w: int) -> String: # 25 Feb 1995
+	var d = date_parts(y, w)
+	return "%d %s %d" % [int(d[2]), MONTH_NAMES[int(d[1]) - 1], int(d[0])]
+
+static func fmt_date_iso(y: int, w: int) -> String: # 1995-02-25, BoxRec style
+	var d = date_parts(y, w)
+	return "%04d-%02d-%02d" % [int(d[0]), int(d[1]), int(d[2])]
+
+static func fmt_month_year(y: int, w: int) -> String: # February 1995
+	var d = date_parts(y, w)
+	return "%s %d" % [MONTH_FULL[int(d[1]) - 1], int(d[0])]
+
+func fmt_date_abs(abs_w: int) -> String:
+	var y = (abs_w - 1) / 52
+	return fmt_date(y, abs_w - y * 52)
+
+func today_text() -> String: return fmt_date(year, week)
+func month_year_text() -> String: return fmt_month_year(year, week)
+
+## --- v3.3 round progression + early-career matchmaking ------------------
+## 4-6 rounds learning the trade, then 8, then 10, then 12 for
+## title/elite level. Elite amateurs step up sooner, never straight to 12.
+func progression_rounds(b: Dictionary) -> int:
+	var fights = total_fights(b)
+	var eff = fights + (5 if is_elite_amateur(b) else (2 if int(b.get("pedigree", 0)) >= 70 else 0))
+	if is_champion(b): return 12
+	if eff < 3: return 4
+	if eff < 7: return 6
+	if eff < 12: return 8
+	if eff < 18 and rank_of(b) > 12: return 10
+	return 12 if rank_of(b) <= 12 else 10
+
+func is_journeyman(b: Dictionary) -> bool:
+	var fights = total_fights(b)
+	if fights < 6: return false
+	return int(b.losses) >= int(b.wins) or (boxer_stars(b) == 0 and int(b.wins) <= int(b.losses) + 3)
+
+func early_career(b: Dictionary) -> bool:
+	return total_fights(b) < 8 and not is_elite_amateur(b)
+
+## A suitable early opponent: a journeyman, or a fellow novice learning
+## the trade. Established winning records are for later.
+func early_opponent_ok(prospect: Dictionary, opp: Dictionary) -> bool:
+	if not early_career(prospect): return true
+	if is_journeyman(opp): return true
+	if total_fights(opp) < 8: return true
+	return int(opp.wins) <= int(opp.losses) + 2
+
+const NATION_CITIES := {
+	"Greek": ["Athens", "Thessaloniki", "Patras", "Heraklion", "Larissa"],
+	"Albanian": ["Tirana", "Durres", "Shkoder", "Vlore"],
+	"Turkish": ["Istanbul", "Ankara", "Izmir"],
+	"British": ["London", "Manchester", "Liverpool", "Glasgow", "Cardiff", "Sheffield"],
+	"Irish": ["Dublin", "Belfast", "Cork"],
+	"German": ["Berlin", "Hamburg", "Munich", "Cologne"],
+	"French": ["Paris", "Marseille", "Lyon"],
+	"Italian": ["Rome", "Milan", "Naples", "Turin"],
+	"Spanish": ["Madrid", "Barcelona", "Valencia"],
+	"Ukrainian": ["Kyiv", "Lviv", "Odesa", "Kharkiv"],
+	"Russian": ["Moscow", "St Petersburg", "Kazan", "Chelyabinsk"],
+	"Polish": ["Warsaw", "Krakow", "Lodz", "Gdansk"],
+	"American": ["Las Vegas", "New York", "Los Angeles", "Chicago", "Detroit", "Philadelphia", "Houston"],
+	"Canadian": ["Toronto", "Montreal", "Vancouver"],
+	"Mexican": ["Mexico City", "Guadalajara", "Tijuana", "Monterrey"],
+	"Cuban": ["Havana", "Santiago de Cuba"],
+	"Brazilian": ["Sao Paulo", "Rio de Janeiro"],
+	"Argentine": ["Buenos Aires", "Cordoba"],
+	"Panamanian": ["Panama City", "Colon"],
+	"Puerto Rican": ["San Juan", "Caguas"],
+	"Jamaican": ["Kingston"],
+	"Venezuelan": ["Caracas", "Maracaibo"],
+	"Dominican": ["Santo Domingo"],
+	"Colombian": ["Bogota", "Barranquilla"],
+	"Nicaraguan": ["Managua"],
+	"Nigerian": ["Lagos", "Ibadan"],
+	"Ghanaian": ["Accra", "Kumasi"],
+	"Egyptian": ["Cairo", "Alexandria"],
+	"South African": ["Johannesburg", "Cape Town", "Durban"],
+	"Angolan": ["Luanda"],
+	"Congolese": ["Kinshasa"],
+	"Kazakh": ["Almaty", "Astana"],
+	"Uzbek": ["Tashkent"],
+	"Indian": ["Delhi", "Mumbai"],
+	"Pakistani": ["Karachi", "Lahore"],
+	"Japanese": ["Tokyo", "Osaka", "Nagoya"],
+	"South Korean": ["Seoul", "Busan"],
+	"Filipino": ["Manila", "Cebu City", "Davao"],
+	"Thai": ["Bangkok"],
+	"Indonesian": ["Jakarta"],
+	"Australian": ["Sydney", "Melbourne", "Brisbane", "Perth"],
+}
+
+func city_for(nation: String) -> String:
+	var cities: Array = NATION_CITIES.get(nation, [])
+	if cities.is_empty(): return ""
+	return String(cities[rng.randi() % cities.size()])
+
+## BoxRec-style profile fields for the boxer page.
+func profile_of(b: Dictionary) -> Dictionary:
+	var bouts = total_fights(b)
+	var rounds_boxed = 0
+	var first_y = 0; var first_w = 1; var last_y = 0
+	for h in b.history:
+		rounds_boxed += int(h.get("round", 0))
+		var hy = int(h.get("year", 0))
+		if hy > 0 and (first_y == 0 or hy < first_y or (hy == first_y and int(h.get("week", 1)) < first_w)):
+			first_y = hy; first_w = int(h.get("week", 1))
+		last_y = maxi(last_y, hy)
+	if bouts > b.history.size(): # seeded history is a sample of a long career
+		rounds_boxed = int(round(float(rounds_boxed) * float(bouts) / float(maxi(1, b.history.size()))))
+	var debut_y = int(b.get("debut_year", 0))
+	if debut_y <= 0: debut_y = first_y
+	var ko_pct = 0.0
+	if int(b.wins) > 0: ko_pct = 100.0 * float(b.kos) / float(b.wins)
+	var ko_losses = 0
+	for h in b.history:
+		if String(h.get("result", "")) == "L" and String(h.get("method", "")) in ["KO", "TKO", "RTD"]: ko_losses += 1
+	return {"alias": String(b.get("nick", "")), "division": DIVISIONS[int(b.div)],
+		"status": "inactive" if b.retired else "active", "bouts": bouts,
+		"rounds_boxed": rounds_boxed, "ko_pct": ko_pct, "ko_losses": ko_losses,
+		"career": ("%d-%d" % [debut_y, last_y if b.retired and last_y > 0 else year]) if debut_y > 0 else "yet to debut",
+		"debut": fmt_date(debut_y, first_w) if debut_y > 0 and bouts > 0 else "yet to debut",
+		"sex": "female" if String(b.get("gender", "M")) == "F" else "male",
+		"nationality": String(b.nation), "stance": String(b.stance).to_lower(),
+		"height_cm": float(b.height_cm), "reach_cm": float(b.reach_cm),
+		"residence": String(b.get("residence", "")), "birthplace": String(b.get("birthplace", ""))}
+
+## Last-six form dots for a record row: results before that bout,
+## oldest to newest, W/L/D/NC letters the UI colours.
+func form_before(b: Dictionary, hist_index_from_end: int) -> Array:
+	var hist: Array = b.history
+	var idx = hist.size() - 1 - hist_index_from_end
+	var out: Array = []
+	for i in range(maxi(0, idx - 6), idx):
+		out.append(String(hist[i].get("result", "")))
+	return out
+
 func is_undefeated(b: Dictionary) -> bool:
 	return int(b.losses) == 0 and int(b.wins) > 0
 
@@ -1541,6 +1703,12 @@ func challenge_check(a: Dictionary, b: Dictionary, superfight: bool = false) -> 
 				return {"ok": false, "reason": "🏆 %s is a %s ranked #%d with the %s. A world title shot needs a top-10 ranking, a regional belt, mandatory status, or an unbeaten run. Earn it first." % [challenger.name, tier_of(challenger), body_rank, belt_label(belt, challenger)], "rounds": 0, "kind": "", "stakes": stakes}
 		elif REGIONAL_BELTS.has(belt) and mini(ra, rb) > 20 and not superfight and mini(circuit_of(a), circuit_of(b)) >= 2:
 			return {"ok": false, "reason": "☆ The %s title is for the top 20. Climb first." % belt_label(belt, a), "rounds": 0, "kind": "", "stakes": stakes}
+	# Early career (v3.3): first fights are journeymen and fellow novices
+	# until the record is built, unless the amateur pedigree says otherwise.
+	if not superfight:
+		for pair in [[a, b], [b, a]]:
+			if early_career(pair[0]) and not early_opponent_ok(pair[0], pair[1]):
+				return {"ok": false, "reason": "🌱 %s has %d pro fights. Early careers are built on journeymen and fellow novices first, not established winning records. A few more learning fights, then step up." % [pair[0].name, total_fights(pair[0])], "rounds": 0, "kind": "", "stakes": stakes}
 	# Step-up limits: you climb the ladder, you do not teleport up it.
 	if not superfight:
 		var limit = 8
@@ -1563,18 +1731,16 @@ func challenge_check(a: Dictionary, b: Dictionary, superfight: bool = false) -> 
 
 func rounds_for(a: Dictionary, b: Dictionary, stakes: Array = [], superfight: bool = false) -> int:
 	if is_bare_knuckle(): return 5 # BKFC-style: five two-minute rounds, titles included
+	var cap = mini(progression_rounds(a), progression_rounds(b))
 	if superfight: return 12
 	for belt in stakes:
-		if is_world_belt(belt) or is_custom_belt(belt): return 12
-	if stakes.size() == 1 and String(stakes[0]).ends_with(" Title"): return 8 # circuit title
-	if not stakes.is_empty(): return 10 # regional / intercontinental
+		if is_world_belt(belt) or is_custom_belt(belt): return 12 # title level, 10-fight rule already applied
+	if stakes.size() == 1 and String(stakes[0]).ends_with(" Title"): return mini(8, maxi(6, cap)) # circuit title
+	if not stakes.is_empty(): return mini(10, maxi(8, cap)) # regional / intercontinental
 	var ra = rank_of(a); var rb = rank_of(b)
-	if ra <= 15 and rb <= 15: return 10 # eliminator / main event
-	var fewest = mini(total_fights(a), total_fights(b))
-	if fewest < 4: return 4
-	if fewest < 8: return 6
-	if ra > 20 and rb > 20: return 6
-	return 8
+	if ra <= 15 and rb <= 15 and total_fights(a) >= 12 and total_fights(b) >= 12:
+		return mini(10, cap) if cap < 12 else 10 # eliminator / main event
+	return cap
 
 func _generate_promoters() -> void:
 	promoters.clear()
@@ -1671,7 +1837,7 @@ func book_bout(a: Dictionary, b: Dictionary, weeks_ahead: int, kind: String = ""
 		x.booked_abs = int(bout.week_abs)
 	var hype = ""
 	if is_undefeated(a) and is_undefeated(b): hype = " Somebody's 0 has got to go!"
-	add_news("📅 BOOKED (%s): %s %s vs %s %s, %d rounds at %s in %d weeks.%s" % [String(bout.kind), flag_of(a.nation), a.name, flag_of(b.nation), b.name, int(bout.rounds), String(bout.venue), weeks_ahead, hype])
+	add_news("📅 BOOKED (%s): %s %s vs %s %s, %d rounds at %s on %s.%s" % [String(bout.kind), flag_of(a.nation), a.name, flag_of(b.nation), b.name, int(bout.rounds), String(bout.venue), fmt_date_abs(int(bout.week_abs)), hype])
 	return bout
 
 func cancel_booking(bout: Dictionary, reason: String) -> void:
@@ -2330,7 +2496,10 @@ func _record_history(x: Dictionary, opp: Dictionary, result: String, method: Str
 		"week": week, "year": year, "title": title, "div": DIVISIONS[x.div],
 		"venue": String(extra.get("venue", "")), "belts": extra.get("belts", []),
 		"purse": int(extra.get("purse", 0)), "scores": String(extra.get("scores", "")),
-		"referee": String(extra.get("referee", "")), "stars": int(extra.get("stars", 0)), "stars_preview": int(extra.get("stars_preview", extra.get("stars", 0)))}
+		"referee": String(extra.get("referee", "")), "stars": int(extra.get("stars", 0)), "stars_preview": int(extra.get("stars_preview", extra.get("stars", 0))),
+		"weight_kg": float(extra.get("weight_kg", x.get("weight_kg", 0.0))),
+		"opp_weight_kg": float(extra.get("opp_weight_kg", opp.get("weight_kg", 0.0))),
+		"venue_city": String(extra.get("venue_city", "")), "notes": String(extra.get("notes", ""))}
 	x.history.append(row)
 	if x.history.size() > 80: x.history = x.history.slice(x.history.size() - 80)
 
@@ -2691,7 +2860,10 @@ func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 	if venue_name == "":
 		var vv = pick_venue(4 if title else 1)
 		venue_name = String(vv.name)
-	var hist_extra = {"rounds_total": int(f.rounds_total), "venue": venue_name,
+	var kd_note = ""
+	if int(f.get("kd_a", 0)) + int(f.get("kd_b", 0)) > 0:
+		kd_note = "%s down %d, %s down %d." % [a.name, int(f.kd_a), b.name, int(f.kd_b)]
+	var hist_extra = {"rounds_total": int(f.rounds_total), "venue": venue_name, "notes": kd_note,
 		"belts": stakes.map(func(z): return belt_label(String(z), a)), "purse": purse,
 		"scores": score_text, "referee": String(f.get("referee", "")), "stars": bout_stars_final(a, b, f), "stars_preview": bout_stars(a, b)}
 	_update_boxrec(a, b, winner, method)
@@ -3148,6 +3320,8 @@ func _pick_opponent(x: Dictionary, pool: Array) -> Dictionary:
 	if circuit_of(x) <= 1:
 		var xregion = String(x.get("region", ""))
 		idxs.sort_custom(func(p, q): return (0 if String(pool[p].get("region", "")) == xregion else 1) < (0 if String(pool[q].get("region", "")) == xregion else 1))
+	if early_career(x): # learning fights first: journeymen to the front
+		idxs.sort_custom(func(p, q): return (0 if is_journeyman(pool[p]) else 1) < (0 if is_journeyman(pool[q]) else 1))
 	var tested = 0
 	for yi in idxs:
 		if tested >= 10: break
@@ -3457,6 +3631,7 @@ func generate_cpu_offer(force: bool = false) -> Dictionary:
 		var scores = {}
 		for cand in pool:
 			var sc = rng.randf_range(0.0, 18.0)
+			if early_career(mine) and is_journeyman(cand): sc += 35.0 # learning fight money
 			if opinion_of(mine, cand.id) <= -1: sc += 30.0
 			if is_champion(cand): sc += 25.0
 			if is_undefeated(cand) and int(cand.wins) >= 8: sc += 15.0
@@ -3529,9 +3704,9 @@ func generate_cpu_offer(force: bool = false) -> Dictionary:
 			"note": String(notes.get(kind, "An offer is on the table."))}
 		next_bout_id += 1
 		offers.append(offer)
-		add_news("📨 OFFER (%s): %s offers %s a fight vs %s %s (#%d, %s) — %s purse, %d rounds at %s in %d week%s. Check your Offers inbox." % [
+		add_news("📨 OFFER (%s): %s offers %s a fight vs %s %s (#%d, %s) — %s purse, %d rounds at %s on %s. Check your Offers inbox." % [
 			kind, from_name, mine.name, flag_of(opp.nation), opp.name, rank_of(opp), tier_of(opp),
-			"£" + str(purse), int(offer.rounds), String(venue.name), weeks, "s" if weeks != 1 else ""])
+			"£" + str(purse), int(offer.rounds), String(venue.name), fmt_date_abs(abs_week() + weeks)])
 		return offer
 	return {}
 
@@ -3968,7 +4143,7 @@ func save_game(path: String = "user://canvas_slot1.json") -> bool:
 		"oldest_champion": oldest_champion, "regional_champions": regional_champions,
 		"booked_bouts": booked_bouts, "custom_belts": custom_belts,
 		"custom_venues": custom_venues, "promoters": promoters, "offers": offers,
-		"next_bout_id": next_bout_id, "settings": settings, "ppv_counter": ppv_counter, "version": "3.1h", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library}
+		"next_bout_id": next_bout_id, "settings": settings, "ppv_counter": ppv_counter, "version": "3.3", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library}
 	# Binary variant encoding is far faster than JSON.stringify on a
 	# 642-boxer world and roughly half the size; load detects the magic.
 	var raw_bytes = var_to_bytes(data)
@@ -4194,7 +4369,7 @@ func _ensure_champions() -> void:
 ## and circuit levels are assigned by standing. Your stable keeps its
 ## level; nobody in it is demoted to the regional circuit.
 func _migrate_to_17(data: Dictionary) -> bool:
-	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h"]:
+	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3"]:
 		return false
 	for b in boxers:
 		b.div = div_for_weight(float(b.weight_kg))
@@ -4288,7 +4463,7 @@ func _normalise_boxer(b: Dictionary) -> void:
 		"am_wins": 0, "am_losses": 0, "am_medal": "", "am_titles": 0, "pedigree": 0,
 		"damage": 0.0, "training_injuries": 0, "unavailable_weeks": 0, "life_events": 0,
 		"farewell": false, "forced_retirement": "", "investigated": false,
-		"gender": "M", "camp": "Home gym", "sparring": "Club level", "cutman": 50, "hype": 0, "div_move_abs": -999, "weight_weeks_over": 0, "region": "", "circuit": 3, "circuit_wins": 0, "real": false, "real_name": "", "boxrec_points": -1.0, "free_agent_since": -1, "pro_since_abs": -1, "debut_year": 0}
+		"gender": "M", "camp": "Home gym", "sparring": "Club level", "cutman": 50, "hype": 0, "div_move_abs": -999, "weight_weeks_over": 0, "region": "", "circuit": 3, "circuit_wins": 0, "real": false, "real_name": "", "boxrec_points": -1.0, "free_agent_since": -1, "pro_since_abs": -1, "debut_year": 0, "residence": "", "birthplace": ""}
 	for k in defaults.keys():
 		if not b.has(k): b[k] = defaults[k]
 	if not b.has("personality"):
@@ -4297,6 +4472,8 @@ func _normalise_boxer(b: Dictionary) -> void:
 	for k in ["id","div","age","wins","losses","draws","kos","ncs","morale","fitness","potential","peak_age","injured_weeks","rest_weeks","earnings","appeal","contract_weeks","brother_id","ped_weeks","banned_weeks","tests_passed","commitment","earnings_year","earnings_prev","year_wins","year_kos","year_title_wins","awards","tournament_wins","booked_bout","booked_opp","booked_abs","fights_year","last_fight_abs","promoter_id","am_wins","am_losses","am_titles","pedigree","training_injuries","unavailable_weeks","life_events","circuit","circuit_wins"]:
 		b[k] = int(b[k])
 	if String(b.get("region", "")) == "": b["region"] = region_of(String(b.nation))
+	if String(b.get("birthplace", "")) == "": b["birthplace"] = city_for(String(b.nation))
+	if String(b.get("residence", "")) == "": b["residence"] = String(b["birthplace"])
 	b.points = float(b.points)
 	b.boxrec_points = float(b.get("boxrec_points", -1.0))
 	if b.boxrec_points < 0.0: b.boxrec_points = seed_boxrec(b)
@@ -4344,6 +4521,10 @@ func _normalise_boxer(b: Dictionary) -> void:
 		if not h.has("scores"): h["scores"] = ""
 		if not h.has("referee"): h["referee"] = ""
 		h["stars"] = int(h.get("stars", 0))
+		h["weight_kg"] = float(h.get("weight_kg", b.get("weight_kg", 0.0)))
+		h["opp_weight_kg"] = float(h.get("opp_weight_kg", b.get("weight_kg", 0.0)))
+		if not h.has("notes"): h["notes"] = ""
+		if not h.has("venue_city"): h["venue_city"] = ""
 
 ## --- v3.0 Public -------------------------------------------------------
 const FEMALE_FIRST := ["Katie","Amanda","Claressa","Mikaela","Alycia","Savannah","Delfine","Cecilia","Seniesa","Chantelle","Jessica","Natasha","Ebanie","Shadasia","Franchon","Mary","Holly","Layla","Ann","Christy","Lucia","Mia","Regina","Susi","Yessica","Kenia","Naoko","Momo","Etsuko","Tomoko"]

@@ -169,3 +169,23 @@ godot --headless --script test_sim.gd
   Transfers & life sections. Camp and sparring are dropdowns.
 - Checked at 20:9, 19.5:9 and 720x1280 with no cropped text or
   buttons; touch targets stay at least 60 logical pixels tall.
+
+## v3.3 — calendar dates, round progression, BoxRec profiles
+
+- The calendar is real dates now: header, news, booked fight nights,
+  offers, cards and record rows show dates like 25 Feb 1995 instead of
+  week numbers. The simulation still ticks weekly underneath.
+- Rounds grow with the record: 4-6 rounds learning the trade, then 8,
+  then 10, then 12 at title/elite level. Elite amateurs step up sooner
+  but never straight into 12-rounders, and champions never fight
+  four-rounders.
+- Early opponents are journeymen and fellow novices until the record
+  is built, in matchmaking, CPU bookings and offers alike, unless the
+  amateur pedigree says otherwise. The 10-fight world title rule stands.
+- Boxer pages carry a BoxRec-style profile: green/red/blue W-L-D boxes
+  with KO counts, alias, division, status, bouts, rounds boxed, KO%,
+  career span, debut date, sex, nationality, stance, height and reach
+  in imperial and metric, residence and birthplace.
+- Record rows show the date, both men's weights in kg, opponent
+  w-l-d, last-six form dots, result badge, rounds, venue and stars,
+  expanding to referee, judges' scores, belts and notes.
