@@ -1019,8 +1019,24 @@ func major_belts_of(b: Dictionary) -> Array:
 		if champion_of(int(b.div), body) == int(b.id): out.append(body)
 	return out
 
+## Every title a man holds, as [division, belt] pairs. A cross-division
+## superfight winner holds a belt outside his own division, so retirement,
+## drug strips and champion checks must look across all divisions, not
+## only b.div. Looking only at b.div left a retired man holding the WBX
+## belt in the neighbouring division (the v1.9h test failure).
+func held_titles(b: Dictionary) -> Array:
+	var out: Array = []
+	for d in DIVISIONS.size():
+		for belt in all_belt_names(d):
+			if champion_of(d, belt) == int(b.id):
+				out.append([d, belt])
+	return out
+
 func is_champion(b: Dictionary) -> bool:
-	return not belts_of(b).is_empty()
+	for held in held_titles(b):
+		if is_world_belt(String(held[1])) or String(held[1]) == "RING":
+			return true
+	return false
 
 func is_undisputed(b: Dictionary) -> bool:
 	return major_belts_of(b).size() == bodies().size() and bodies().size() >= 2
@@ -1660,15 +1676,30 @@ func _knockdown_count(f: Dictionary, down: Dictionary, dmg: float, hp: float, st
 	var seq: Array = []
 	for n in range(1, rise_at + 1):
 		seq.append(str(n))
+	# Verdict wording rotates with each knockdown a man suffers, so a
+	# fight with several counts never repeats the same sentence.
 	var verdict = ""
+	var vi = prior_kd % 3
 	if counted_out:
 		verdict = "TEN! %s is counted out, flat on his back. It is over!" % down.name
 	elif flash:
-		verdict = "%s is up at %d, more embarrassed than hurt. A flash knockdown." % [down.name, rise_at]
+		verdict = [
+			"%s is up at %d, more embarrassed than hurt. A flash knockdown.",
+			"%s springs up at %d and waves the referee away. Barely a mark on him.",
+			"%s is on his feet at %d, gloves up, insisting he slipped.",
+		][vi] % [down.name, rise_at]
 	elif wobbly:
-		verdict = "%s hauls himself up at %d on unsteady legs. The referee looks hard into his eyes and lets it go on." % [down.name, rise_at]
+		verdict = [
+			"%s hauls himself up at %d on unsteady legs. The referee looks hard into his eyes and lets it go on.",
+			"%s drags himself upright at %d, legs betraying him. The referee gives him one long look and waves them back in.",
+			"%s climbs to his feet at %d, swaying. His corner is screaming for him to hold.",
+		][vi] % [down.name, rise_at]
 	else:
-		verdict = "%s beats the count at %d and nods to the referee. He wants more." % [down.name, rise_at]
+		verdict = [
+			"%s beats the count at %d and nods to the referee. He wants more.",
+			"%s gets up at %d, shaking his head clear. He is not done yet.",
+			"%s rises at %d and thumps his gloves together. The fight goes on.",
+		][vi] % [down.name, rise_at]
 	var entry = {"boxer_id": int(down.id), "name": String(down.name), "round": int(f.round),
 		"rise_at": rise_at, "counted_out": counted_out, "flash": flash, "wobbly": wobbly,
 		"sequence": seq, "verdict": verdict, "heart": int(round(heart))}
@@ -1844,7 +1875,10 @@ func fight_round(f: Dictionary, tactic_a: String, tactic_b: String) -> String:
 		if drop_t == "": drop_t = "DOWN GOES {L}! {W} floors him with {SHOT}!"
 		if not fast:
 			kd_texts.append(_fmt_line(drop_t, a, b, scorer, down).replace("{SHOTC}", shot.capitalize()).replace("{SHOT}", shot))
-			kd_texts.append("The referee counts: %s." % "... ".join(count.sequence))
+			# Name, round and knockdown number keep the count line unique
+			# when two counts in one fight reach the same number.
+			var kd_no = ["first", "second", "third", "fourth", "fifth"][mini(prior, 4)]
+			kd_texts.append("%s hears his %s count of the fight in round %d: %s." % [down.name, kd_no, int(f.round), "... ".join(count.sequence)])
 			kd_texts.append(String(count.verdict))
 		if bool(count.flash):
 			if side == "b": f.hp_b -= 4.0
@@ -2082,12 +2116,16 @@ static func result_badge(h: Dictionary) -> String:
 	return result + "-" + m
 
 func _strip_title(b: Dictionary, reason: String) -> void:
-	var held = belts_of(b) + b.regional_belts.duplicate() + b.custom_belts.duplicate()
+	var held = held_titles(b)
 	if held.is_empty(): return
-	add_news("%s is stripped of the %s title(s) %s (%s)." % [b.name, DIVISIONS[b.div], belt_labels(held, b), reason])
-	for belt in held:
-		_remove_belt(b, belt, int(b.div))
-		_elevate(int(b.div), belt, b.id)
+	var labels: Array = []
+	for title in held:
+		labels.append("%s %s" % [DIVISIONS[int(title[0])], belt_label(String(title[1]), b)])
+	add_news("%s is stripped of the title(s) %s (%s)." % [b.name, ", ".join(labels), reason])
+	for title in held:
+		_remove_belt(b, String(title[1]), int(title[0]))
+		_elevate(int(title[0]), String(title[1]), b.id)
+	sync_belt_list(b)
 
 func _elevate(div: int, belt: String, exclude_id: int) -> void:
 	if champion_of(div, belt) != -1: return
@@ -3402,7 +3440,7 @@ func save_game(path: String = "user://canvas_slot1.json") -> bool:
 		"oldest_champion": oldest_champion, "regional_champions": regional_champions,
 		"booked_bouts": booked_bouts, "custom_belts": custom_belts,
 		"custom_venues": custom_venues, "promoters": promoters, "offers": offers,
-		"next_bout_id": next_bout_id, "settings": settings, "ppv_counter": ppv_counter, "version": "1.9h"}
+		"next_bout_id": next_bout_id, "settings": settings, "ppv_counter": ppv_counter, "version": "1.9h2"}
 	# Binary variant encoding is far faster than JSON.stringify on a
 	# 642-boxer world and roughly half the size; load detects the magic.
 	var raw_bytes = var_to_bytes(data)
@@ -3550,7 +3588,7 @@ func load_game(path: String = "user://canvas_slot1.json") -> bool:
 		_crown_regional_champions()
 	# rebuild belt lists from the champions table so they can never disagree
 	for b in boxers:
-		b.belts = belts_of(b)
+		sync_belt_list(b)
 		b.regional_belts = []
 		for belt in REGIONAL_BELTS:
 			if champion_of(int(b.div), belt) == int(b.id):
@@ -3585,7 +3623,10 @@ func _ensure_champions() -> void:
 		if ranked.is_empty(): continue
 		for belt in bodies() + (["RING"] if is_real_world() else []) + REGIONAL_BELTS:
 			var holder = by_id(champion_of(d, belt))
-			if holder.is_empty() or holder.retired or int(holder.div) != d:
+			# A holder from a neighbouring division is a cross-division
+			# superfight champion, not a vacancy. Only empty or retired
+			# holders get replaced.
+			if holder.is_empty() or holder.retired:
 				var pick: Dictionary = ranked[0] if belt == "RING" else ranked[mini(2, ranked.size() - 1)]
 				for cand in ranked:
 					if not cand.retired and int(cand.banned_weeks) == 0 and (belt == "RING" or major_belts_of(cand).is_empty()):
@@ -3600,7 +3641,7 @@ func _ensure_champions() -> void:
 ## and circuit levels are assigned by standing. Your stable keeps its
 ## level; nobody in it is demoted to the regional circuit.
 func _migrate_to_17(data: Dictionary) -> bool:
-	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h"]:
+	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2"]:
 		return false
 	for b in boxers:
 		b.div = div_for_weight(float(b.weight_kg))

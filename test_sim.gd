@@ -940,6 +940,22 @@ func _init() -> void:
 	assert(sim19b.boxrec_ratings() and sim19b.is_real_mode(), "v1.9 settings persist")
 	for b in sim19b.boxers:
 		assert(bool(b.get("real", false)) or bool(b.get("mine", false)), "v1.9 loaded world all real")
+	# regression (v1.9h failure): a cross-division champion who retires
+	# must vacate the belt in the neighbouring division too, and the new
+	# holder must be active. Stripping only looked at his own division.
+	var simx = SimScript.new(999)
+	simx.generate_world(40)
+	var xchamp_id = simx.champion_of(10, "WBX")
+	var xchamp = simx.by_id(xchamp_id)
+	simx.champions[11]["WBX"] = xchamp_id
+	simx.sync_belt_list(xchamp)
+	assert(simx.is_champion(xchamp), "cross-division champion recognised")
+	simx._retire_boxer(xchamp, "test retirement")
+	assert(simx.champion_of(10, "WBX") != xchamp_id, "own-division belt vacated on retirement")
+	assert(simx.champion_of(11, "WBX") != xchamp_id, "cross-division belt vacated on retirement")
+	var xholder = simx.by_id(simx.champion_of(11, "WBX"))
+	assert(not xholder.is_empty() and not xholder.retired, "active champion WBX after cross-division retirement")
+	print("CROSS-DIVISION RETIREMENT TESTS PASSED")
 	print("V1.9 TESTS PASSED")
 	print("ALL TESTS PASSED")
 	quit()
