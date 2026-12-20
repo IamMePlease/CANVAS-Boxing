@@ -28,7 +28,17 @@ func _init() -> void:
 	await snap(outdir + "/canvas-greeting.png")
 	scene.pending_new_slot = 2
 	scene.pending_career_name = "Screenshot Gym"
-	await go(scene, "settings", "settings")
+	scene.career_cfg.roster = "Real"
+	scene.career_cfg.era = "1970-1979"
+	scene.career_cfg.start_year = 1974
+	await go(scene, "settings", "settings-real")
+	scene._new_career(2, "Screenshot Gym")
+	scene.sel_div = 17
+	await go(scene, "ranks", "ranks-1974-heavy")
+	scene.scroll.scroll_vertical = 900
+	await snap(outdir + "/canvas-ranks-1974-heavy.png")
+	scene.career_cfg.roster = "Generated"
+	scene.career_cfg.start_year = 2026
 	scene._new_career(2, "Screenshot Gym")
 	var rec = scene.sim.recruits()
 	if not rec.is_empty():

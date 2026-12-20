@@ -24,7 +24,8 @@ var count_step: int = 99 # knockdown count reveal (99 = fully shown)
 var count_timer: float = 0.0
 var count_round_seen: int = -1
 var pending_career_name: String = ""
-var career_cfg: Dictionary = {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional"}
+var career_cfg: Dictionary = {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional", "roster": "Generated", "era": "2020-2026"}
+var _save_timer: float = -1.0 # debounced autosave countdown (v1.8)
 
 var header: Label
 var content: VBoxContainer
@@ -233,6 +234,7 @@ func _stat_chip(parent: GridContainer, title: String, val: int, suffix: String =
 
 func _clear() -> void:
 	for c in content.get_children():
+		content.remove_child(c)
 		c.queue_free()
 	scroll.scroll_vertical = 0
 
@@ -245,8 +247,20 @@ func money_str(n: int) -> String:
 	return ("-£" if n < 0 else "£") + s + out
 
 func autosave() -> void:
+	# Debounced: taps used to trigger a full save each (the big source of
+	# delay). Now saves coalesce ~1.2s after the last change; big moments
+	# (advance week, fight end, manual save, app pause) save immediately.
+	if in_game:
+		_save_timer = 1.2
+
+func autosave_now() -> void:
+	_save_timer = -1.0
 	if in_game:
 		sim.save_game(SLOT_PATHS[current_slot])
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		autosave_now()
 
 
 ## Buttons/panels inside the list must not eat the drag gesture: PASS lets
@@ -320,6 +334,10 @@ func _input(event: InputEvent) -> void:
 			_touch_vel = lerpf(_touch_vel, d.relative.y / dt, 0.35)
 
 func _process(delta: float) -> void:
+	if _save_timer > 0.0:
+		_save_timer -= delta
+		if _save_timer <= 0.0:
+			autosave_now()
 	# dramatic knockdown count reveal, one number at a time
 	if screen == "fight" and not fight.is_empty() and count_step < 10:
 		var lc: Dictionary = fight.get("last_count", {})
@@ -406,7 +424,7 @@ func _screen_title() -> void:
 		pending_new_slot = -2
 		screen = "slots"; refresh()))
 	content.add_child(_button("❓  How to Play", func() -> void: screen = "howto"; refresh()))
-	var ver = _label("v1.7", 20, DIM)
+	var ver = _label("v1.8", 20, DIM)
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	content.add_child(ver)
 
@@ -435,14 +453,36 @@ func _screen_slots() -> void:
 				Color(0.16, 0.35, 0.20)))
 			v.add_child(_button("Delete Slot %d" % (i + 1), func() -> void:
 				DirAccess.remove_absolute(SLOT_PATHS[slot])
+				DirAccess.remove_absolute(SLOT_PATHS[slot] + ".meta")
 				refresh(), Color(0.35, 0.16, 0.16)))
 	content.add_child(_button("← Back", func() -> void: screen = "title"; refresh()))
 
 func _screen_settings() -> void:
 	content.add_child(_label("Career Settings", 36, GOLD))
 	content.add_child(_label("Set the era and the rules before the first bell. These lock in for this career.", 23, DIM))
-	_slider_row("Start year", 1950, 2026, int(career_cfg.start_year), func(v: float) -> void: career_cfg.start_year = int(v))
-	content.add_child(_label("Start in 1956 for smoke-filled halls, or 2026 for the streaming era. Ages, news and records all run from your year.", 22, DIM))
+	var roster_names = ["Generated", "Real", "Mixed"]
+	_option_row("Roster", ["🎲 Generated fighters", "⭐ Real boxers (history's men, era form)", "🎭 Mixed — real stars + generated fill"],
+		roster_names.find(String(career_cfg.get("roster", "Generated"))),
+		func(i: int) -> void:
+			career_cfg.roster = roster_names[i]
+			if roster_names[i] != "Generated":
+				var rng2: Array = Sim.ERA_RANGES[String(career_cfg.get("era", "2020-2026"))]
+				if int(career_cfg.start_year) < int(rng2[0]) or int(career_cfg.start_year) > int(rng2[1]):
+					career_cfg.start_year = (int(rng2[0]) + int(rng2[1])) / 2
+			refresh())
+	if String(career_cfg.get("roster", "Generated")) != "Generated":
+		_option_row("Era", Sim.ERAS, Sim.ERAS.find(String(career_cfg.get("era", "2020-2026"))),
+			func(i: int) -> void:
+				career_cfg.era = Sim.ERAS[i]
+				var rng3: Array = Sim.ERA_RANGES[Sim.ERAS[i]]
+				career_cfg.start_year = (int(rng3[0]) + int(rng3[1])) / 2
+				refresh())
+		var era_rng: Array = Sim.ERA_RANGES[String(career_cfg.get("era", "2020-2026"))]
+		_slider_row("Start year", int(era_rng[0]), int(era_rng[1]), int(career_cfg.start_year), func(v: float) -> void: career_cfg.start_year = int(v))
+		content.add_child(_label("Real men arrive at their true age and form for your start year, records seeded to that point in their careers. The next generation turns pro in their real debut years as the career runs.", 22, DIM))
+	else:
+		_slider_row("Start year", 1950, 2026, int(career_cfg.start_year), func(v: float) -> void: career_cfg.start_year = int(v))
+		content.add_child(_label("Start in 1956 for smoke-filled halls, or 2026 for the streaming era. Ages, news and records all run from your year.", 22, DIM))
 	_option_row("Ruleset", ["🥊 Gloved boxing (12-round titles)", "👊 Bare knuckle (5 x 2-min rounds, no gloves)"],
 		1 if bool(career_cfg.bare_knuckle) else 0,
 		func(i: int) -> void: career_cfg.bare_knuckle = i == 1)
@@ -471,7 +511,7 @@ func _new_career(slot: int, career_name: String) -> void:
 	current_slot = slot
 	in_game = true
 	screen = "stable"
-	autosave()
+	autosave_now()
 	refresh()
 
 func _load_slot(slot: int) -> void:
@@ -497,6 +537,7 @@ func _screen_howto() -> void:
 		"📅 Every week has a fight card at a named venue: main events, title fights, tournaments, callouts and mandatory challengers. Advance a week and read the card.",
 		"🏆 Four sanctioning bodies (WCB, GBA, IBX, WBX) plus Regional and Intercontinental belts. Unify all four to become undisputed. Defences, accolades and yearly awards build a legacy in the Hall of Fame.",
 		"📨 CPU camps and promoters now offer your fighters bouts: title shots, eliminators, step-up tests, grudge rematches and short-notice money. Check the Offers inbox, negotiate the purse up if you dare, but push too hard and they walk away. Offers expire.",
+		"⭐ Real roster: pick an era (1970s to today) and history's boxers fill the divisions at their true age and form for your start year, champions and journeymen alike. Mixed keeps the real stars with generated fill.",
 		"🥊 Knockdowns bring the referee's count. Flash knockdowns rise quick, heavy ones beat it wobbly at eight or nine, and some men do not beat it at all. Three knockdowns in a round ends it.",
 		"🌍 Forty-one nationalities now, from Panama and Puerto Rico to Angola and the Congo, every name matched to its flag.",
 		"💾 Three save slots, autosaved. Continue from the title screen.",
@@ -552,9 +593,9 @@ func _screen_stable() -> void:
 	content.add_child(_button("🏅 Custom Belts & Stadiums", func() -> void:
 		screen = "editor"; refresh()))
 	content.add_child(_button("▶  Advance Week", func() -> void:
-		sim.advance_week(); autosave(); screen = "cards"; refresh(), Color(0.16, 0.35, 0.20)))
+		sim.advance_week(); autosave_now(); screen = "cards"; refresh(), Color(0.16, 0.35, 0.20)))
 	content.add_child(_button("💾  Save (Slot %d: %s)" % [current_slot + 1, sim.save_name], func() -> void:
-		autosave(); sim.add_news("Game saved to slot %d." % (current_slot + 1)); refresh()))
+		autosave_now(); sim.add_news("Game saved to slot %d." % (current_slot + 1)); refresh()))
 
 func _screen_ranks() -> void:
 	content.add_child(_label("Rankings", 34, GOLD))
@@ -1431,7 +1472,7 @@ func _screen_fight() -> void:
 			var res = sim.apply_result(fight)
 			sim.add_news("Purse paid: %s." % money_str(res.purse))
 			fight = {}
-			autosave()
+			autosave_now()
 			screen = "stable"; refresh(), Color(0.16, 0.35, 0.20)))
 	else:
 		content.add_child(_label("FIGHTPLAN — corner instructions for round %d" % (fight.round + 1), 27, GOLD))

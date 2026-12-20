@@ -697,8 +697,7 @@ func _init() -> void:
 		sim_old.champions[d] = {"WCB": int(sim_old.rankings(d)[0].id), "GBA": int(sim_old.rankings(d)[1].id)}
 	assert(sim_old.save_game("user://canvas_old17.json"), "save old-format")
 	# stamp it as pre-1.7
-	var of = FileAccess.open("user://canvas_old17.json", FileAccess.READ)
-	var odata: Dictionary = JSON.parse_string(of.get_as_text()); of.close()
+	var odata: Dictionary = Sim._read_save_data("user://canvas_old17.json")
 	odata["version"] = "1.6G"
 	var wf = FileAccess.open("user://canvas_old17.json", FileAccess.WRITE)
 	wf.store_string(JSON.stringify(odata)); wf.close()
@@ -716,5 +715,82 @@ func _init() -> void:
 	for i in 26: sim17.advance_week()
 	assert(sim17.cards.size() > 0, "cards run in 18-division world")
 	print("V1.7 TESTS PASSED")
+
+	# ---- v1.8: real boxers, eras, fast saves ----
+	var total_real = Sim.real_rows().size()
+	print("real database rows=", total_real)
+	assert(total_real >= 400, "real database 400+ (%d)" % total_real)
+	var seen_names = {}
+	for r in Sim.real_rows():
+		assert(not seen_names.has(r.name), "no duplicate real name %s" % r.name)
+		seen_names[r.name] = true
+		assert(int(r.div) >= 0 and int(r.div) < 18, "real div in range %s" % r.name)
+		assert(int(r.birth) >= 1900 and int(r.birth) <= 2012, "real birth sane %s" % r.name)
+		assert(int(r.debut) >= int(r.birth) + 14 and int(r.debut) <= int(r.birth) + 45, "real debut sane %s" % r.name)
+	var journeymen = 0
+	for r in Sim.real_rows():
+		if int(r.rating) < 70: journeymen += 1
+	print("real journeymen/gatekeepers (rating<70)=", journeymen)
+	assert(journeymen >= 80, "journeymen present in database")
+	for era in Sim.ERAS:
+		var rng_e: Array = Sim.ERA_RANGES[era]
+		var mid = (int(rng_e[0]) + int(rng_e[1])) / 2
+		var active = Sim.real_active(mid)
+		print("era ", era, " mid=", mid, " active real=", active.size())
+		assert(active.size() >= 60, "era %s has 60+ active real men (%d)" % [era, active.size()])
+		var sim_e = SimScript.new(100 + mid)
+		sim_e.generate_world(40, {"start_year": mid, "roster": "Real", "era": era, "start_level": "World"})
+		var real_count = 0
+		var low_count = 0
+		for b in sim_e.boxers:
+			if bool(b.get("real", false)):
+				real_count += 1
+				assert(int(b.age) >= 16 and int(b.age) <= 50, "real age sane %s %d" % [b.name, int(b.age)])
+				assert(String(b.name) == String(b.real_name), "real name intact")
+				if sim_e.overall(b) < 70: low_count += 1
+		print("era ", era, " world real=", real_count, " low-rated=", low_count, " total=", sim_e.boxers.size())
+		assert(real_count >= 60, "era %s world real count" % era)
+		assert(low_count >= 8, "era %s journeymen in world" % era)
+		for d in Sim.DIVISIONS.size():
+			assert(sim_e.rankings(d).size() >= 20, "era %s division %d populated" % [era, d])
+			for body in Sim.BODIES:
+				assert(sim_e.champion_of(d, body) != -1, "era %s champion div %d %s" % [era, d, body])
+		for i in 8: sim_e.advance_week()
+		assert(sim_e.cards.size() > 0, "era %s cards run" % era)
+	# era stars present at the right age
+	var sim70 = SimScript.new(1974)
+	sim70.generate_world(40, {"start_year": 1974, "roster": "Real", "era": "1970-1979", "start_level": "World"})
+	var ali = {}
+	for b in sim70.boxers:
+		if String(b.get("real_name", "")) == "Muhammad Ali": ali = b
+	assert(not ali.is_empty(), "Ali in 1974 world")
+	assert(int(ali.age) == 32, "Ali age 32 in 1974 (%d)" % int(ali.age))
+	assert(sim70.overall(ali) >= 88, "Ali elite overall (%d)" % sim70.overall(ali))
+	# mixed mode: real stars + generated fill
+	var sim_mix = SimScript.new(2015)
+	sim_mix.generate_world(40, {"start_year": 2015, "roster": "Mixed", "era": "2011-2020", "start_level": "World"})
+	var mix_real = 0
+	for b in sim_mix.boxers:
+		if bool(b.get("real", false)): mix_real += 1
+	print("mixed real=", mix_real, " total=", sim_mix.boxers.size())
+	assert(mix_real >= 40 and mix_real < sim_mix.boxers.size(), "mixed roster blends")
+	# binary save roundtrip keeps real names; meta summary works
+	assert(sim70.save_game("user://canvas_real.json"), "save real world")
+	var sum_r = Sim.slot_summary("user://canvas_real.json")
+	assert(int(sum_r.year) == 1974, "meta summary year")
+	var sim70b = SimScript.new()
+	assert(sim70b.load_game("user://canvas_real.json"), "load real world")
+	var ali2 = {}
+	for b in sim70b.boxers:
+		if String(b.get("real_name", "")) == "Muhammad Ali": ali2 = b
+	assert(not ali2.is_empty() and String(ali2.name) == "Muhammad Ali", "Ali survives save/load unrenamed")
+	# old JSON save still loads
+	var legacy = {"version": "1.7", "week": 3, "year": 2026, "money": 5000, "boxers": sim70b.boxers.slice(0, 40), "champions": {}, "news": [], "settings": sim70b.settings, "gym_name": "Legacy Gym", "next_id": 9999}
+	var lf = FileAccess.open("user://canvas_legacy.json", FileAccess.WRITE)
+	lf.store_string(JSON.stringify(legacy)); lf.close()
+	DirAccess.remove_absolute("user://canvas_legacy.json.meta")
+	var sim_leg = SimScript.new()
+	assert(sim_leg.load_game("user://canvas_legacy.json"), "legacy JSON save loads")
+	print("V1.8 TESTS PASSED")
 	print("ALL TESTS PASSED")
 	quit()

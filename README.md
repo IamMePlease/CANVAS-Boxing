@@ -45,6 +45,17 @@ ask you to allow installing from your browser/files app.
   in every division. Old saves migrate: boxers are redistributed into the
   new divisions by weight and the world fills out around your stable.
 
+- v1.8: real boxers and speed. Career settings gain a Roster choice:
+  Generated, Real or Mixed. Real mode fills the divisions with 974 real
+  boxers across six eras (1970-1979, 1980-1989, 1990-1999, 2000-2010,
+  2011-2020, 2020-2026), champions and journeymen alike, each at his true
+  age and form for your start year with records seeded to that point in his
+  career. The next generation turns pro in their real debut years as the
+  career runs. Mixed keeps the real stars with generated fill. The weekly
+  simulation, matchmaking and saving were also reworked for speed: cached
+  rankings, leaner CPU bouts, debounced autosaves and compact compressed
+  save files. Old saves still load.
+
 ## Building
 
 Requires Godot 4.8 with export templates, JDK 17 and the Android SDK
