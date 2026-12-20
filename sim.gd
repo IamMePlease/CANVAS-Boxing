@@ -1,0 +1,2356 @@
+class_name Sim
+extends RefCounted
+## CANVAS core simulation. Pure logic, no UI. All names/values original.
+
+const DIVISIONS := ["Flyweight","Bantamweight","Featherweight","Lightweight","Welterweight","Middleweight","Light Heavyweight","Heavyweight"]
+const DIV_LIMITS := [50.8, 53.5, 57.2, 61.2, 66.7, 72.6, 79.4, 999.0] # kg upper limit
+const ATTRS := ["power","speed","chin","stamina","defence","ring_iq","aggression","jab","footwork","toughness"]
+const PERSONALITY := ["aggression","discipline","confidence","loyalty","temper"]
+const STYLES := ["Outboxer","Swarmer","Slugger","Boxer-Puncher","Counterpuncher"]
+const NICKS := ["The Hammer","Silk","The Professor","No Mercy","The Surgeon","Iron","The Ghost","Dynamite","The Viper","Tank","The Artist","Bulldog","The Sniper","Chaos","The Wall","Lightning","The Professor","El Toro","The Cobra","Stone Hands"]
+const TACTICS := ["Balanced","Pressure","Counter","Outside","Body Attack","All-Out Pace","Cover Up"]
+const TRAINING := ["Balanced","Power","Speed","Defence","Stamina","Ring IQ","Rest & Recover"]
+const DIETS := ["Balanced","Bulk Up","Lean Cut","Premium Camp","Cheap & Cheerful","Strict Weight Cut"]
+const OPINION_LABELS := {-2: "Negative", -1: "Slightly negative", 0: "Indifferent", 1: "Slightly positive", 2: "Positive"}
+const BODIES := ["WCB", "GBA", "IBX", "WBX"]
+const BODY_NAMES := {"WCB": "World Canvas Boxing", "GBA": "Global Boxing Alliance", "IBX": "International Boxing Xchange", "WBX": "World Boxing Xpress"}
+const REGIONAL_BELTS := ["Regional", "Intercontinental"]
+const EXT_ATTRS := ["dexterity", "agility", "reflexes", "hand_speed", "strength", "cunning", "guarding", "cross", "hook", "uppercut"]
+const PUNCHES := ["jab_l", "jab_r", "cross_l", "cross_r", "hook_l", "hook_r", "uppercut_l", "uppercut_r"]
+const PUNCH_LABELS := {"jab_l": "Jabs (Left)", "jab_r": "Jabs (Right)", "cross_l": "Crosses (Left)", "cross_r": "Crosses (Right)", "hook_l": "Hooks (Left)", "hook_r": "Hooks (Right)", "uppercut_l": "Uppercuts (Left)", "uppercut_r": "Uppercuts (Right)"}
+const VENUES := [["Caesar's Palace", "American", 5], ["The Garden Arena", "American", 5], ["Wembley Arena", "British", 5], ["Olympic Hall Athens", "Greek", 4], ["Arena Mexico", "Mexican", 5], ["Ryogoku Hall", "Japanese", 4], ["Mandalay Bay", "American", 5], ["Westfalenhalle", "German", 4], ["Accor Arena Paris", "French", 4], ["Copper Box London", "British", 3], ["York Hall", "British", 2], ["Blue Horizon", "American", 2], ["Korakuen Hall", "Japanese", 3], ["Dome City Hall", "American", 3], ["Casino Royale Ballroom", "French", 3], ["National Stadium Dublin", "Irish", 4]]
+const CARD_NAMES := ["Fully Loaded", "Judgement Night", "No Retreat", "Bad Blood", "The Reckoning", "Kings Collide", "Unfinished Business", "Fight Night Live", "Collision Course", "All or Nothing", "The Main Event", "Rivalry Week"]
+
+# Nation|flag|first names|surnames  (real-world name pools, culturally matched)
+const NATION_DATA := [
+"Greek|🇬🇷|Nikos,Giorgos,Dimitris,Kostas,Yannis,Stavros,Andreas,Christos,Panagiotis,Vasilis,Thanasis,Michalis,Petros,Spyros,Alexandros,Konstantinos|Papas,Kostas,Vlachos,Maris,Georgiou,Dimitriou,Ioannou,Christodoulou,Papadopoulos,Nikolaou,Antoniou,Stefanou,Makris,Karagiannis,Lazarou,Oikonomou",
+"Albanian|🇦🇱|Arben,Luan,Dritan,Genti,Ilir,Besnik,Erion,Florian,Klodian,Ardit,Endrit,Shpetim,Valon,Agim,Fatmir,Blerim|Hoxha,Berisha,Krasniqi,Syla,Gashi,Kola,Shala,Bytyqi,Kelmendi,Morina,Hasani,Osmani,Rexhepi,Ahmeti,Selimi,Bajrami",
+"British|🇬🇧|Jack,Tommy,Billy,Harry,Callum,Joshua,Luke,Connor,Daniel,James,Oliver,George,Alfie,Reece,Kyle,Dean|Doyle,Hart,Stone,Clarke,Wilson,Taylor,Brown,Walker,Wright,Thompson,White,Hughes,Edwards,Green,Hall,Wood",
+"American|🇺🇸|Marcus,Andre,Darius,Jamal,Tyrone,DeAndre,Malik,Jordan,Tyler,Brandon,Caleb,Devin,Terence,Shakur,Keyshawn,Errol|Reed,Cole,Grant,Johnson,Williams,Brown,Jones,Miller,Davis,Wilson,Moore,Anderson,Thomas,Jackson,White,Harris",
+"Mexican|🇲🇽|Diego,Carlos,Mateo,Rafael,Hugo,Saul,Julio,Marco,Emmanuel,Francisco,Alejandro,Roberto,Fernando,Osvaldo,Erik,Uriel|Vargas,Reyes,Ortiz,Mendez,Luna,Hernandez,Garcia,Martinez,Lopez,Gonzalez,Perez,Rodriguez,Sanchez,Ramirez,Torres,Flores",
+"Japanese|🇯🇵|Kenji,Hiro,Satoshi,Naoya,Kazuto,Takuma,Junto,Ryosuke,Yuki,Daigo,Shingo,Kosei,Tomoya,Ryo,Seiya,Haruto|Tanaka,Sato,Nakamura,Yamamoto,Watanabe,Takahashi,Suzuki,Ito,Kobayashi,Kato,Yoshida,Yamada,Sasaki,Yamaguchi,Matsumoto,Inoue",
+"Filipino|🇵🇭|Paolo,Ramon,Jun,Mark,Manny,Nonito,Johnriel,Pedro,Carlo,Jerwin,Donnie,Rey,Marlon,Jayson,Albert,Rene|Aquino,Santos,Cruz,Bautista,Ocampo,Garcia,Mendoza,Torres,Tomas,Andrada,Castillo,Flores,Villanueva,Ramos,Aquino,Navarro",
+"Ukrainian|🇺🇦|Oleksandr,Ivan,Petro,Vasyl,Denys,Serhiy,Andriy,Mykola,Bogdan,Taras,Oleh,Vitaliy,Yuriy,Artem,Illia,Maksym|Koval,Bondar,Shevchenko,Melnyk,Kravchenko,Oliynyk,Shevchuk,Polishchuk,Boyko,Kovalenko,Tkachenko,Kravchuk,Kovalchuk,Savchenko,Rudenko,Marchenko",
+"Russian|🇷🇺|Dmitri,Sergei,Artur,Alexander,Ivan,Nikolai,Pavel,Andrei,Mikhail,Vladimir,Alexei,Boris,Yuri,Grigory,Stanislav,Timur|Petrov,Ivanov,Smirnov,Kuznetsov,Popov,Vasiliev,Sokolov,Mikhailov,Novikov,Fedorov,Morozov,Volkov,Alexeev,Lebedev,Semenov,Egorov",
+"Nigerian|🇳🇬|Tunde,Emeka,Olumide,Chidi,Obinna,Adewale,Babatunde,Ifeanyi,Oluwaseun,Chinedu,Segun,Tochukwu,Abdullah,Yusuf,Ibrahim,Musa|Adebayo,Okafor,Oyelaran,Adeyemi,Okonkwo,Eze,Onyema,Nwosu,Obi,Ajayi,Balogun,Ogunlesi,Adebola,Chukwu,Okoro,Bello",
+"Cuban|🇨🇺|Yuri,Felix,Osvaldo,Guillermo,Yunior,Joel,Ernesto,Lazaro,Yordenis,Robinson,Andy,Frank,Luis,Julio,Yoel,Arlen|Herrera,Mesa,Casamayor,Ugas,Sanchez,Gomez,Diaz,Fernandez,Rodriguez,Gonzalez,Perez,Martinez,Lopez,Hernandez,Garcia,Martinez",
+"Thai|🇹🇭|Somchai,Arthit,Niran,Wanheng,Chatchai,Srisaket,Amnat,Rungvisai,Knockout,Suriyan,Panomroonglek,Pongsaklek,Wisit,Thammanoon,Sitthisak,Chainoi|Chaiyarat,Boonmee,Sukprasert,Petchmanee,Wangek,Rungvisai,Saengmanee,Thongchai,Srisai,Kaewmanee,Phongsai,Chaiyaphum,Somporn,Thana,Kiatisak,Rungruang",
+"German|🇩🇪|Lukas,Jonas,Fritz,Marco,Max,Leon,Finn,Paul,Elias,Noah,Ben,Louis,Henry,Emil,Anton,David|Weber,Fischer,Braun,Wagner,Becker,Hoffmann,Schmidt,Schulz,Koch,Bauer,Richter,Klein,Wolf,Neumann,Schwarz,Zimmermann",
+"French|🇫🇷|Hugo,Louis,Jules,Arthur,Mael,Raphael,Liam,Gabriel,Adam,Ethan,Noah,Leo,Paul,Antoine,Mehdi,Tony|Moreau,Dubois,Leroy,Roux,David,Bertrand,Morel,Fournier,Girard,Bonnet,Dupont,Lambert,Fontaine,Rousseau,Vincent,Muller",
+"Italian|🇮🇹|Marco,Enzo,Luca,Matteo,Alessandro,Lorenzo,Francesco,Leonardo,Gabriele,Riccardo,Tommaso,Andrea,Simone,Davide,Federico,Stefano|Rossi,Greco,Conti,Russo,Ferrari,Greco,Marino,Moretti,Barbieri,Fontana,Santoro,Mariani,Rinaldi,Caruso,Ferrara,Galli",
+"Spanish|🇪🇸|Rafael,Pablo,Hugo,Alejandro,Manuel,Javier,Carlos,Antonio,Jose,Francisco,David,Daniel,Sergio,Fernando,Jorge,Alberto|Mendez,Luna,Garcia,Rodriguez,Gonzalez,Fernandez,Lopez,Martinez,Sanchez,Perez,Gomez,Martin,Jimenez,Ruiz,Hernandez,Diaz",
+"Brazilian|🇧🇷|Rafael,Thiago,Lucas,Gabriel,Pedro,Guilherme,Matheus,Joao,Vinicius,Felipe,Bruno,Rodrigo,Andre,Carlos,Eduardo,Leonardo|Silva,Santos,Oliveira,Souza,Pereira,Costa,Rodrigues,Almeida,Nascimento,Lima,Araujo,Fernandes,Carvalho,Gomes,Martins,Rocha",
+"Argentine|🇦🇷|Lucas,Mateo,Santiago,Thiago,Benjamin,Juan,Marcos,Nicolas,Federico,Agustin,Facundo,Gonzalo,Rodrigo,Leandro,Brian,Ezequiel|Gonzalez,Rodriguez,Gomez,Fernandez,Lopez,Diaz,Martinez,Perez,Garcia,Sanchez,Romero,Sosa,Torres,Alvarez,Ruiz,Ramirez",
+"Kazakh|🇰🇿|Gennadiy,Daniyar,Zhanibek,Serik,Alikhan,Nursultan,Temirlan,Bekzat,Olzhas,Marat,Azamat,Yerlan,Kanat,Dauren,Arman,Rustam|Golovkin,Yeleussinov,Alimkhanuly,Zhussupov,Seidakhmetov,Nurmagambetov,Tolegenov,Bekmukhambetov,Ospanov,Maratov,Azamatov,Yerlanov,Kanatov,Daurenov,Armanov,Rustamov",
+"Uzbek|🇺🇿|Murodjon,Bektemir,Shakhram,Israil,Hasanboy,Odiljon,Sanjar,Timur,Jasur,Fazliddin,Abdumalik,Shavkat,Ulughbek,Bakhodir,Javlon,Doniyor|Akhmadaliev,Melikuziev,Giyasov,Madrimov,Dusmatov,Asadov,Tursunov,Rakhimov,Khalikov,Ergashev,Khalokov,Rakhmatov,Usmonov,Jalolov,Sharipov,Akbarov",
+"Polish|🇵🇱|Krzysztof,Tomasz,Artur,Mateusz,Michal,Piotr,Adam,Lukasz,Dawid,Kamil,Bartosz,Rafal,Marcin,Pawel,Jakub,Szymon|Adamek,Nowak,Kowalski,Wisniewski,Wojcik,Kowalczyk,Lewandowski,Zielinska,Szymanski,Wozniak,Dabrowski,Kozlowski,Jankowski,Mazur,Krawczyk,Piotrowski",
+"Irish|🇮🇪|Sean,Liam,Conor,Paddy,Michael,Cian,John,Patrick,Declan,Ciaran,Shane,Barry,Colm,Eamon,Fergal,Niall|Murphy,Byrne,Walsh,Kelly,O'Brien,Ryan,O'Connor,O'Neill,O'Reilly,Doyle,McCarthy,Gallagher,O'Doherty,Kennedy,Lynch,Murray",
+"Canadian|🇨🇦|Lucas,Liam,Noah,Oliver,Ethan,Benjamin,William,James,Alexander,Henry,Leo,Jack,Logan,Owen,Caleb,Nathan|Smith,Brown,Tremblay,Martin,Roy,Gagnon,Lee,Bouchard,Gauthier,Morin,Lachance,Fortin,Ouellet,Pelletier,Belanger,Levesque",
+"Australian|🇦🇺|Jack,Liam,Noah,Oliver,William,James,Leo,Henry,Charlie,Thomas,Alexander,George,Hudson,Lucas,Archie,Harrison|Smith,Jones,Williams,Brown,Wilson,Taylor,Johnson,White,Martin,Anderson,Thompson,Nguyen,Thomas,Walker,Harris,Lee",
+"South Korean|🇰🇷|Min-Jun,Jae,Tae,Seo-Jun,Do-Yun,Ye-Jun,Si-Woo,Ha-Jun,Ji-Ho,Jun-Seo,Jun-Woo,Hyun-Woo,Do-Hyun,Ji-Min,Seo-Jin,Min-Ho|Kim,Park,Choi,Lee,Jung,Kang,Cho,Yoon,Shin,Han,Kwon,Hwang,Ahn,Song,Yang,Bae",
+"Indonesian|🇮🇩|Rian,Daud,Ongen,Heri,Eko,Simon,Agus,Budi,Joko,Andi,Rizky,Fajar,Dimas,Bagus,Yoga,Arif|Jaya,Yudha,Purnama,Ambarita,Prabowo,Butarbutar,Saputra,Wijaya,Pratama,Nugroho,Hidayat,Kusuma,Putra,Anggraini,Setiawan,Hakim",
+"Indian|🇮🇳|Vijender,Akash,Shiva,Amit,Manish,Gaurav,Sachin,Deepak,Rohit,Sandeep,Vikash,Satish,Naveen,Surender,Jaideep,Mandeep|Singh,Kumar,Sharma,Verma,Gupta,Mehta,Patel,Reddy,Nair,Iyer,Rao,Choudhary,Yadav,Mishra,Pandey,Tiwari",
+"Pakistani|🇵🇰|Muhammad,Ali,Ahmed,Hassan,Usman,Bilal,Shahid,Imran,Kashif,Adnan,Waqas,Faisal,Naveed,Asif,Rizwan,Tariq|Khan,Ahmed,Ali,Hussain,Malik,Butt,Chaudhry,Sheikh,Iqbal,Raza,Shah,Siddiqui,Qureshi,Akhtar,Mahmood,Anwar",
+"Turkish|🇹🇷|Avni,Selcuk,Murat,Emre,Burak,Serkan,Onur,Kerem,Deniz,Baris,Cem,Volkan,Hakan,Oguz,Erkan,Tolga|Yildirim,Aydin,Yilmaz,Kaya,Demir,Sahin,Celik,Arslan,Dogan,Kilic,Aslan,Cetin,Kara,Koc,Kurt,Ozkan",
+"Egyptian|🇪🇬|Mohamed,Ahmed,Mahmoud,Mostafa,Karim,Omar,Youssef,Hassan,Ali,Ibrahim,Amr,Tarek,Sherif,Hossam,Adel,Wael|Ali,Mohamed,Hassan,Ibrahim,Ahmed,Mahmoud,Mostafa,Hussein,Abdelrahman,El-Sayed,Salem,Farouk,Osman,Hamdy,Shawky,Nasser",
+"Ghanaian|🇬🇭|Kofi,Kwame,Isaac,Emmanuel,Richard,Azumah,Joshua,Samuel,Daniel,Michael,Joseph,David,Stephen,Prince,Alfred,Benjamin|Mensah,Clottey,Tagoe,Commey,Quartey,Nelson,Asamoah,Boateng,Osei,Appiah,Darko,Frimpong,Antwi,Gyasi,Addo,Owusu",
+"South African|🇿🇦|Thabo,Sipho,Lunga,Bongani,Sibusiso,Mandla,Zolani,Phumlani,Siyabonga,Lwazi,Mthunzi,Nkosinathi,Thulani,Vuyani,Sandile,Lindokuhle|Mbeki,Ndlovu,Dlamini,Khumalo,Maseko,Ngcobo,Zulu,Mkhize,Shabalala,Nkosi,Mabaso,Hadebe,Sithole,Mthembu,Buthelezi,Zwane",
+"Panamanian|🇵🇦|Roberto,Hilario,Eusebio,Ismael,Anselmo,Jorge,Luis,Carlos,Ernesto,Rafael,Victor,Miguel,Jose,Ricardo,Guillermo,Cesar|Duran,Zapata,Pedroza,Laguna,Moreno,Cordoba,Vasquez,Mendoza,Herrera,Castillo,Gonzalez,Rodriguez,Martinez,Perez,Sanchez,Caballero",
+"Puerto Rican|🇵🇷|Felix,Wilfredo,Miguel,Juan,Ivan,Hector,Jose,Carlos,Daniel,Luis,Angel,Rafael,Orlando,Wilfred,Edwin,Alex|Trinidad,Gomez,Cotto,Lopez,Calderon,Camacho,Torres,Rivera,Ortiz,Santiago,Rosario,Vazquez,Cruz,Morales,Santos,DeLeon",
+"Jamaican|🇯🇲|Nicholas,Glen,Donovan,Ricardo,Oshane,Kemar,Andre,Dwayne,Michael,Trevor,Sheldon,Courtney,Rohan,Barrington,Fabian,Leroy|Walters,Johnson,Ruddock,Clarke,Thomas,Brown,Williams,Campbell,Grant,Reid,Morgan,Bailey,Edwards,Robinson,Francis,Ellis",
+"Angolan|🇦🇴|Jose,Manuel,Antonio,Carlos,Fernando,Miguel,Paulo,Domingos,Mateus,Andre,Pedro,Luis,Joaquim,Mario,Nelson,Adelino|dos Santos,Ferreira,Miguel,Antonio,Manuel,Jose,Fernandes,Gomes,Pereira,Rodrigues,Martins,Sousa,Carvalho,Teixeira,Moreira,Correia",
+"Congolese|🇨🇩|Martin,Junior,Ilunga,Youri,Cedric,Arnold,Tresor,Dieumerci,Herve,Patrick,Christian,Joel,Emmanuel,Jonathan,Chadrack,Aristote|Bakole,Makabu,Kalenga,Kayembe,Mbuyi,Kabongo,Mukendi,Tshisekedi,Kabila,Mwamba,Mutombo,Nsimba,Kalonji,Mbala,Esende,Longo",
+"Venezuelan|🇻🇪|Jorge,Lorenzo,Leo,Carlos,Edwin,Antonio,Rafael,Jose,Luis,Miguel,Jesus,Alexander,Freddy,Cesar,Manuel,Wilmer|Linares,Parra,Gamez,Canizales,Valero,Cermeno,Rojas,Hernandez,Gonzalez,Rodriguez,Perez,Martinez,Garcia,Lopez,Torres,Ramirez",
+"Dominican|🇩🇴|Joan,Javier,Carlos,Luis,Hector,Jose,Rafael,Miguel,Juan,Pedro,Edwin,Francisco,Manuel,Angel,Victor,Argenis|Guzman,Fortuna,Adames,Sanchez,Garcia,Rodriguez,Perez,Martinez,Hernandez,Gonzalez,Lopez,Torres,Ramirez,Cruz,Reyes,Mendez",
+"Colombian|🇨🇴|Miguel,Eleider,Oscar,Mauricio,Jose,Carlos,Luis,Jorge,Rafael,Daniel,Jhonny,Ender,Breidis,Yuberjen,Ceiber,Arley|Alvarez,Escandon,Negrete,Perez,Ramirez,Garcia,Rodriguez,Gonzalez,Martinez,Hernandez,Lopez,Torres,Valencia,Cardona,Restrepo,Mejia",
+"Nicaraguan|🇳🇮|Roman,Alexis,Ricardo,Rosendo,Jose,Carlos,Luis,Miguel,Juan,Rafael,Felix,Eduardo,Byron,Moises,Cristofer,Keyvin|Gonzalez,Arguello,Mayorga,Alvarez,Lopez,Hernandez,Garcia,Martinez,Perez,Rodriguez,Sanchez,Ramirez,Torres,Flores,Vasquez,Reyes",
+]
+
+var NATIONS: Array = []
+var FLAGS: Dictionary = {}
+var NAME_POOL: Dictionary = {}
+
+var rng = RandomNumberGenerator.new()
+var boxers: Array = []
+var week: int = 1
+var year: int = 2027
+var money: int = 250000
+var gym_name: String = "Canvas Gym"
+var save_name: String = "Career"
+var news: Array = []
+var next_id: int = 1
+var champions: Dictionary = {} # div -> {body: boxer_id, "Regional": id, "Intercontinental": id}
+var cards: Array = []
+var tournaments: Array = []
+var mandatories: Dictionary = {} # "div:body" -> boxer_id
+var tournament_counter: int = 0
+var oldest_champion: Dictionary = {"name": "", "age": 0, "div": ""}
+var booked_bouts: Array = []
+var custom_belts: Array = []
+var custom_venues: Array = []
+var promoters: Array = []
+var offers: Array = []
+var next_bout_id: int = 1
+var card_venue_override: Dictionary = {}
+const PROMOTER_DEFS := [
+	["Silas Crowe", "The Showman", 95000000, 35], ["Viktor Dragan", "The Shark", 140000000, 72],
+	["Eddie Marlowe", "Old School", 60000000, 12], ["Rashid Al-Farsi", "The Prince", 300000000, 45],
+	["Frankie Doyle", "The Fixer", 45000000, 88], ["Kenji Mori", "The Honourable", 80000000, 5],
+	["Lola Vasquez", "La Reina", 70000000, 28], ["Dmitri Volkov", "The Oligarch", 220000000, 64]]
+
+func _init(seed_val: int = 0) -> void:
+	if seed_val != 0:
+		rng.seed = seed_val
+	else:
+		rng.randomize()
+	for row in NATION_DATA:
+		var parts = String(row).split("|")
+		NATIONS.append(parts[0])
+		FLAGS[parts[0]] = parts[1]
+		NAME_POOL[parts[0]] = {"first": parts[2].split(","), "last": parts[3].split(",")}
+
+func flag_of(nation: String) -> String:
+	return String(FLAGS.get(nation, "🏳️"))
+
+func random_name(nation: String) -> String:
+	var pool: Dictionary = NAME_POOL.get(nation, NAME_POOL["British"])
+	var firsts: Array = pool.first
+	var lasts: Array = pool.last
+	return String(firsts[rng.randi() % firsts.size()]) + " " + String(lasts[rng.randi() % lasts.size()])
+
+func random_first(nation: String) -> String:
+	var pool: Dictionary = NAME_POOL.get(nation, NAME_POOL["British"])
+	var firsts: Array = pool.first
+	return String(firsts[rng.randi() % firsts.size()])
+
+func random_surname(nation: String) -> String:
+	var pool: Dictionary = NAME_POOL.get(nation, NAME_POOL["British"])
+	var lasts: Array = pool.last
+	return String(lasts[rng.randi() % lasts.size()])
+
+func first_of(full_name: String) -> String:
+	return full_name.split(" ")[0]
+
+func surname_of(full_name: String) -> String:
+	var i = full_name.find(" ")
+	return full_name.substr(i + 1) if i >= 0 else full_name
+
+## True when both name parts come from that nation's pool.
+func name_matches_nation(full_name: String, nation: String) -> bool:
+	if not NAME_POOL.has(nation): return false
+	var pool: Dictionary = NAME_POOL[nation]
+	return pool.first.has(first_of(full_name)) and pool.last.has(surname_of(full_name))
+
+## Make `c` the brother of `a`: same nation, same surname, and a first
+## name drawn from that nation's pool (never c's old first name, which
+## belonged to whatever nation c was generated with).
+func _make_brother(a: Dictionary, c: Dictionary) -> void:
+	c.nation = a.nation
+	var first = random_first(String(a.nation))
+	var guard = 0
+	while first == first_of(String(a.name)) and guard < 8:
+		first = random_first(String(a.nation))
+		guard += 1
+	c.name = first + " " + surname_of(String(a.name))
+	c.brother_id = a.id
+	a.brother_id = c.id
+	set_opinion(a, c.id, 2)
+	set_opinion(c, a.id, 2)
+
+func overall(b: Dictionary) -> int:
+	var a: Dictionary = b.attrs
+	var v = float(a.power)*0.16 + float(a.speed)*0.14 + float(a.chin)*0.11 + float(a.stamina)*0.12 \
+		+ float(a.defence)*0.14 + float(a.ring_iq)*0.12 + float(a.jab)*0.08 + float(a.footwork)*0.07 + float(a.toughness)*0.06
+	return int(round(v))
+
+func style_of(b: Dictionary) -> String:
+	var a: Dictionary = b.attrs
+	if a.aggression >= 72 and a.stamina >= 65: return "Swarmer"
+	if a.power >= 75 and a.defence < 62: return "Slugger"
+	if a.footwork >= 70 and a.jab >= 68: return "Outboxer"
+	if a.defence >= 72 and a.ring_iq >= 70: return "Counterpuncher"
+	return "Boxer-Puncher"
+
+func diet_info(diet: String) -> Dictionary:
+	match diet:
+		"Bulk Up": return {"cost": 900, "weight": 0.22, "fitness": 1, "stamina": 0, "morale": 1, "desc": "Gain size and strength, risk outgrowing the division."}
+		"Lean Cut": return {"cost": 700, "weight": -0.18, "fitness": 2, "stamina": 1, "morale": -1, "desc": "Shed weight, sharper engine, hungrier fighter."}
+		"Premium Camp": return {"cost": 2400, "weight": 0.0, "fitness": 4, "stamina": 1, "morale": 2, "desc": "Chef, nutritionist, recovery. Expensive, effective."}
+		"Cheap & Cheerful": return {"cost": 150, "weight": 0.10, "fitness": -2, "stamina": 0, "morale": 1, "desc": "Saves money. Waistline and fitness suffer."}
+		"Strict Weight Cut": return {"cost": 1100, "weight": -0.35, "fitness": -3, "stamina": -1, "morale": -3, "desc": "Brutal cut to make a lower division. Drains him."}
+		_: return {"cost": 500, "weight": 0.0, "fitness": 1, "stamina": 0, "morale": 0, "desc": "Sensible food, steady weight."}
+
+func div_weight_range(div: int) -> Array:
+	var lo = 45.0 if div == 0 else float(DIV_LIMITS[div - 1])
+	var hi = 118.0 if div == 7 else float(DIV_LIMITS[div])
+	return [lo, hi]
+
+func make_boxer(div: int, tier: float, age: int, nation_override: String = "") -> Dictionary:
+	var base = 38.0 + tier * 48.0
+	var attrs = {}
+	for k in ATTRS:
+		attrs[k] = clampi(int(round(base + rng.randf_range(-13.0, 13.0))), 15, 97)
+	attrs["aggression"] = clampi(int(round(rng.randf_range(30.0, 92.0))), 15, 97)
+	for k in EXT_ATTRS:
+		attrs[k] = clampi(int(round(base + rng.randf_range(-14.0, 14.0))), 15, 99)
+	attrs["strength"] = clampi(int(round(float(attrs["power"]) * 0.8 + rng.randf_range(-6.0, 10.0))), 15, 99)
+	attrs["hand_speed"] = clampi(int(round(float(attrs["speed"]) * 0.85 + rng.randf_range(-5.0, 10.0))), 15, 99)
+	attrs["guarding"] = clampi(int(round(float(attrs["defence"]) * 0.9 + rng.randf_range(-8.0, 8.0))), 15, 99)
+	attrs["cunning"] = clampi(int(round(float(attrs["ring_iq"]) * 0.9 + rng.randf_range(-8.0, 10.0))), 15, 99)
+	var nation = nation_override if nation_override != "" else String(NATIONS[rng.randi() % NATIONS.size()])
+	var personality = {}
+	for k in PERSONALITY:
+		personality[k] = clampi(int(round(rng.randfn(50.0, 18.0))), 5, 98)
+	personality["aggression"] = int(attrs["aggression"])
+	var wr = div_weight_range(div)
+	var weight = rng.randf_range(float(wr[0]) + 0.4, float(wr[1]) - 0.4)
+	if div == 7: weight = rng.randf_range(91.0, 118.0)
+	var b = {
+		"id": next_id, "name": random_name(nation),
+		"nick": NICKS[rng.randi() % NICKS.size()] if rng.randf() < 0.4 else "",
+		"nation": nation, "div": div, "age": age, "weight_kg": weight,
+		"stance": "Southpaw" if rng.randf() < 0.22 else "Orthodox",
+		"attrs": attrs, "personality": personality,
+		"wins": 0, "losses": 0, "draws": 0, "kos": 0, "ncs": 0,
+		"points": 0.0, "morale": rng.randi_range(45, 80), "fitness": rng.randi_range(70, 100),
+		"potential": clampi(int(round(base + rng.randf_range(2.0, 20.0))), 40, 99),
+		"peak_age": rng.randi_range(26, 33), "injured_weeks": 0, "rest_weeks": 0,
+		"mine": false, "retired": false, "training": "Balanced", "diet": DIETS[rng.randi() % 3],
+		"earnings": 0, "contract_weeks": 0, "appeal": rng.randi_range(20, 90),
+		"history": [], "opinions": {}, "brother_id": -1,
+		"ped_using": false, "ped_weeks": 0, "banned_weeks": 0, "tests_passed": 0,
+		"dominant_hand": "Left" if rng.randf() < 0.82 else "Right",
+		"height_cm": 0.0, "reach_cm": 0.0, "commitment": rng.randi_range(35, 100),
+		"belts": [], "regional_belts": [], "title_history": {}, "accolades": [],
+		"earnings_year": 0, "earnings_prev": 0, "attr_delta": {}, "body_points": {},
+		"year_wins": 0, "year_kos": 0, "year_title_wins": 0, "awards": 0,
+		"undisputed_divs": [], "tournament_wins": 0, "legacy_bonus": 0.0,
+		"booked_bout": -1, "booked_opp": -1, "booked_abs": 0, "fights_year": 0,
+		"last_fight_abs": -99, "promoter_id": -1, "custom_belts": [], "former_champion": false,
+	}
+	var base_h = 163.0 + float(div) * 4.2
+	b["height_cm"] = base_h + rng.randf_range(-6.0, 9.0)
+	b["reach_cm"] = float(b["height_cm"]) + rng.randf_range(-4.0, 11.0)
+	next_id += 1
+	if age >= 23:
+		var fights = rng.randi_range(6, 30)
+		var win_rate = clampf(0.35 + tier * 0.55, 0.1, 0.95)
+		b.wins = int(round(fights * win_rate))
+		b.losses = fights - b.wins
+		# Protected prospects and elite talents often reach the top unbeaten.
+		if (tier > 0.72 and rng.randf() < 0.45) or (age <= 24 and tier > 0.5 and rng.randf() < 0.35):
+			b.wins = fights; b.losses = 0
+		b.kos = int(round(b.wins * clampf(float(attrs.power) / 130.0, 0.05, 0.8)))
+		b.points = float(b.wins) * 2.0 - float(b.losses) * 3.0 + tier * 60.0
+		# seeded bout history so the record page is full from day one
+		var kos_left = int(b.kos)
+		var wk = rng.randi_range(1, 52)
+		var yr = year - int(fights / 3) - 1
+		for i in fights:
+			var won = i < int(b.wins)
+			var method = "Decision"
+			var rnd = rng.randi_range(6, 12)
+			if won and kos_left > 0 and rng.randf() < 0.7:
+				method = "KO" if rng.randf() < 0.5 else "TKO"
+				rnd = rng.randi_range(1, 11)
+				kos_left -= 1
+			elif not won and rng.randf() < 0.3:
+				method = "TKO"
+				rnd = rng.randi_range(2, 11)
+			var opp_nation = String(NATIONS[rng.randi() % NATIONS.size()])
+			b.history.append({"opp_id": -1, "opp_name": random_name(opp_nation), "opp_nation": opp_nation,
+				"result": "W" if won else "L", "method": method, "round": rnd,
+				"week": wk, "year": yr, "title": false, "div": DIVISIONS[div]})
+			wk += rng.randi_range(6, 20)
+			if wk > 52: wk -= 52; yr += 1
+	return b
+
+func generate_world(per_division: int = 40) -> void:
+	boxers.clear(); champions.clear(); news.clear(); cards.clear(); tournaments.clear(); mandatories.clear()
+	booked_bouts.clear(); offers.clear(); next_bout_id = 1
+	_generate_promoters()
+	for d in DIVISIONS.size():
+		for i in per_division:
+			var tier = 1.0 - float(i) / float(per_division)
+			tier = clampf(tier + rng.randf_range(-0.08, 0.08), 0.02, 0.99)
+			var age = rng.randi_range(19, 38) if i > 2 else rng.randi_range(25, 34)
+			boxers.append(make_boxer(d, tier, age))
+	# brothers: a handful of sibling pairs, same surname and nation
+	var pairs = 0
+	var tries = 0
+	while pairs < 14 and tries < 300:
+		tries += 1
+		var a: Dictionary = boxers[rng.randi() % boxers.size()]
+		var c: Dictionary = boxers[rng.randi() % boxers.size()]
+		if a.id == c.id or int(a.brother_id) != -1 or int(c.brother_id) != -1: continue
+		if absi(int(a.div) - int(c.div)) > 1: continue
+		_make_brother(a, c)
+		c.age = clampi(int(a.age) + rng.randi_range(-4, 4), 18, 40)
+		pairs += 1
+	for b in boxers:
+		for body in BODIES:
+			b.body_points[body] = float(b.points) + rng.randf_range(-18.0, 18.0)
+	for d in DIVISIONS.size():
+		champions[d] = {}
+		var used: Array = []
+		for bi in BODIES.size():
+			var body = BODIES[bi]
+			var ranked = rankings(d, body)
+			# sometimes one man already holds two belts, so unification is within reach
+			var pick: Dictionary = ranked[0]
+			if bi > 0 and rng.randf() < 0.35:
+				pick = by_id(int(champions[d][BODIES[0]]))
+			elif used.has(pick.id) and ranked.size() > bi:
+				pick = ranked[mini(bi, ranked.size() - 1)]
+			champions[d][body] = pick.id
+			used.append(pick.id)
+			_award_belt(pick, body, d, true)
+		var ranked2 = rankings(d)
+		for ri in REGIONAL_BELTS.size():
+			var holder: Dictionary = ranked2[mini(4 + ri * 3, ranked2.size() - 1)]
+			champions[d][REGIONAL_BELTS[ri]] = holder.id
+			if not holder.regional_belts.has(REGIONAL_BELTS[ri]):
+				holder.regional_belts.append(REGIONAL_BELTS[ri])
+			_record_title(holder, REGIONAL_BELTS[ri], d)
+		_set_mandatory(d, BODIES[rng.randi() % BODIES.size()])
+	# Sign champions/contenders to promoters and book the first shows ahead.
+	for pr in promoters:
+		var signed: Array = []
+		for d in DIVISIONS.size():
+			var holder = by_id(champion_of(d, BODIES[rng.randi() % BODIES.size()]))
+			if not holder.is_empty() and int(holder.promoter_id) == -1 and rng.randf() < 0.6:
+				holder.promoter_id = int(pr.id); signed.append(holder.id)
+		pr["stable"] = signed
+	for i in 18:
+		_schedule_cpu_bout(rng.randi_range(2, 9))
+	add_news("A new era begins. Four sanctioning bodies crown champions in all eight divisions.")
+	add_news("🎩 The big promoters are circling. Superfights, purse bids and step-aside money will follow the money.")
+	add_news("📅 Bouts are booked weeks ahead. A fighter with a date cannot be challenged until he has fought.")
+
+func add_news(s: String) -> void:
+	news.push_front("Wk %d %d: %s" % [week, year, s])
+	if news.size() > 80: news.resize(80)
+
+func by_id(id: int) -> Dictionary:
+	for b in boxers:
+		if b.id == id: return b
+	return {}
+
+func rankings(div: int, body: String = "") -> Array:
+	var out: Array = []
+	for b in boxers:
+		if b.div == div and not b.retired: out.append(b)
+	if body != "" and BODIES.has(body):
+		out.sort_custom(func(x, y): return float(x.body_points.get(body, x.points)) > float(y.body_points.get(body, y.points)))
+	else:
+		out.sort_custom(func(x, y): return x.points > y.points)
+	return out
+
+func rank_of(b: Dictionary, body: String = "") -> int:
+	# Counting beats sorting: matchmaking calls this hundreds of times a week.
+	var mine_pts = float(b.body_points.get(body, b.points)) if body != "" and BODIES.has(body) else float(b.points)
+	var rank = 1
+	for o in boxers:
+		if o.div == b.div and not o.retired and o.id != b.id:
+			var pts = float(o.body_points.get(body, o.points)) if body != "" and BODIES.has(body) else float(o.points)
+			if pts > mine_pts: rank += 1
+	return rank
+
+func champion_of(div: int, belt: String) -> int:
+	var v: Variant = champions.get(div, {})
+	if typeof(v) != TYPE_DICTIONARY:
+		return int(v) if belt == "WCB" else -1
+	return int(v.get(belt, -1))
+
+func belts_of(b: Dictionary) -> Array:
+	var out: Array = []
+	for body in BODIES:
+		if champion_of(int(b.div), body) == int(b.id): out.append(body)
+	return out
+
+func is_champion(b: Dictionary) -> bool:
+	return not belts_of(b).is_empty()
+
+func is_undisputed(b: Dictionary) -> bool:
+	return belts_of(b).size() == BODIES.size()
+
+func all_belt_names(div: int) -> Array:
+	var out: Array = BODIES.duplicate() + REGIONAL_BELTS.duplicate()
+	for cb in custom_belts:
+		if int(cb.get("div", -1)) == -1 or int(cb.get("div", -1)) == div:
+			out.append(String(cb.name))
+	return out
+
+func is_custom_belt(belt: String) -> bool:
+	for cb in custom_belts:
+		if String(cb.name) == belt: return true
+	return false
+
+func stakes_for(a: Dictionary, b: Dictionary) -> Array:
+	var out: Array = []
+	for belt in all_belt_names(int(a.div)):
+		var holder = champion_of(int(a.div), belt)
+		if holder == int(a.id) or holder == int(b.id):
+			out.append(belt)
+	return out
+
+func _record_title(b: Dictionary, belt: String, div: int) -> void:
+	var key = "%s %s" % [belt, DIVISIONS[div]]
+	if not b.title_history.has(key):
+		b.title_history[key] = {"times": 0, "defences": 0}
+	b.title_history[key]["times"] = int(b.title_history[key]["times"]) + 1
+
+func _award_belt(b: Dictionary, belt: String, div: int, seeded: bool = false) -> void:
+	if BODIES.has(belt):
+		if not champions.has(div) or typeof(champions[div]) != TYPE_DICTIONARY: champions[div] = {}
+		champions[div][belt] = b.id
+		if not b.belts.has(belt): b.belts.append(belt)
+	elif is_custom_belt(belt):
+		if not champions.has(div) or typeof(champions[div]) != TYPE_DICTIONARY: champions[div] = {}
+		champions[div][belt] = b.id
+		if not b.custom_belts.has(belt): b.custom_belts.append(belt)
+	else:
+		if not champions.has(div) or typeof(champions[div]) != TYPE_DICTIONARY: champions[div] = {}
+		champions[div][belt] = b.id
+		if not b.regional_belts.has(belt): b.regional_belts.append(belt)
+	_record_title(b, belt, div)
+	if int(b.age) > int(oldest_champion.get("age", 0)) and BODIES.has(belt):
+		oldest_champion = {"name": b.name, "age": int(b.age), "div": DIVISIONS[div]}
+	if is_undisputed(b) and not b.undisputed_divs.has(DIVISIONS[div]):
+		b.undisputed_divs.append(DIVISIONS[div])
+		b.legacy_bonus = float(b.legacy_bonus) + 60.0
+		if not seeded:
+			add_news("👑 %s is UNDISPUTED %s champion, holding all four belts!" % [b.name, DIVISIONS[div]])
+
+func _remove_belt(b: Dictionary, belt: String, div: int) -> void:
+	if champion_of(div, belt) == int(b.id):
+		champions[div].erase(belt)
+	b.belts.erase(belt)
+	b.regional_belts.erase(belt)
+	b.custom_belts.erase(belt)
+
+func _set_mandatory(div: int, body: String) -> void:
+	var holder = champion_of(div, body)
+	for cand in rankings(div, body):
+		if cand.id != holder and int(cand.banned_weeks) == 0 and not cand.retired:
+			mandatories["%d:%s" % [div, body]] = cand.id
+			return
+
+func mandatory_for(div: int, body: String) -> int:
+	return int(mandatories.get("%d:%s" % [div, body], -1))
+
+func accolades_of(b: Dictionary) -> Array:
+	var out: Array = []
+	for key in b.title_history.keys():
+		var th: Dictionary = b.title_history[key]
+		out.append("%d time %s Champion (%d defences)" % [int(th.times), key, int(th.defences)])
+	for acc in b.accolades:
+		out.append(String(acc))
+	for div_name in b.undisputed_divs:
+		out.append("Undisputed World Champion at %s" % div_name)
+	return out
+
+func legacy_score(b: Dictionary) -> float:
+	var defences = 0
+	var title_times = 0
+	for key in b.title_history.keys():
+		defences += int(b.title_history[key].defences)
+		title_times += int(b.title_history[key].times)
+	return float(b.wins) * 3.0 + float(b.kos) * 2.0 - float(b.losses) * 4.0 \
+		+ float(title_times) * 25.0 + float(defences) * 12.0 \
+		+ float(b.awards) * 30.0 + float(b.tournament_wins) * 35.0 \
+		+ float(b.earnings) / 200000.0 + float(b.legacy_bonus)
+
+func hall_of_fame() -> Array:
+	var out: Array = []
+	for b in boxers:
+		if b.retired: out.append(b)
+	out.sort_custom(func(x, y): return legacy_score(x) > legacy_score(y))
+	return out
+
+func goat_ranking() -> Array:
+	var out: Array = boxers.duplicate()
+	out.sort_custom(func(x, y): return legacy_score(x) > legacy_score(y))
+	return out
+
+func legacy_records() -> Dictionary:
+	var rec = {"most_wins": {}, "most_kos": {}, "most_fights": {}, "most_earnings": {}}
+	for b in boxers:
+		if rec.most_wins.is_empty() or int(b.wins) > int(rec.most_wins.wins): rec.most_wins = b
+		if rec.most_kos.is_empty() or int(b.kos) > int(rec.most_kos.kos): rec.most_kos = b
+		var fights = int(b.wins) + int(b.losses) + int(b.draws) + int(b.ncs)
+		var rf = 0
+		if not rec.most_fights.is_empty():
+			rf = int(rec.most_fights.wins) + int(rec.most_fights.losses) + int(rec.most_fights.draws) + int(rec.most_fights.ncs)
+		if rec.most_fights.is_empty() or fights > rf: rec.most_fights = b
+		if rec.most_earnings.is_empty() or int(b.earnings) > int(rec.most_earnings.earnings): rec.most_earnings = b
+	rec["oldest_champion"] = oldest_champion
+	return rec
+
+func signing_fee(b: Dictionary) -> int:
+	var r = rank_of(b)
+	var fee = int(1500 + max(0, 45 - r) * 900 + overall(b) * 110)
+	if int(b.get("promoter_id", -1)) != -1: fee = int(fee * 1.8) # buy him out of a promoter
+	return fee
+
+func opinion_of(b: Dictionary, opp_id: int) -> int:
+	return int(b.opinions.get(str(opp_id), 0))
+
+func set_opinion(b: Dictionary, opp_id: int, val: int) -> void:
+	b.opinions[str(opp_id)] = clampi(val, -2, 2)
+
+func purse_for(a: Dictionary, b: Dictionary) -> int:
+	var top = mini(rank_of(a), rank_of(b))
+	var base = 2500 + max(0, 42 - top) * 1400
+	var stakes = stakes_for(a, b)
+	if stakes.size() >= 4: base *= 6
+	elif stakes.size() >= 2: base *= 4
+	elif stakes.size() == 1 and BODIES.has(stakes[0]): base *= 3
+	elif stakes.size() == 1: base = int(base * 1.6)
+	# grudge rematches and brother-vs-brother sell
+	var op = opinion_of(a, b.id)
+	if op <= -1: base = int(base * 1.35)
+	if int(a.brother_id) == b.id: base = int(base * 1.6)
+	if is_undefeated(a) and is_undefeated(b) and int(a.wins) >= 8 and int(b.wins) >= 8:
+		base = int(base * 1.8) # somebody's 0 has got to go
+	elif is_undefeated(a) or is_undefeated(b):
+		base = int(base * 1.2)
+	base = int(base * (0.8 + float(a.appeal + b.appeal) / 500.0))
+	return base
+
+func brothers_refuse(a: Dictionary, b: Dictionary) -> bool:
+	if int(a.brother_id) != b.id: return false
+	var la = int(a.personality.loyalty)
+	var lb = int(b.personality.loyalty)
+	# loyal brothers refuse; a hot-tempered, low-loyalty pair will fight for money
+	return la + lb >= 110
+
+func available(b: Dictionary) -> bool:
+	return not b.retired and int(b.injured_weeks) == 0 and int(b.rest_weeks) == 0 and int(b.banned_weeks) == 0 and int(b.get("booked_bout", -1)) == -1
+
+func abs_week() -> int:
+	return year * 52 + week
+
+func is_undefeated(b: Dictionary) -> bool:
+	return int(b.losses) == 0 and int(b.wins) > 0
+
+func total_fights(b: Dictionary) -> int:
+	return int(b.wins) + int(b.losses) + int(b.draws) + int(b.ncs)
+
+func tier_of(b: Dictionary) -> String:
+	if is_undisputed(b): return "Undisputed Champion"
+	if is_champion(b): return "World Champion"
+	if not b.regional_belts.is_empty() or not b.custom_belts.is_empty(): return "Title Holder"
+	var r = rank_of(b)
+	if r <= 5: return "Elite Contender"
+	if r <= 15: return "Contender"
+	if r <= 25: return "Gatekeeper"
+	if int(b.age) <= 24 and int(b.losses) <= 2: return "Prospect"
+	return "Journeyman"
+
+func booked_bout_of(b: Dictionary) -> Dictionary:
+	for bout in booked_bouts:
+		if int(bout.id) == int(b.get("booked_bout", -1)): return bout
+	return {}
+
+func unavailable_reason(b: Dictionary) -> String:
+	if b.retired: return "Retired"
+	if int(b.banned_weeks) > 0: return "🚫 Drug ban, %d wks left" % int(b.banned_weeks)
+	if int(b.injured_weeks) > 0: return "🤕 Injured, %d wks out" % int(b.injured_weeks)
+	var bout = booked_bout_of(b)
+	if not bout.is_empty():
+		var opp = by_id(int(bout.b) if int(bout.a) == int(b.id) else int(bout.a))
+		var when = int(bout.week_abs) - abs_week()
+		return "📅 Booked vs %s in %d wk%s" % [opp.name if not opp.is_empty() else "TBA", maxi(0, when), "s" if when != 1 else ""]
+	if int(b.rest_weeks) > 0: return "😴 In camp/recovery, %d wks" % int(b.rest_weeks)
+	return ""
+
+## Hierarchy: who may challenge whom. Returns ok/reason/rounds/kind/stakes.
+func challenge_check(a: Dictionary, b: Dictionary, superfight: bool = false) -> Dictionary:
+	var stakes = stakes_for(a, b) if int(a.div) == int(b.div) else []
+	if superfight and int(a.div) != int(b.div):
+		# The champion's belts in his division are on the line.
+		var champ_side = b if is_champion(b) else a
+		for belt in all_belt_names(int(champ_side.div)):
+			if champion_of(int(champ_side.div), belt) == int(champ_side.id): stakes.append(belt)
+	if int(a.div) != int(b.div) and not superfight:
+		return {"ok": false, "reason": "Different divisions. Only a promoter superfight can cross weights.", "rounds": 0, "kind": "", "stakes": stakes}
+	if brothers_refuse(a, b):
+		return {"ok": false, "reason": "👬 The brothers refuse to fight each other.", "rounds": 0, "kind": "", "stakes": stakes}
+	for x in [a, b]:
+		var why = unavailable_reason(x)
+		if why != "":
+			return {"ok": false, "reason": "%s is unavailable: %s" % [x.name, why], "rounds": 0, "kind": "", "stakes": stakes}
+	var ra = rank_of(a); var rb = rank_of(b)
+	# Title eligibility: no journeyman walks straight into a world title shot.
+	for belt in stakes:
+		if BODIES.has(belt):
+			var holder = champion_of(int(b.div), belt)
+			var challenger = b if holder == int(a.id) else a
+			var body_rank = rank_of(challenger, belt)
+			var eligible = body_rank <= 10 or mandatory_for(int(b.div), belt) == int(challenger.id) \
+				or not challenger.regional_belts.is_empty() or not challenger.custom_belts.is_empty() \
+				or bool(challenger.get("former_champion", false)) or not challenger.undisputed_divs.is_empty() \
+				or (is_undefeated(challenger) and int(challenger.wins) >= 12 and body_rank <= 15) or superfight
+			if not eligible:
+				return {"ok": false, "reason": "🏆 %s is a %s ranked #%d with the %s. A world title shot needs a top-10 ranking, a regional belt, mandatory status, or an unbeaten run. Earn it first." % [challenger.name, tier_of(challenger), body_rank, belt], "rounds": 0, "kind": "", "stakes": stakes}
+		elif REGIONAL_BELTS.has(belt) and mini(ra, rb) > 20 and not superfight:
+			return {"ok": false, "reason": "☆ The %s title is for the top 20. Climb first." % belt, "rounds": 0, "kind": "", "stakes": stakes}
+	# Step-up limits: you climb the ladder, you do not teleport up it.
+	if not superfight:
+		var limit = 8
+		if ra <= 5: limit = 40
+		elif ra <= 15: limit = 14
+		elif ra <= 25: limit = 11
+		if rb < ra - limit:
+			return {"ok": false, "reason": "🪜 Too big a step up. Ranked #%d, %s can challenge up to #%d. Beat men nearer his level first." % [ra, a.name, maxi(1, ra - limit)], "rounds": 0, "kind": "", "stakes": stakes}
+		if ra <= 10 and rb > ra + 18 and not (is_undefeated(b) and int(b.wins) >= 10):
+			return {"ok": false, "reason": "🚫 The sanctioning bodies will not approve this mismatch. #%d does not fight #%d." % [ra, rb], "rounds": 0, "kind": "", "stakes": stakes}
+	var kind = "Bout"
+	if superfight: kind = "SUPERFIGHT"
+	elif stakes.any(func(x): return BODIES.has(x)): kind = "World Title"
+	elif not stakes.is_empty(): kind = "Title"
+	elif ra <= 15 and rb <= 15: kind = "Eliminator"
+	elif is_undefeated(a) and is_undefeated(b): kind = "Undefeated vs Undefeated"
+	return {"ok": true, "reason": "", "rounds": rounds_for(a, b, stakes, superfight), "kind": kind, "stakes": stakes}
+
+func rounds_for(a: Dictionary, b: Dictionary, stakes: Array = [], superfight: bool = false) -> int:
+	if superfight: return 12
+	for belt in stakes:
+		if BODIES.has(belt) or is_custom_belt(belt): return 12
+	if not stakes.is_empty(): return 10 # regional / intercontinental
+	var ra = rank_of(a); var rb = rank_of(b)
+	if ra <= 15 and rb <= 15: return 10 # eliminator / main event
+	var fewest = mini(total_fights(a), total_fights(b))
+	if fewest < 4: return 4
+	if fewest < 8: return 6
+	if ra > 20 and rb > 20: return 6
+	return 8
+
+func _generate_promoters() -> void:
+	promoters.clear()
+	for i in PROMOTER_DEFS.size():
+		var d: Array = PROMOTER_DEFS[i]
+		promoters.append({"id": i, "name": String(d[0]), "nick": String(d[1]),
+			"wealth": int(d[2]), "corruption": int(d[3]), "stable": [], "offers_made": 0})
+
+func promoter_of(b: Dictionary) -> Dictionary:
+	for pr in promoters:
+		if int(pr.id) == int(b.get("promoter_id", -1)): return pr
+	return {}
+
+func all_venues() -> Array:
+	var out: Array = []
+	for v in VENUES:
+		out.append({"name": String(v[0]), "city": "", "nation": String(v[1]), "stars": int(v[2]), "capacity": int(v[2]) * 4000, "custom": false})
+	for v in custom_venues:
+		out.append(v)
+	return out
+
+func pick_venue(min_stars: int = 1) -> Dictionary:
+	var pool: Array = []
+	for v in all_venues():
+		if int(v.stars) >= min_stars: pool.append(v)
+	if pool.is_empty(): pool = all_venues()
+	return pool[rng.randi() % pool.size()]
+
+func add_custom_belt(belt_name: String, div: int, colour: String) -> Dictionary:
+	var clean = belt_name.strip_edges()
+	if clean == "": return {}
+	for cb in custom_belts:
+		if String(cb.name).to_lower() == clean.to_lower(): return cb
+	var cb = {"name": clean, "div": div, "colour": colour}
+	custom_belts.append(cb)
+	# Crown a holder in each covered division (top contender without a world belt if possible).
+	var divs: Array = range(DIVISIONS.size()) if div == -1 else [div]
+	for d in divs:
+		var holder: Dictionary = {}
+		for cand in rankings(d):
+			if not is_champion(cand) and int(cand.banned_weeks) == 0:
+				holder = cand; break
+		if holder.is_empty() and not rankings(d).is_empty(): holder = rankings(d)[0]
+		if not holder.is_empty():
+			_award_belt(holder, clean, d)
+			add_news("🏅 New belt created: the %s %s title. First holder: %s %s." % [clean, DIVISIONS[d] if div != -1 else "World", flag_of(holder.nation), holder.name])
+	return cb
+
+func add_custom_venue(venue_name: String, city: String, nation: String, stars: int, capacity: int) -> Dictionary:
+	var clean = venue_name.strip_edges()
+	if clean == "": return {}
+	var v = {"name": clean, "city": city.strip_edges(), "nation": nation,
+		"stars": clampi(stars, 1, 5), "capacity": maxi(500, capacity), "custom": true}
+	custom_venues.append(v)
+	add_news("🏟️ New venue opened: %s%s (%s, %s, capacity %d)." % [clean, ", " + v.city if v.city != "" else "", flag_of(nation), "★".repeat(int(v.stars)), int(v.capacity)])
+	return v
+
+func book_bout(a: Dictionary, b: Dictionary, weeks_ahead: int, kind: String = "", purse_mult: float = 1.0, promoter_id: int = -1, superfight: bool = false) -> Dictionary:
+	var check = challenge_check(a, b, superfight)
+	if not bool(check.ok): return {}
+	var venue = pick_venue(4 if superfight or String(check.kind) == "World Title" else 1)
+	var bout = {"id": next_bout_id, "a": int(a.id), "b": int(b.id),
+		"week_abs": abs_week() + maxi(1, weeks_ahead), "rounds": int(check.rounds),
+		"stakes": check.stakes, "kind": kind if kind != "" else String(check.kind),
+		"purse_mult": purse_mult, "promoter_id": promoter_id, "superfight": superfight,
+		"venue": String(venue.name), "venue_flag": flag_of(String(venue.nation)), "capacity": int(venue.capacity),
+		"stars": int(venue.stars), "div": int(b.div) if superfight else int(a.div),
+		"bias_id": -1}
+	next_bout_id += 1
+	# Corrupt promoter: his man gets the benefit on close cards.
+	if promoter_id >= 0 and promoter_id < promoters.size():
+		var pr: Dictionary = promoters[promoter_id]
+		if rng.randi_range(1, 100) <= int(pr.corruption) / 2:
+			bout["bias_id"] = int(a.id) if int(a.promoter_id) == promoter_id else (int(b.id) if int(b.promoter_id) == promoter_id else int(a.id))
+	booked_bouts.append(bout)
+	for x in [a, b]:
+		x.booked_bout = int(bout.id)
+		x.booked_opp = int(b.id) if x.id == a.id else int(a.id)
+		x.booked_abs = int(bout.week_abs)
+	var hype = ""
+	if is_undefeated(a) and is_undefeated(b): hype = " Somebody's 0 has got to go!"
+	add_news("📅 BOOKED (%s): %s %s vs %s %s, %d rounds at %s in %d weeks.%s" % [String(bout.kind), flag_of(a.nation), a.name, flag_of(b.nation), b.name, int(bout.rounds), String(bout.venue), weeks_ahead, hype])
+	return bout
+
+func cancel_booking(bout: Dictionary, reason: String) -> void:
+	for id in [int(bout.a), int(bout.b)]:
+		var x = by_id(id)
+		if not x.is_empty() and int(x.booked_bout) == int(bout.id):
+			x.booked_bout = -1; x.booked_opp = -1; x.booked_abs = 0
+	booked_bouts.erase(bout)
+	if reason != "": add_news("📅 Bout off: %s" % reason)
+
+func _schedule_cpu_bout(weeks_ahead: int) -> bool:
+	var divs: Array = range(DIVISIONS.size()); divs.shuffle()
+	for d in divs:
+		var pool: Array = []
+		for b in rankings(d):
+			if not b.mine and available(b) and int(b.fights_year) < 5: pool.append(b)
+		if pool.size() < 2: continue
+		# Champions and contenders get dates first; journeymen fill undercards.
+		var xi = rng.randi() % mini(18, pool.size())
+		var x: Dictionary = pool[xi]
+		var cands: Array = []
+		for yi in range(maxi(0, xi - 14), mini(pool.size(), xi + 15)):
+			var y: Dictionary = pool[yi]
+			if y.id != x.id and bool(challenge_check(x, y).ok): cands.append(y)
+		if cands.is_empty(): continue
+		# Prefer mandatories / rival champions for title men.
+		var y: Dictionary = cands[rng.randi() % cands.size()]
+		if is_champion(x):
+			for cand in cands:
+				if is_champion(cand) or mandatory_for(d, BODIES[0]) == int(cand.id):
+					y = cand; break
+		return not book_bout(x, y, weeks_ahead).is_empty()
+	return false
+
+func move_division(b: Dictionary, target: int, reason: String = "") -> bool:
+	target = clampi(target, 0, DIVISIONS.size() - 1)
+	if target == int(b.div) or int(b.booked_bout) != -1: return false
+	var old = int(b.div)
+	_strip_title_at(old, b)
+	b.div = target
+	b.points = maxf(0.0, float(b.points) * (0.6 if target > old else 0.7))
+	for body in BODIES:
+		b.body_points[body] = float(b.body_points.get(body, b.points)) * 0.65
+	var wr = div_weight_range(target)
+	b.weight_kg = clampf(float(b.weight_kg), float(wr[0]) + 0.3, float(wr[1]) - 0.3) if target < 7 else maxf(91.0, float(b.weight_kg))
+	add_news("⚖️ %s %s moves %s from %s to %s%s." % [flag_of(b.nation), b.name, "up" if target > old else "down", DIVISIONS[old], DIVISIONS[target], " (" + reason + ")" if reason != "" else ""])
+	return true
+
+func _smart_weight_moves() -> void:
+	if week % 4 != 0: return
+	for b in boxers:
+		if b.retired or b.mine or int(b.booked_bout) != -1 or is_champion(b): continue
+		var d = int(b.div)
+		var big = float(b.height_cm) > 168.0 + float(d) * 4.2 + 7.0
+		var struggling = int(b.losses) >= 3 and int(b.age) <= 27
+		if d < 7 and big and struggling and rng.randf() < 0.25:
+			move_division(b, d + 1, "too big and drained at the weight")
+		elif d > 0 and int(b.age) >= 32 and rank_of(b) > 18 and rng.randf() < 0.12:
+			move_division(b, d - 1, "chasing one last run at a lower weight")
+
+## --- Fight simulation ---
+func style_edge(a: Dictionary, b: Dictionary) -> float:
+	var sa = style_of(a); var sb = style_of(b)
+	if sa == "Outboxer" and sb == "Slugger": return 4.0
+	if sa == "Slugger" and sb == "Swarmer": return 4.0
+	if sa == "Swarmer" and sb == "Outboxer": return 4.0
+	if sb == "Outboxer" and sa == "Slugger": return -4.0
+	if sb == "Slugger" and sa == "Swarmer": return -4.0
+	if sb == "Swarmer" and sa == "Outboxer": return -4.0
+	return 0.0
+
+func tactic_mods(t: String) -> Dictionary:
+	match t:
+		"Pressure": return {"atk": 6.0, "def": -3.0, "drain": 1.5, "body": 0.3, "ko": 1.1}
+		"Counter": return {"atk": 1.0, "def": 5.0, "drain": 0.8, "body": 0.0, "ko": 1.25}
+		"Outside": return {"atk": 2.0, "def": 4.0, "drain": 0.9, "body": 0.0, "ko": 0.7}
+		"Body Attack": return {"atk": 3.0, "def": -1.0, "drain": 1.2, "body": 1.0, "ko": 0.9}
+		"All-Out Pace": return {"atk": 8.0, "def": -5.0, "drain": 2.0, "body": 0.2, "ko": 1.3}
+		"Cover Up": return {"atk": -6.0, "def": 8.0, "drain": 0.5, "body": 0.0, "ko": 0.3}
+		_: return {"atk": 0.0, "def": 0.0, "drain": 1.0, "body": 0.1, "ko": 1.0}
+
+func _empty_stats() -> Dictionary:
+	var s = {}
+	for p in PUNCHES: s[p] = [0, 0]
+	return s
+
+func new_fight(a: Dictionary, b: Dictionary, rounds_total: int, stakes: Array = [], opts: Dictionary = {}) -> Dictionary:
+	if stakes.is_empty() and int(a.div) == int(b.div): stakes = stakes_for(a, b)
+	return {"a": a.id, "b": b.id, "rounds_total": rounds_total, "round": 0,
+		"hp_a": 100.0, "hp_b": 100.0, "stam_a": 100.0, "stam_b": 100.0,
+		"score_a": 0, "score_b": 0, "kd_a": 0, "kd_b": 0, "log": [],
+		"done": false, "winner": -1, "method": "", "body_a": 0.0, "body_b": 0.0,
+		"fouls_a": 0, "fouls_b": 0, "cuts_a": false, "cuts_b": false,
+		"stakes": stakes, "stats_a": _empty_stats(), "stats_b": _empty_stats(),
+		"judges": [[], [], []], "injuries_a": [], "injuries_b": [],
+		"deductions_a": 0, "deductions_b": 0,
+		"div": int(opts.get("div", a.div)), "purse_mult": float(opts.get("purse_mult", 1.0)),
+		"bias_id": int(opts.get("bias_id", -1)), "superfight": bool(opts.get("superfight", false)),
+		"kind": String(opts.get("kind", "")), "commentary_used": [], "last_count": {},
+		"count_log": [], "kd_round_a": 0, "kd_round_b": 0, "momentum": 0.0,
+		"three_kd_rule": bool(opts.get("three_kd_rule", true)), "count_out": false}
+
+func punch_totals(stats: Dictionary) -> Array:
+	var landed = 0
+	var thrown = 0
+	for p in PUNCHES:
+		landed += int(stats[p][0]); thrown += int(stats[p][1])
+	return [landed, thrown]
+
+func _gen_punch_stats(f: Dictionary, a: Dictionary, b: Dictionary, dmg_to_b: float, dmg_to_a: float, tactic_a: String, tactic_b: String) -> void:
+	for side in 2:
+		var x = a if side == 0 else b
+		var y = b if side == 0 else a
+		var stats: Dictionary = f.stats_a if side == 0 else f.stats_b
+		var tactic = tactic_a if side == 0 else tactic_b
+		var stam = float(f.stam_a) if side == 0 else float(f.stam_b)
+		var volume = 16.0 + float(x.attrs.aggression) * 0.20 + float(x.attrs.hand_speed) * 0.12
+		if tactic == "All-Out Pace": volume *= 1.45
+		elif tactic == "Pressure": volume *= 1.25
+		elif tactic == "Cover Up": volume *= 0.45
+		elif tactic == "Outside": volume *= 0.8
+		volume *= 0.55 + 0.45 * stam / 100.0
+		var total_thrown = maxi(4, int(round(volume * rng.randf_range(0.8, 1.2))))
+		var southpaw = String(x.stance) == "Southpaw"
+		# punch mix by style and attributes; lead hand throws the jab
+		var mix = {
+			"jab_l": 0.30, "jab_r": 0.01, "cross_l": 0.01, "cross_r": 0.14,
+			"hook_l": 0.17, "hook_r": 0.11, "uppercut_l": 0.10, "uppercut_r": 0.16}
+		if southpaw:
+			mix = {"jab_l": 0.01, "jab_r": 0.30, "cross_l": 0.14, "cross_r": 0.01,
+				"hook_l": 0.11, "hook_r": 0.17, "uppercut_l": 0.16, "uppercut_r": 0.10}
+		if tactic == "Body Attack":
+			mix["hook_l"] += 0.06; mix["uppercut_r"] += 0.04; mix["jab_l"] -= 0.05
+		var skill = {"jab": float(x.attrs.jab), "cross": float(x.attrs.cross),
+			"hook": float(x.attrs.hook), "uppercut": float(x.attrs.uppercut)}
+		var acc_base = 0.16 + float(x.attrs.dexterity) / 420.0 + float(x.attrs.accuracy if x.attrs.has("accuracy") else x.attrs.dexterity) / 900.0 \
+			- float(y.attrs.guarding) / 650.0 - float(y.attrs.reflexes) / 900.0
+		for p in PUNCHES:
+			var thrown = int(round(total_thrown * float(mix[p]) * rng.randf_range(0.7, 1.3)))
+			if float(mix[p]) <= 0.015: thrown = 0
+			var kind = String(p).split("_")[0]
+			var acc = clampf(acc_base + (float(skill[kind]) - 60.0) / 500.0, 0.04, 0.52)
+			var landed = 0
+			for i in thrown:
+				if rng.randf() < acc: landed += 1
+			stats[p][0] = int(stats[p][0]) + landed
+			stats[p][1] = int(stats[p][1]) + thrown
+
+func _eff(b: Dictionary, stam: float) -> float:
+	var fit = 0.75 + float(b.fitness) / 400.0
+	var mor = 0.95 + float(b.morale) / 1000.0
+	var conf = 0.97 + float(b.personality.confidence) / 2000.0
+	var ped = 1.07 if bool(b.ped_using) else 1.0
+	return float(overall(b)) * fit * mor * conf * ped * (0.55 + 0.45 * stam / 100.0)
+
+func _foul_chance(b: Dictionary, tactic: String) -> float:
+	# uncommon: roughly 0.4%-1.6% per round depending on temper/discipline
+	var c = 0.004
+	c += float(b.personality.temper) / 100.0 * 0.008
+	c += float(b.personality.aggression) / 100.0 * 0.004
+	c -= float(b.personality.discipline) / 100.0 * 0.006
+	if tactic == "Pressure" or tactic == "All-Out Pace": c += 0.003
+	return clampf(c, 0.001, 0.02)
+
+## Pick a commentary template not yet used in this fight (no repeated lines).
+func _pick_template(f: Dictionary, templates: Array) -> String:
+	var used: Array = f.get("commentary_used", [])
+	var fresh: Array = []
+	for t in templates:
+		if not used.has(String(t)): fresh.append(String(t))
+	if fresh.is_empty(): return ""
+	var pick: String = fresh[rng.randi() % fresh.size()]
+	used.append(pick)
+	f["commentary_used"] = used
+	return pick
+
+func _fmt_line(t: String, a: Dictionary, b: Dictionary, w: Dictionary, l: Dictionary) -> String:
+	return t.replace("{A}", String(a.name)).replace("{B}", String(b.name)) \
+		.replace("{W}", String(w.name)).replace("{L}", String(l.name)) \
+		.replace("{As}", surname_of(String(a.name))).replace("{Bs}", surname_of(String(b.name))) \
+		.replace("{Ws}", surname_of(String(w.name))).replace("{Ls}", surname_of(String(l.name)))
+
+## The referee's count. Returns rise_at (2-9), or counted_out at ten.
+## Flash knockdowns: quick rise. Heavy damage / prior knockdowns: long count,
+## wobbly legs, or he does not beat it. Chin, toughness, confidence, commitment = heart.
+func _knockdown_count(f: Dictionary, down: Dictionary, dmg: float, hp: float, stam: float, prior_kd: int) -> Dictionary:
+	var heart = float(down.attrs.chin) * 0.35 + float(down.attrs.toughness) * 0.35 \
+		+ float(down.personality.confidence) * 0.15 + float(down.commitment) * 0.15
+	var flash = dmg < 11.0 and hp > 25.0 and prior_kd == 0
+	var severity = dmg + maxf(0.0, 40.0 - hp) * 0.12 + float(prior_kd) * 2.6 + maxf(0.0, 30.0 - stam) * 0.04
+	var rise_prob = clampf(0.99 - maxf(0.0, severity - 9.0) * 0.030 + (heart - 60.0) * 0.004 \
+		- maxf(0.0, 30.0 - hp) * 0.005, 0.22, 0.995)
+	if flash: rise_prob = maxf(rise_prob, 0.97)
+	var counted_out = rng.randf() > rise_prob
+	var rise_at = 10
+	if not counted_out:
+		if flash:
+			rise_at = rng.randi_range(2, 4)
+		else:
+			rise_at = clampi(int(round(2.0 + severity * 0.34 - (heart - 55.0) * 0.05 + rng.randf_range(-1.2, 1.2))), 2, 9)
+	var wobbly = not counted_out and rise_at >= 8
+	var seq: Array = []
+	for n in range(1, rise_at + 1):
+		seq.append(str(n))
+	var verdict = ""
+	if counted_out:
+		verdict = "TEN! %s is counted out, flat on his back. It is over!" % down.name
+	elif flash:
+		verdict = "%s is up at %d, more embarrassed than hurt. A flash knockdown." % [down.name, rise_at]
+	elif wobbly:
+		verdict = "%s hauls himself up at %d on unsteady legs. The referee looks hard into his eyes and lets it go on." % [down.name, rise_at]
+	else:
+		verdict = "%s beats the count at %d and nods to the referee. He wants more." % [down.name, rise_at]
+	var entry = {"boxer_id": int(down.id), "name": String(down.name), "round": int(f.round),
+		"rise_at": rise_at, "counted_out": counted_out, "flash": flash, "wobbly": wobbly,
+		"sequence": seq, "verdict": verdict, "heart": int(round(heart))}
+	var clog: Array = f.get("count_log", [])
+	clog.append(entry)
+	f["count_log"] = clog
+	f["last_count"] = entry
+	return entry
+
+## Rich, specific, non-repeating round commentary from what actually happened:
+## damage, punch stats this round, tactics, body work, swelling, momentum, corner.
+func _round_commentary(f: Dictionary, a: Dictionary, b: Dictionary, ctx: Dictionary) -> String:
+	var dmg_b = float(ctx.dmg_to_b); var dmg_a = float(ctx.dmg_to_a)
+	var w = a if dmg_b >= dmg_a else b
+	var l = b if dmg_b >= dmg_a else a
+	var diff = absf(dmg_b - dmg_a)
+	var parts: Array = []
+	var main_t = ""
+	if String(ctx.tactic_w) == "Body Attack" and diff > 1.2:
+		main_t = _pick_template(f, [
+			"{W} digs to the body again and again, and {Ls}'s elbows are dropping to protect his ribs.",
+			"Sickening body work from {W}. You can hear the thud of those hooks downstairs.",
+			"{W} invests downstairs all round. {L} is breathing through his mouth now.",
+			"Every time {L} steps in, {W} rips a hook into the midsection. That is money in the bank for the late rounds.",
+			"{Ws}'s body attack is slowing {Ls}'s feet. The spring has gone from his step.",
+			"A left hook to the liver from {W} folds {L} for a moment. He survives, but he felt that."])
+	elif String(ctx.tactic_w) == "Outside" or (int(ctx.jab_w) >= 6 and diff > 1.0):
+		main_t = _pick_template(f, [
+			"{W} controls the distance behind a piston jab, spearing {L} every time he tries to close the gap.",
+			"Beautiful jab work from {W}. {L} is being kept on the end of it, reaching and falling short.",
+			"{Ws}'s jab snaps {Ls}'s head back repeatedly. Textbook outside boxing.",
+			"{W} boxes off the back foot, touching {L} with the jab and pivoting away before the reply comes.",
+			"The jab is a rangefinder and a weapon for {W}. {Ls}'s face is reddening under it.",
+			"{L} cannot get past the jab. {W} is fencing with him, and winning every exchange."])
+	elif String(ctx.tactic_w) == "Counter":
+		main_t = _pick_template(f, [
+			"{W} waits, slips, and counters with a cracking right hand over the top. {L} felt that one.",
+			"Patient counterpunching from {W}. Every {Ls} mistake is being punished.",
+			"{L} lunges in and {W} makes him pay with a short counter hook inside.",
+			"{W} is setting traps now, inviting {L} forward and timing him coming in.",
+			"A slip and a counter uppercut from {W} buckles {Ls}'s knees for a split second.",
+			"{Ws}'s timing is exquisite. {L} is punching at shadows and eating counters."])
+	elif String(ctx.tactic_w) == "Pressure" or String(ctx.tactic_w) == "All-Out Pace":
+		main_t = _pick_template(f, [
+			"{W} marches {L} down, cutting the ring off and letting both hands go against the ropes.",
+			"Relentless pressure from {W}. {L} has nowhere to breathe.",
+			"{W} swarms all over {L}, hooks flying from both sides. The crowd is on its feet.",
+			"{L} is being walked backwards and mauled. {Ws}'s engine is relentless.",
+			"Phone-box fighting, and {W} is winning it, outworking {L} at close quarters.",
+			"{W} throws in bunches and {L} can only cover up and ride out the storm."])
+	elif String(ctx.tactic_l) == "Cover Up":
+		main_t = _pick_template(f, [
+			"{L} shells up behind a high guard while {W} bangs away at arms and gloves, hunting a gap.",
+			"{W} works around the guard, splitting it with uppercuts. {L} is in survival mode.",
+			"One-way traffic. {L} covers up and {W} tees off, patient and spiteful.",
+			"{Ls}'s guard is holding, barely, but he is offering nothing back. {W} banks the round easily.",
+			"{W} feints, draws the guard up, and digs underneath. Smart, cruel work."])
+	elif diff > 3.2:
+		main_t = _pick_template(f, [
+			"A dominant round for {W}. {L} is being outclassed in every department right now.",
+			"{W} cannot miss. Clean shots land in clusters and {L} is hanging on for the bell.",
+			"That was a beating. {W} landed at will and {Ls}'s corner is shouting instructions he cannot follow.",
+			"{W} hurts {L} twice in the round and pours it on. The referee watches closely.",
+			"Total control from {W}, who is picking {L} apart with spiteful accuracy.",
+			"{L} is brave, but bravery is all he has left in this round. {W} is levels above."])
+	elif diff > 1.4:
+		main_t = _pick_template(f, [
+			"{W} edges a competitive round, landing the cleaner, heavier work.",
+			"Good exchanges, but {Ws}'s shots carry more authority. {L} nods, acknowledging a good one.",
+			"{W} takes the round behind sharper combinations. {L} has moments, just not enough of them.",
+			"A quality round. {W} finishes stronger and steals it in the final thirty seconds.",
+			"{L} starts well, then {W} adjusts and takes over down the stretch.",
+			"{W} outlands {L} in the pocket. Neither man is giving an inch."])
+	else:
+		main_t = _pick_template(f, [
+			"A tight, tactical round. Little between them, both men feinting for an opening.",
+			"Chess at high speed. {A} and {B} cancel each other out, neither willing to blink first.",
+			"A cagey round, fought at range. The judges will have to split hairs here.",
+			"Both men have their moments in a round that could go either way.",
+			"Measured work from both. The crowd wants more, but neither corner is complaining.",
+			"A feeling-out round, jabs probing, respect on both sides.",
+			"Scrappy and close. Heads come together, the referee separates them, and they go again."])
+	if main_t != "": parts.append(_fmt_line(main_t, a, b, w, l))
+	# factual punch-stat detail for the round
+	var stat_t = _pick_template(f, [
+		"CompuCanvas has {W} landing {WL} of {WT} this round against {LL} of {LT} for {L}.",
+		"The numbers tell the story: {WL} landed for {W}, {LL} for {L}.",
+		"{W} outlanded {L} {WL} to {LL} in the round.",
+		"Punch stats for the round: {W} {WL}/{WT}, {L} {LL}/{LT}."])
+	if stat_t != "":
+		parts.append(_fmt_line(stat_t, a, b, w, l).replace("{WL}", str(int(ctx.landed_w))) \
+			.replace("{WT}", str(int(ctx.thrown_w))).replace("{LL}", str(int(ctx.landed_l))) \
+			.replace("{LT}", str(int(ctx.thrown_l))))
+	# conditional colour: swelling, fatigue, momentum, crowd, corner
+	var extra_t = ""
+	var inj_l: Array = ctx.inj_l
+	if not inj_l.is_empty() and rng.randf() < 0.75:
+		extra_t = _pick_template(f, [
+			"There is swelling building on {Ls} now: %s. His corner works on it frantically between rounds." % ", ".join(inj_l),
+			"{Ls}'s face is marking up badly (%s). The doctor takes a look at the bell." % ", ".join(inj_l),
+			"Damage is written on {Ls}: %s. Every clean shot makes it worse." % ", ".join(inj_l)])
+	elif float(ctx.stam_l) < 32.0:
+		extra_t = _pick_template(f, [
+			"{Ls}'s legs look heavy. His corner begs him to hold his feet and punch with {W}.",
+			"Fatigue is setting in for {L}. His hands are dropping and {W} knows it.",
+			"{L} is running on fumes, mouth open, gloves low. Dangerous territory.",
+			"The tank is emptying for {L}. His corner tells him to survive this round and steal the next."])
+	elif float(ctx.momentum_swing) > 6.0:
+		extra_t = _pick_template(f, [
+			"The momentum has swung violently. The crowd senses a finish and roars {W} forward.",
+			"A huge momentum shift. {Ls}'s corner is screaming for him to hold and clear his head.",
+			"You can feel the fight turning. {W} smells blood now."])
+	elif int(f.round) >= int(f.rounds_total) - 2 and int(f.rounds_total) >= 8:
+		extra_t = _pick_template(f, [
+			"Championship rounds. Both corners tell their man the fight is there to be won.",
+			"Into the deep water now. This is where titles are won and lost.",
+			"The final stretch, and neither man can afford to coast. The crowd rises."])
+	elif rng.randf() < 0.45:
+		extra_t = _pick_template(f, [
+			"{Ls}'s corner: \"Double the jab, then step off. Stop admiring your work.\"",
+			"In {Ws}'s corner they are calm: \"Same again. He has no answer for it.\"",
+			"The crowd chants for {W} as the bell goes. He raises a glove in acknowledgement.",
+			"{L} spits blood into the bucket and stares across the ring. He is not done yet.",
+			"Both men touch gloves at the bell. Respect, but no mercy coming."])
+	if extra_t != "": parts.append(_fmt_line(extra_t, a, b, w, l))
+	return " ".join(parts)
+
+func fight_round(f: Dictionary, tactic_a: String, tactic_b: String) -> String:
+	if f.done: return ""
+	var a = by_id(f.a); var b = by_id(f.b)
+	f.round += 1
+	f["kd_round_a"] = 0; f["kd_round_b"] = 0
+	var ma = tactic_mods(tactic_a); var mb = tactic_mods(tactic_b)
+	var edge = style_edge(a, b)
+	var atk_a = _eff(a, f.stam_a) + ma.atk + edge + rng.randf_range(-9.0, 9.0)
+	var atk_b = _eff(b, f.stam_b) + mb.atk - edge + rng.randf_range(-9.0, 9.0)
+	var def_a = float(a.attrs.defence) * 0.35 + ma.def
+	var def_b = float(b.attrs.defence) * 0.35 + mb.def
+	var dmg_to_b = maxf(0.0, (atk_a - def_b * 0.55) * 0.16) * (0.7 + float(a.attrs.power) / 160.0)
+	var dmg_to_a = maxf(0.0, (atk_b - def_a * 0.55) * 0.16) * (0.7 + float(b.attrs.power) / 160.0)
+	f.body_b += dmg_to_b * ma.body; f.body_a += dmg_to_a * mb.body
+	f.hp_b -= dmg_to_b; f.hp_a -= dmg_to_a
+	f.stam_a = clampf(f.stam_a - (7.0 * ma.drain + f.body_a * 0.05) + float(a.attrs.stamina) * 0.035, 0.0, 100.0)
+	f.stam_b = clampf(f.stam_b - (7.0 * mb.drain + f.body_b * 0.05) + float(b.attrs.stamina) * 0.035, 0.0, 100.0)
+	var pre_tot_a = punch_totals(f.stats_a); var pre_tot_b = punch_totals(f.stats_b)
+	var pre_jab_a = int(f.stats_a.jab_l[0]) + int(f.stats_a.jab_r[0])
+	var pre_jab_b = int(f.stats_b.jab_l[0]) + int(f.stats_b.jab_r[0])
+	var kd_b = dmg_to_b > 7.5 and rng.randf() < (dmg_to_b - 6.0) * 0.06 * ma.ko * (110.0 - float(b.attrs.chin)) / 60.0
+	var kd_a = dmg_to_a > 7.5 and rng.randf() < (dmg_to_a - 6.0) * 0.06 * mb.ko * (110.0 - float(a.attrs.chin)) / 60.0
+	var kd_texts: Array = []
+	# knockdowns with the referee's count (both men can go down)
+	for ev in [[kd_b, a, b, dmg_to_b, "b"], [kd_a, b, a, dmg_to_a, "a"]]:
+		if not bool(ev[0]): continue
+		var scorer: Dictionary = ev[1]; var down: Dictionary = ev[2]
+		var side = String(ev[4])
+		var prior = int(f.kd_b) if side == "b" else int(f.kd_a)
+		if side == "b": f.kd_b += 1; f["kd_round_b"] = int(f.kd_round_b) + 1
+		else: f.kd_a += 1; f["kd_round_a"] = int(f.kd_round_a) + 1
+		var hp_down = float(f.hp_b) if side == "b" else float(f.hp_a)
+		var stam_down = float(f.stam_b) if side == "b" else float(f.stam_a)
+		var count = _knockdown_count(f, down, float(ev[3]), hp_down, stam_down, prior)
+		var shots = ["a thunderous right hand", "a short left hook on the inside", "a counter uppercut through the guard",
+			"a straight shot down the pipe", "a looping overhand that lands flush", "a body shot that folds him"]
+		var shot = shots[rng.randi() % shots.size()]
+		var drop_t = _pick_template(f, [
+			"DOWN GOES {L}! {W} floors him with {SHOT}!",
+			"{W} DROPS {L} with {SHOT}! The crowd explodes!",
+			"HE'S DOWN! {SHOTC} from {W} puts {L} on the canvas!",
+			"{L} hits the deck from {SHOT}! {W} walks to a neutral corner as the count begins."])
+		if drop_t == "": drop_t = "DOWN GOES {L}! {W} floors him with {SHOT}!"
+		kd_texts.append(_fmt_line(drop_t, a, b, scorer, down).replace("{SHOTC}", shot.capitalize()).replace("{SHOT}", shot))
+		kd_texts.append("The referee counts: %s." % "... ".join(count.sequence))
+		kd_texts.append(String(count.verdict))
+		if bool(count.flash):
+			if side == "b": f.hp_b -= 4.0
+			else: f.hp_a -= 4.0
+		else:
+			if side == "b": f.hp_b -= 9.0
+			else: f.hp_a -= 9.0
+		if bool(count.wobbly):
+			if side == "b": f.stam_b = clampf(f.stam_b - 12.0, 0.0, 100.0)
+			else: f.stam_a = clampf(f.stam_a - 12.0, 0.0, 100.0)
+		if bool(count.counted_out) and not f.done:
+			f.done = true; f.winner = scorer.id; f.method = "KO"; f["count_out"] = true
+		elif bool(f.get("three_kd_rule", true)) and int(f.get("kd_round_" + side, 0)) >= 3 and not f.done:
+			f.done = true; f.winner = scorer.id; f.method = "TKO"
+			kd_texts.append("Three knockdowns in the round! The referee waves it off under the three-knockdown rule.")
+	_gen_punch_stats(f, a, b, dmg_to_b, dmg_to_a, tactic_a, tactic_b)
+	_update_fight_injuries(f, dmg_to_a, dmg_to_b)
+	var tot_a = punch_totals(f.stats_a); var tot_b = punch_totals(f.stats_b)
+	var landed_a = int(tot_a[0]) - int(pre_tot_a[0]); var thrown_a = int(tot_a[1]) - int(pre_tot_a[1])
+	var landed_b = int(tot_b[0]) - int(pre_tot_b[0]); var thrown_b = int(tot_b[1]) - int(pre_tot_b[1])
+	var jab_a = int(f.stats_a.jab_l[0]) + int(f.stats_a.jab_r[0]) - pre_jab_a
+	var jab_b = int(f.stats_b.jab_l[0]) + int(f.stats_b.jab_r[0]) - pre_jab_b
+	var old_momentum = float(f.get("momentum", 0.0))
+	f["momentum"] = clampf(old_momentum * 0.6 + (dmg_to_b - dmg_to_a), -20.0, 20.0)
+	var a_winning = dmg_to_b >= dmg_to_a
+	var ctx = {"dmg_to_a": dmg_to_a, "dmg_to_b": dmg_to_b,
+		"tactic_w": tactic_a if a_winning else tactic_b, "tactic_l": tactic_b if a_winning else tactic_a,
+		"landed_w": landed_a if a_winning else landed_b, "thrown_w": thrown_a if a_winning else thrown_b,
+		"landed_l": landed_b if a_winning else landed_a, "thrown_l": thrown_b if a_winning else thrown_a,
+		"jab_w": jab_a if a_winning else jab_b,
+		"inj_l": f.injuries_b if a_winning else f.injuries_a,
+		"stam_l": float(f.stam_b) if a_winning else float(f.stam_a),
+		"momentum_swing": absf(float(f.momentum) - old_momentum)}
+	var text = ""
+	if f.done and not kd_texts.is_empty():
+		var closer = _pick_template(f, [
+			"The arena is in uproar. What a finish.",
+			"Medics are in the ring as the winner celebrates on the ropes.",
+			"A brutal, conclusive ending. There was no getting up from that.",
+			"The crowd is stunned into silence, then erupts."])
+		text = " ".join(kd_texts) + (" " + closer if closer != "" else "")
+	else:
+		text = _round_commentary(f, a, b, ctx)
+		if not kd_texts.is_empty():
+			text = " ".join(kd_texts) + " " + text
+	# three judges: mostly agree, close rounds can split them
+	var base_a = 10
+	var base_b = 10
+	if kd_b and not kd_a: base_a = 10; base_b = 8
+	elif kd_a and not kd_b: base_b = 10; base_a = 8
+	elif kd_a and kd_b: base_a = 9; base_b = 9
+	elif dmg_to_b > dmg_to_a + 0.8: base_a = 10; base_b = 9
+	elif dmg_to_a > dmg_to_b + 0.8: base_b = 10; base_a = 9
+	var close = absf(dmg_to_b - dmg_to_a) <= 2.6 and not kd_a and not kd_b
+	for j in 3:
+		var ja = base_a
+		var jb = base_b
+		if close and int(f.get("bias_id", -1)) != -1 and rng.randf() < 0.45:
+			if int(f.bias_id) == int(a.id) and ja == 9: ja = 10; jb = 9
+			elif int(f.bias_id) == int(b.id) and jb == 9: jb = 10; ja = 9
+		elif close and rng.randf() < 0.06:
+			ja = 10; jb = 10
+		elif close and rng.randf() < 0.30:
+			if ja == 10 and jb == 9: ja = 9; jb = 10
+			elif jb == 10 and ja == 9: jb = 9; ja = 10
+			elif ja == 10 and jb == 10:
+				if rng.randf() < 0.5: jb = 9
+				else: ja = 9
+		f.judges[j].append([ja, jb])
+	_recalc_scores(f)
+	# fouls, DQs and accidental clashes (uncommon)
+	var foul_names = ["a low blow", "a deliberate headbutt", "hitting after the bell", "rabbit punches", "holding and hitting"]
+	for side in 2:
+		var offender = a if side == 0 else b
+		var victim = b if side == 0 else a
+		var tactic = tactic_a if side == 0 else tactic_b
+		if rng.randf() < _foul_chance(offender, tactic):
+			var fname = foul_names[rng.randi() % foul_names.size()]
+			if side == 0: f.fouls_a += 1
+			else: f.fouls_b += 1
+			var count = int(f.fouls_a) if side == 0 else int(f.fouls_b)
+			if count >= 3 or rng.randf() < 0.08:
+				if not f.done:
+					f.done = true; f.winner = victim.id; f.method = "DQ"
+				text += " %s is disqualified for %s! The crowd boos as %s's hand is raised." % [offender.name, fname, victim.name]
+			elif count == 2:
+				if side == 0: f.deductions_a += 1
+				else: f.deductions_b += 1
+				_recalc_scores(f)
+				text += " Point deducted from %s for %s. His corner is furious." % [offender.name, fname]
+			else:
+				text += " The referee warns %s for %s. One more and points come off." % [offender.name, fname]
+			set_opinion(victim, offender.id, opinion_of(victim, offender.id) - 1)
+	if not f.done and rng.randf() < 0.004:
+		if f.round <= 4:
+			f.done = true; f.winner = -1; f.method = "NC"
+			text += " Accidental head clash opens a bad cut. The doctor waves it off: no contest."
+		else:
+			f.done = true
+			var dec = _judges_decision(f)
+			f.winner = a.id if dec > 0 else (b.id if dec < 0 else -1)
+			f.method = "Technical Decision" if f.winner != -1 else "Technical Draw"
+			text += " A cut from an accidental clash ends it early. We go to the cards."
+	if not f.done and f.round >= 3 and f.round < f.rounds_total:
+		var rtd_b = f.hp_b < 8.0 or (f.hp_b < 16.0 and f.stam_b < 8.0)
+		var rtd_a = f.hp_a < 8.0 or (f.hp_a < 16.0 and f.stam_a < 8.0)
+		if rtd_b and rng.randf() < 0.15:
+			f.done = true; f.winner = a.id; f.method = "RTD"
+			text += " %s's corner waves it off on the stool after round %d. He protested, but his corner had seen enough." % [b.name, f.round]
+		elif rtd_a and rng.randf() < 0.15:
+			f.done = true; f.winner = b.id; f.method = "RTD"
+			text += " %s's corner waves it off on the stool after round %d. He protested, but his corner had seen enough." % [a.name, f.round]
+	var line = "R%d: %s" % [f.round, text]
+	f.log.append(line)
+	if not f.done:
+		if f.hp_b <= 0.0:
+			f.done = true; f.winner = a.id; f.method = "KO" if f.hp_b <= -6.0 else "TKO"
+		elif f.hp_a <= 0.0:
+			f.done = true; f.winner = b.id; f.method = "KO" if f.hp_a <= -6.0 else "TKO"
+		elif f.round >= f.rounds_total:
+			f.done = true
+			var dec2 = _judges_decision(f)
+			if dec2 > 0: f.winner = a.id; f.method = _decision_name(f, 1)
+			elif dec2 < 0: f.winner = b.id; f.method = _decision_name(f, -1)
+			else: f.winner = -1; f.method = _decision_name(f, 0)
+	return line
+
+
+func _recalc_scores(f: Dictionary) -> void:
+	var ta = 0
+	var tb = 0
+	for j in 3:
+		for r in f.judges[j]:
+			ta += int(r[0]); tb += int(r[1])
+	f.score_a = int(round(float(ta) / 3.0)) - int(f.deductions_a)
+	f.score_b = int(round(float(tb) / 3.0)) - int(f.deductions_b)
+
+func judge_totals(f: Dictionary) -> Array:
+	var out: Array = []
+	for j in 3:
+		var ta = -int(f.deductions_a)
+		var tb = -int(f.deductions_b)
+		for r in f.judges[j]:
+			ta += int(r[0]); tb += int(r[1])
+		out.append([ta, tb])
+	return out
+
+func _judges_decision(f: Dictionary) -> int:
+	var cards_a = 0
+	var cards_b = 0
+	for t in judge_totals(f):
+		if int(t[0]) > int(t[1]): cards_a += 1
+		elif int(t[1]) > int(t[0]): cards_b += 1
+	if cards_a > cards_b: return 1
+	if cards_b > cards_a: return -1
+	return 0
+
+func _decision_name(f: Dictionary, side: int) -> String:
+	var cards_a = 0
+	var cards_b = 0
+	var even = 0
+	for t in judge_totals(f):
+		if int(t[0]) > int(t[1]): cards_a += 1
+		elif int(t[1]) > int(t[0]): cards_b += 1
+		else: even += 1
+	if side == 0:
+		if even == 3: return "Unanimous Draw"
+		return "Split Draw" if cards_a > 0 and cards_b > 0 else "Majority Draw"
+	var win_cards = cards_a if side > 0 else cards_b
+	var lose_cards = cards_b if side > 0 else cards_a
+	if win_cards == 3: return "Unanimous Decision"
+	if lose_cards == 1: return "Split Decision"
+	return "Majority Decision"
+
+func _update_fight_injuries(f: Dictionary, dmg_to_a: float, dmg_to_b: float) -> void:
+	var spots = ["Jaw", "Lip", "Brow", "Cheek", "Nose", "Eye"]
+	for side in 2:
+		var dmg = dmg_to_a if side == 0 else dmg_to_b
+		var list: Array = f.injuries_a if side == 0 else f.injuries_b
+		if dmg > 5.5 and rng.randf() < 0.30:
+			var spot = spots[rng.randi() % spots.size()]
+			var sev = "significant" if dmg > 8.0 or rng.randf() < 0.3 else "minor"
+			var entry = "%s (%s swelling)" % [spot, sev]
+			var replaced = false
+			for i in list.size():
+				if String(list[i]).begins_with(spot):
+					if sev == "significant": list[i] = entry
+					replaced = true
+			if not replaced and list.size() < 3: list.append(entry)
+
+func corner_health(f: Dictionary, side: int) -> Dictionary:
+	var hp = float(f.hp_a) if side == 0 else float(f.hp_b)
+	var stam = float(f.stam_a) if side == 0 else float(f.stam_b)
+	var body = float(f.body_a) if side == 0 else float(f.body_b)
+	return {"consciousness": clampi(int(round(hp)), 0, 100),
+		"core": clampi(int(round(100.0 - body * 1.6 - (100.0 - hp) * 0.25)), 0, 100),
+		"energy": clampi(int(round(stam)), 0, 100)}
+
+func _record_history(x: Dictionary, opp: Dictionary, result: String, method: String, rnd: int, title: bool) -> void:
+	x.history.append({"opp_id": opp.id, "opp_name": opp.name, "result": result,
+		"method": method, "round": rnd, "week": week, "year": year,
+		"title": title, "div": DIVISIONS[x.div]})
+	if x.history.size() > 80: x.history = x.history.slice(x.history.size() - 80)
+
+func _strip_title(b: Dictionary, reason: String) -> void:
+	var held = belts_of(b) + b.regional_belts.duplicate() + b.custom_belts.duplicate()
+	if held.is_empty(): return
+	add_news("%s is stripped of the %s title(s) %s (%s)." % [b.name, DIVISIONS[b.div], ", ".join(held), reason])
+	for belt in held:
+		_remove_belt(b, belt, int(b.div))
+		_elevate(int(b.div), belt, b.id)
+
+func _elevate(div: int, belt: String, exclude_id: int) -> void:
+	if champion_of(div, belt) != -1: return
+	var fallback: Dictionary = {}
+	for cand in rankings(div, belt if BODIES.has(belt) else ""):
+		if cand.id != exclude_id and int(cand.banned_weeks) == 0 and not cand.retired:
+			if BODIES.has(belt) and not belts_of(cand).is_empty():
+				if fallback.is_empty(): fallback = cand
+				continue
+			_award_belt(cand, belt, div)
+			add_news("%s is elevated to %s %s champion." % [cand.name, belt, DIVISIONS[div]])
+			if BODIES.has(belt): _set_mandatory(div, belt)
+			return
+	if not fallback.is_empty():
+		_award_belt(fallback, belt, div)
+		add_news("%s is elevated to %s %s champion." % [fallback.name, belt, DIVISIONS[div]])
+		if BODIES.has(belt): _set_mandatory(div, belt)
+
+func ped_test(b: Dictionary, post_fight: bool) -> bool:
+	# returns true if caught. Testing is random and uncommon.
+	if not bool(b.ped_using):
+		b.tests_passed = int(b.tests_passed) + 1
+		return false
+	var detect = 0.45 if post_fight else 0.35
+	if rng.randf() >= detect:
+		return false
+	b.ped_using = false
+	b.ped_weeks = 0
+	b.banned_weeks = rng.randi_range(26, 52)
+	b.morale = clampi(b.morale - 25, 0, 100)
+	add_news("💉 %s %s fails a drug test and is banned for %d weeks!" % [flag_of(b.nation), b.name, b.banned_weeks])
+	_strip_title(b, "failed drug test")
+	return true
+
+func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
+	var a = by_id(f.a); var b = by_id(f.b)
+	var purse = int(purse_for(a, b) * float(f.get("purse_mult", 1.0)))
+	var fight_div = int(f.get("div", a.div))
+	var stakes: Array = f.get("stakes", stakes_for(a, b))
+	var title = not stakes.is_empty()
+	var winner = int(f.winner)
+	var method = String(f.method)
+	# post-fight drug testing
+	var caught_a = ped_test(a, true)
+	var caught_b = ped_test(b, true)
+	var ped_nc = false
+	if (caught_a or caught_b) and method != "NC":
+		ped_nc = true
+		add_news("Result overturned to a no contest after the failed test.")
+		winner = -1
+		method = "NC"
+	var res = {"purse": purse, "title": title, "winner": winner, "method": method, "ped_nc": ped_nc, "stakes": stakes}
+	if winner == -1:
+		if method == "NC" or method == "Technical Draw":
+			a.ncs += 1; b.ncs += 1
+		else:
+			a.draws += 1; b.draws += 1
+			a.points += 1.0; b.points += 1.0
+			# champion retains on a draw and it counts as a defence
+			for belt in stakes:
+				var holder = by_id(champion_of(fight_div, belt))
+				if not holder.is_empty():
+					var key = "%s %s" % [belt, DIVISIONS[fight_div]]
+					if holder.title_history.has(key):
+						holder.title_history[key]["defences"] = int(holder.title_history[key]["defences"]) + 1
+		_record_history(a, b, "NC" if method == "NC" else "D", method, f.round, title)
+		_record_history(b, a, "NC" if method == "NC" else "D", method, f.round, title)
+		if not quiet or title:
+			add_news("%s and %s: %s in the %s division%s." % [a.name, b.name, method, DIVISIONS[fight_div],
+				" (%s title)" % ", ".join(stakes) if title else ""])
+	else:
+		var w = a if winner == a.id else b
+		var l = b if winner == a.id else a
+		w.wins += 1; l.losses += 1
+		w.year_wins = int(w.year_wins) + 1
+		if method in ["KO", "TKO", "RTD"]:
+			w.kos += 1
+			w.year_kos = int(w.year_kos) + 1
+		var rank_gap = float(rank_of(w) - rank_of(l))
+		w.points += 14.0 + maxf(0.0, rank_gap) * 2.2
+		l.points -= 10.0 + maxf(0.0, -rank_gap) * 0.8
+		for body in BODIES:
+			var gain = 16.0 if stakes.has(body) else 7.0
+			w.body_points[body] = float(w.body_points.get(body, w.points)) + gain
+			l.body_points[body] = float(l.body_points.get(body, l.points)) - gain * 0.7
+		w.morale = clampi(w.morale + 8 + int(w.personality.confidence) / 12, 0, 100)
+		l.morale = clampi(l.morale - 8 - (100 - int(l.personality.confidence)) / 12, 0, 100)
+		_record_history(w, l, "W", method, f.round, title)
+		_record_history(l, w, "L", method, f.round, title)
+		var won_belts: Array = []
+		var defended: Array = []
+		if int(w.banned_weeks) == 0:
+			for belt in stakes:
+				if champion_of(fight_div, belt) == int(w.id):
+					defended.append(belt)
+					var key = "%s %s" % [belt, DIVISIONS[fight_div]]
+					if w.title_history.has(key):
+						w.title_history[key]["defences"] = int(w.title_history[key]["defences"]) + 1
+				elif champion_of(fight_div, belt) == int(l.id):
+					_remove_belt(l, belt, fight_div)
+					l.former_champion = true
+					_award_belt(w, belt, fight_div)
+					won_belts.append(belt)
+					w.year_title_wins = int(w.year_title_wins) + 1
+				if BODIES.has(belt):
+					_set_mandatory(fight_div, belt)
+		if not won_belts.is_empty():
+			add_news("🏆 %s wins the %s %s title(s) from %s by %s!" % [w.name, ", ".join(won_belts), DIVISIONS[fight_div], l.name, method])
+			if is_undisputed(w):
+				pass # undisputed news already sent by _award_belt
+			elif belts_of(w).size() >= 2:
+				add_news("%s now holds %d of the four %s belts. Unification is close." % [w.name, belts_of(w).size(), DIVISIONS[fight_div]])
+		elif not defended.is_empty():
+			add_news("%s defends the %s %s title(s) against %s (%s)." % [w.name, ", ".join(defended), DIVISIONS[fight_div], l.name, method])
+		elif not quiet:
+			add_news("%s beats %s by %s in the %s division." % [w.name, l.name, method, DIVISIONS[fight_div]])
+	if bool(f.get("superfight", false)) and winner != -1:
+		var sw = by_id(winner)
+		if not sw.is_empty() and int(sw.div) != fight_div:
+			sw.div = fight_div
+			add_news("👑 %s conquers a new division: %s!" % [sw.name, DIVISIONS[fight_div]])
+	# opinions of each other evolve
+	if int(a.brother_id) != b.id:
+		var shift_a = 0
+		var shift_b = 0
+		if winner == a.id: shift_a = 1; shift_b = -1 if rng.randf() < 0.6 else 0
+		elif winner == b.id: shift_b = 1; shift_a = -1 if rng.randf() < 0.6 else 0
+		else: shift_a = 1 if rng.randf() < 0.4 else 0; shift_b = shift_a
+		if method == "DQ": shift_a -= 1; shift_b -= 1
+		if ped_nc: shift_a -= 1; shift_b -= 1
+		set_opinion(a, b.id, opinion_of(a, b.id) + shift_a)
+		set_opinion(b, a.id, opinion_of(b, a.id) + shift_b)
+	for x in [a, b]:
+		x.fitness = clampi(x.fitness - rng.randi_range(14, 28), 5, 100)
+		x.fights_year = int(x.fights_year) + 1
+		x.last_fight_abs = abs_week()
+		# Realistic activity: champions 2-3 a year, contenders 3-4, prospects/journeymen more.
+		if stakes.any(func(z): return BODIES.has(z)): x.rest_weeks = rng.randi_range(10, 16)
+		elif not stakes.is_empty(): x.rest_weeks = rng.randi_range(8, 12)
+		elif rank_of(x) <= 15: x.rest_weeks = rng.randi_range(7, 11)
+		elif int(x.age) <= 24: x.rest_weeks = rng.randi_range(5, 8)
+		else: x.rest_weeks = rng.randi_range(4, 7)
+		var share = int(purse * (0.65 if winner == x.id else 0.35))
+		if ped_nc and (caught_a and x.id == a.id or caught_b and x.id == b.id): share = int(share * 0.3)
+		x.earnings += share
+		x.earnings_year = int(x.earnings_year) + share
+		if x.mine: money += share
+		if rng.randf() < 0.16:
+			x.injured_weeks = rng.randi_range(2, 8)
+			add_news("%s picked up an injury and needs %d weeks out." % [x.name, x.injured_weeks])
+	return res
+
+## --- Weekly world simulation ---
+func _apply_diet(b: Dictionary) -> int:
+	var info = diet_info(String(b.diet))
+	b.weight_kg = float(b.weight_kg) + float(info.weight) + rng.randf_range(-0.05, 0.05)
+	b.fitness = clampi(b.fitness + int(info.fitness), 0, 100)
+	b.morale = clampi(b.morale + int(info.morale), 0, 100)
+	if int(info.stamina) != 0 and rng.randf() < 0.25:
+		b.attrs["stamina"] = clampi(int(b.attrs.stamina) + int(info.stamina), 15, 99)
+	# division movement from weight
+	var div = int(b.div)
+	if int(b.get("booked_bout", -1)) != -1:
+		return int(info.cost) if b.mine else 0 # camp weight is managed, no division hop mid-booking
+	if div < 7 and float(b.weight_kg) > float(DIV_LIMITS[div]) + 0.6:
+		var was_champ = is_champion(b)
+		b.div = div + 1
+		b.points = maxf(0.0, float(b.points) * 0.55)
+		add_news("⚖️ %s outgrows %s at %.1fkg and moves up to %s." % [b.name, DIVISIONS[div], b.weight_kg, DIVISIONS[b.div]])
+		_strip_title_at(div, b)
+	elif div > 0 and float(b.weight_kg) < float(DIV_LIMITS[div - 1]) - 0.6:
+		var was_champ2 = is_champion(b)
+		b.div = div - 1
+		b.points = maxf(0.0, float(b.points) * 0.7)
+		add_news("⚖️ %s makes %.1fkg and drops to %s." % [b.name, b.weight_kg, DIVISIONS[b.div]])
+		_strip_title_at(div, b)
+	return int(info.cost) if b.mine else 0
+
+func _strip_title_at(div: int, b: Dictionary) -> void:
+	var held: Array = []
+	for belt in all_belt_names(div):
+		if champion_of(div, belt) == int(b.id): held.append(belt)
+	for belt in held:
+		_remove_belt(b, belt, div)
+		_elevate(div, belt, b.id)
+	if not held.is_empty():
+		add_news("%s vacates the %s %s title(s) by changing division." % [b.name, ", ".join(held), DIVISIONS[div]])
+
+func advance_week() -> void:
+	week += 1
+	if week > 52:
+		_year_end_awards()
+		week = 1; year += 1
+		_age_everyone()
+	var diet_costs = 0
+	for b in boxers:
+		if b.retired: continue
+		if b.injured_weeks > 0: b.injured_weeks -= 1
+		if b.rest_weeks > 0: b.rest_weeks -= 1
+		if b.banned_weeks > 0:
+			b.banned_weeks -= 1
+			if b.banned_weeks == 0:
+				add_news("%s returns from his drug ban." % b.name)
+		b.fitness = clampi(b.fitness + (6 if b.training == "Rest & Recover" else 3), 0, 100)
+		diet_costs += _apply_diet(b)
+		if b.mine and b.injured_weeks == 0 and b.banned_weeks == 0:
+			_train(b)
+			if int(b.booked_bout) != -1: _train(b) # fight camp: double sessions
+		# AI PED temptation: rare, driven by personality and desperation
+		if not b.mine and not bool(b.ped_using) and int(b.banned_weeks) == 0:
+			var temptation = 0.0003
+			temptation += float(100 - int(b.personality.discipline)) / 100.0 * 0.0008
+			temptation += float(b.personality.temper) / 100.0 * 0.0004
+			if b.morale < 35: temptation += 0.0006
+			if rng.randf() < temptation:
+				b.ped_using = true
+				b.ped_weeks = 0
+		if bool(b.ped_using):
+			b.ped_weeks = int(b.ped_weeks) + 1
+			if rng.randf() < 0.25:
+				b.attrs["power"] = clampi(int(b.attrs.power) + 1, 15, 99)
+			if rng.randf() < 0.2:
+				b.attrs["stamina"] = clampi(int(b.attrs.stamina) + 1, 15, 99)
+	# random out-of-competition testing: a small sample each week
+	var test_pool: Array = []
+	for b in boxers:
+		if not b.retired and int(b.banned_weeks) == 0: test_pool.append(b)
+	for i in mini(4, test_pool.size()):
+		ped_test(test_pool[rng.randi() % test_pool.size()], false)
+	_smart_weight_moves()
+	# Booked bouts whose date has arrived headline this week's card.
+	var due: Array = []
+	for bout in booked_bouts.duplicate():
+		if int(bout.week_abs) <= abs_week():
+			var ba = by_id(int(bout.a)); var bb = by_id(int(bout.b))
+			if ba.is_empty() or bb.is_empty() or ba.retired or bb.retired:
+				cancel_booking(bout, "a fighter has retired.")
+			elif ba.mine or bb.mine:
+				if int(bout.week_abs) == abs_week():
+					add_news("🔔 FIGHT WEEK: your man is due in the ring. Open his page and fight!")
+			else:
+				due.append(bout)
+	_run_weekly_card(due)
+	# Keep the calendar full weeks ahead.
+	var guard = 0
+	while booked_bouts.size() < 26 and guard < 30:
+		guard += 1
+		if not _schedule_cpu_bout(rng.randi_range(3, 9)): break
+	_promoter_week()
+	_cpu_offers_week()
+	_callouts_and_mandatories()
+	var wages = 0
+	for b in boxers:
+		if b.mine and not b.retired: wages += 400 + overall(b) * 12
+	money -= wages + diet_costs
+	if wages > 0 and week % 4 == 0:
+		add_news("Stable wages, camp and diet costs this month: £%d." % ((wages + diet_costs) * 4))
+
+func _sim_bout(x: Dictionary, y: Dictionary, rounds: int, quiet: bool = true, opts: Dictionary = {}) -> Dictionary:
+	var f = new_fight(x, y, rounds, opts.get("stakes", []), opts)
+	while not f.done:
+		fight_round(f, TACTICS[rng.randi() % TACTICS.size()], TACTICS[rng.randi() % TACTICS.size()])
+	var res = apply_result(f, quiet)
+	res["fight"] = f
+	return res
+
+func _card_bout_entry(x: Dictionary, y: Dictionary, billing: String, res: Dictionary) -> Dictionary:
+	var f: Dictionary = res.fight
+	var winner_name = "Draw"
+	if int(res.winner) == int(x.id): winner_name = x.name
+	elif int(res.winner) == int(y.id): winner_name = y.name
+	elif String(res.method) == "NC": winner_name = "No contest"
+	return {"billing": billing, "a_name": x.name, "b_name": y.name,
+		"a_flag": flag_of(x.nation), "b_flag": flag_of(y.nation),
+		"div": DIVISIONS[int(f.get("div", x.div))], "rounds": int(f.rounds_total),
+		"stakes": res.get("stakes", []), "winner": winner_name,
+		"method": String(res.method), "round": int(f.round)}
+
+func _pick_opponent(x: Dictionary, pool: Array) -> Dictionary:
+	var cands: Array = []
+	var xi = pool.find(x)
+	for yi in range(maxi(0, xi - 14), mini(pool.size(), xi + 15)):
+		var y: Dictionary = pool[yi]
+		if y.id == x.id: continue
+		if bool(challenge_check(x, y).ok) or bool(challenge_check(y, x).ok):
+			cands.append(y)
+	if cands.is_empty(): return {}
+	return cands[rng.randi() % cands.size()]
+
+func _run_weekly_card(due: Array = []) -> void:
+	var venue = pick_venue()
+	if not due.is_empty():
+		# The card sits where its biggest booked bout was signed.
+		var top_bout: Dictionary = due[0]
+		card_venue_override = {"name": String(top_bout.venue), "nation": "", "stars": int(top_bout.stars), "flag": String(top_bout.venue_flag)}
+		venue = card_venue_override
+	var card = {"week": week, "year": year, "venue": String(venue.name),
+		"venue_flag": String(venue.get("flag", flag_of(String(venue.get("nation", "British"))))), "stars": int(venue.stars),
+		"name": CARD_NAMES[rng.randi() % CARD_NAMES.size()], "bouts": []}
+	var fought: Dictionary = {}
+	for bout in due:
+		var x = by_id(int(bout.a)); var y = by_id(int(bout.b))
+		if x.is_empty() or y.is_empty(): continue
+		x.booked_bout = -1; y.booked_bout = -1; x.booked_opp = -1; y.booked_opp = -1
+		x.rest_weeks = 0; y.rest_weeks = 0
+		booked_bouts.erase(bout)
+		var opts = {"stakes": bout.stakes, "div": int(bout.div), "purse_mult": float(bout.purse_mult),
+			"bias_id": int(bout.bias_id), "superfight": bool(bout.superfight), "kind": String(bout.kind)}
+		var res = _sim_bout(x, y, int(bout.rounds), false, opts)
+		var billing = String(bout.kind).to_upper() if String(bout.kind) in ["SUPERFIGHT", "World Title"] else ("MAIN EVENT" if card.bouts.is_empty() else "Booked Bout")
+		card.bouts.append(_card_bout_entry(x, y, billing, res))
+		fought[x.id] = true; fought[y.id] = true
+	# tournament bouts headline when a tournament is running
+	_maybe_start_tournament()
+	for t in tournaments:
+		if bool(t.get("done", false)): continue
+		var entrants: Array = t.entrants
+		var next_round: Array = []
+		var stage = "Quarter-final" if entrants.size() == 8 else ("Semi-final" if entrants.size() == 4 else "FINAL")
+		for i in range(0, entrants.size() - 1, 2):
+			var x = by_id(int(entrants[i]))
+			var y = by_id(int(entrants[i + 1]))
+			if x.is_empty() or y.is_empty() or x.retired or y.retired:
+				next_round.append(int(entrants[i]))
+				continue
+			x.rest_weeks = 0; y.rest_weeks = 0; x.injured_weeks = 0; y.injured_weeks = 0
+			var res = _sim_bout(x, y, 10, false)
+			card.bouts.append(_card_bout_entry(x, y, "%s %s" % [String(t.name), stage], res))
+			fought[x.id] = true; fought[y.id] = true
+			var adv = int(res.winner)
+			if adv == -1: adv = int(x.id) if overall(x) >= overall(y) else int(y.id)
+			next_round.append(adv)
+		t.entrants = next_round
+		if next_round.size() == 1:
+			t.done = true
+			var champ = by_id(int(next_round[0]))
+			if not champ.is_empty():
+				champ.tournament_wins = int(champ.tournament_wins) + 1
+				champ.accolades.append("Winner of the %s (%s, %d)" % [String(t.name), DIVISIONS[int(t.div)], year])
+				champ.points += 40.0
+				champ.earnings += 150000
+				champ.earnings_year = int(champ.earnings_year) + 150000
+				if champ.mine: money += 150000
+				mandatories["%d:%s" % [int(t.div), BODIES[rng.randi() % BODIES.size()]]] = champ.id
+				add_news("🏆 %s %s wins the %s at %s and becomes mandatory challenger!" % [flag_of(champ.nation), champ.name, String(t.name), DIVISIONS[int(t.div)]])
+	# main event: a title fight most weeks, mandatory or unification when possible
+	var divs: Array = []
+	for d in DIVISIONS.size(): divs.append(d)
+	divs.shuffle()
+	var billing_queue = ["MAIN EVENT", "CO-MAIN EVENT"]
+	for d in divs:
+		if card.bouts.size() >= 9: break
+		var pool: Array = []
+		for b in rankings(d):
+			if not b.mine and available(b) and not fought.has(b.id): pool.append(b)
+		if pool.size() < 2: continue
+		var x: Dictionary = {}
+		var y: Dictionary = {}
+		var billing = billing_queue.pop_front() if not billing_queue.is_empty() else "Undercard"
+		if billing != "Undercard":
+			# find a champion and his mandatory / a rival champion for unification
+			var bodies_shuffled = BODIES.duplicate()
+			bodies_shuffled.shuffle()
+			for body in bodies_shuffled:
+				var holder = by_id(champion_of(d, body))
+				if holder.is_empty() or holder.mine or not available(holder) or fought.has(holder.id): continue
+				var mand = by_id(mandatory_for(d, body))
+				if not mand.is_empty() and not mand.mine and available(mand) and not fought.has(mand.id) and not brothers_refuse(holder, mand):
+					x = holder; y = mand
+					break
+				# unification against another belt holder
+				for body2 in BODIES:
+					if body2 == body: continue
+					var other = by_id(champion_of(d, body2))
+					if not other.is_empty() and other.id != holder.id and not other.mine and available(other) and not fought.has(other.id):
+						x = holder; y = other
+						break
+				if not x.is_empty(): break
+				y = _pick_opponent(holder, pool)
+				if not y.is_empty():
+					x = holder
+					break
+		if x.is_empty():
+			x = pool[rng.randi() % mini(16, pool.size())]
+			y = _pick_opponent(x, pool)
+		if x.is_empty() or y.is_empty() or x.id == y.id: continue
+		if not bool(challenge_check(x, y).ok) and not bool(challenge_check(y, x).ok): continue
+		var stakes = stakes_for(x, y)
+		var rounds = rounds_for(x, y, stakes)
+		var res2 = _sim_bout(x, y, rounds, billing == "Undercard")
+		card.bouts.append(_card_bout_entry(x, y, billing, res2))
+		fought[x.id] = true; fought[y.id] = true
+	# off-card bouts in every division keep rankings and records moving
+	var off_divs: Array = range(DIVISIONS.size()); off_divs.shuffle()
+	for d in off_divs.slice(0, 4):
+		var pool2: Array = []
+		for b in rankings(d):
+			if not b.mine and available(b) and not fought.has(b.id): pool2.append(b)
+		for i in 1:
+			if pool2.size() < 2: break
+			var x2: Dictionary = pool2[rng.randi() % pool2.size()]
+			var y2 = _pick_opponent(x2, pool2)
+			if y2.is_empty(): continue
+			_sim_bout(x2, y2, rounds_for(x2, y2), true)
+			fought[x2.id] = true; fought[y2.id] = true
+	cards.push_front(card)
+	if cards.size() > 16: cards.resize(16)
+	tournaments = tournaments.filter(func(t): return not bool(t.get("done", false)))
+	var main_text = ""
+	if not card.bouts.is_empty():
+		var m: Dictionary = card.bouts[0]
+		main_text = " Main event: %s vs %s, %s by %s." % [m.a_name, m.b_name, m.winner, m.method]
+	add_news("🎟️ %s at %s (%s): %d bouts.%s" % [String(card.name), String(card.venue), "★".repeat(int(card.stars)), card.bouts.size(), main_text])
+
+func _maybe_start_tournament() -> void:
+	if not tournaments.is_empty(): return
+	if week % 26 != 0: return
+	var d = rng.randi() % DIVISIONS.size()
+	var entrants: Array = []
+	for b in rankings(d):
+		if entrants.size() >= 8: break
+		if int(b.banned_weeks) == 0 and not b.retired and not is_undisputed(b) and int(b.booked_bout) == -1 and not b.mine:
+			entrants.append(b.id)
+	if entrants.size() < 8: return
+	tournament_counter += 1
+	var tname = "Paragon Tournament" if tournament_counter % 2 == 1 else "Grand Tournament"
+	tournaments.append({"name": tname, "div": d, "entrants": entrants, "done": false, "started_week": week})
+	add_news("🏆 The %s is announced at %s. Eight contenders, winner becomes mandatory challenger." % [tname, DIVISIONS[d]])
+
+func _callouts_and_mandatories() -> void:
+	# rivalries and callouts keep the world talking between cards
+	for i in 2:
+		var d = rng.randi() % DIVISIONS.size()
+		var r = rankings(d)
+		if r.size() < 6: continue
+		var x: Dictionary = r[rng.randi() % mini(12, r.size())]
+		var y: Dictionary = r[rng.randi() % mini(8, r.size())]
+		if x.id == y.id or x.retired or y.retired: continue
+		var lines = [
+			"%s calls out %s: \"Stop hiding behind the rankings.\"",
+			"%s demands a rematch with %s after their last meeting.",
+			"Face-off! %s and %s had to be separated at a press conference.",
+			"%s says %s is \"food\" and wants him next.",
+			"Promoters are circling %s vs %s after heated words online.",
+		]
+		add_news("🎤 " + (lines[rng.randi() % lines.size()] % [x.name, y.name]))
+		set_opinion(x, y.id, opinion_of(x, y.id) - 1)
+	# mandatory challengers are ordered regularly; purse bids when a champion stalls
+	if week % 6 == 0:
+		var d2 = rng.randi() % DIVISIONS.size()
+		var body = BODIES[rng.randi() % BODIES.size()]
+		_set_mandatory(d2, body)
+		var holder = by_id(champion_of(d2, body))
+		var mand = by_id(mandatory_for(d2, body))
+		if not holder.is_empty() and not mand.is_empty():
+			if holder.mine:
+				add_news("📜 The %s orders you to defend against mandatory challenger %s %s. Purse bid won by rival promoters: the fight pays double." % [body, flag_of(mand.nation), mand.name])
+			else:
+				add_news("📜 %s orders %s to defend against mandatory challenger %s. Purse bids are open." % [body, holder.name, mand.name])
+
+func _promoter_week() -> void:
+	offers = offers.filter(func(o): return int(o.expires_abs) >= abs_week())
+	if promoters.is_empty(): _generate_promoters()
+	var pr: Dictionary = promoters[rng.randi() % promoters.size()]
+	# 1) Superfight offer to the player's stable.
+	if week % 3 == 0 and offers.size() < 3:
+		for mine in my_stable():
+			if int(mine.booked_bout) != -1 or int(mine.banned_weeks) > 0: continue
+			var worthy = is_champion(mine) or not mine.undisputed_divs.is_empty() or rank_of(mine) <= 5 or (is_undefeated(mine) and int(mine.wins) >= 10)
+			if not worthy: continue
+			var targets: Array = []
+			for d in [int(mine.div) - 1, int(mine.div), int(mine.div) + 1]:
+				if d < 0 or d >= DIVISIONS.size(): continue
+				for body in BODIES:
+					var holder = by_id(champion_of(d, body))
+					if not holder.is_empty() and holder.id != mine.id and not holder.mine and int(holder.booked_bout) == -1:
+						targets.append(holder)
+			if targets.is_empty(): continue
+			var opp: Dictionary = targets[rng.randi() % targets.size()]
+			var purse = int(purse_for(mine, opp) * rng.randf_range(3.0, 6.0)) + int(pr.wealth) / 500
+			var sf_weeks = rng.randi_range(5, 8)
+			var sf_venue = pick_venue(4)
+			offers.append({"id": next_bout_id, "promoter_id": int(pr.id), "mine_id": int(mine.id),
+				"opp_id": int(opp.id), "purse": purse, "weeks": sf_weeks,
+				"expires_abs": abs_week() + 4, "superfight": int(opp.div) != int(mine.div),
+				"kind": "Superfight", "rounds": 12, "venue": String(sf_venue.name),
+				"venue_flag": flag_of(String(sf_venue.nation)), "stars": int(sf_venue.stars),
+				"stakes": stakes_for(mine, opp) if int(mine.div) == int(opp.div) else [],
+				"from_name": "%s \"%s\"" % [pr.name, pr.nick], "negotiations": 0, "short_notice": false,
+				"note": "Step-aside and site money included." if int(pr.corruption) > 50 else "Clean money, big stage."})
+			next_bout_id += 1
+			pr.offers_made = int(pr.offers_made) + 1
+			add_news("🎩 %s \"%s\" offers %s a superfight vs %s %s (%s) for %s. Accept or decline in Promoters." % [pr.name, pr.nick, mine.name, flag_of(opp.nation), opp.name, DIVISIONS[opp.div], "£" + str(purse)])
+			break
+	# 2) CPU superfight: former undisputed / champion crosses weight for a belt.
+	if rng.randf() < 0.10:
+		var movers: Array = []
+		for b in boxers:
+			if not b.mine and not b.retired and int(b.booked_bout) == -1 and available(b) and (not b.undisputed_divs.is_empty() or is_champion(b)):
+				movers.append(b)
+		if not movers.is_empty():
+			var mover: Dictionary = movers[rng.randi() % movers.size()]
+			var target_div = int(mover.div) + (1 if rng.randf() < 0.5 else -1)
+			if target_div >= 0 and target_div < DIVISIONS.size():
+				var holder2 = by_id(champion_of(target_div, BODIES[rng.randi() % BODIES.size()]))
+				if not holder2.is_empty() and not holder2.mine and int(holder2.booked_bout) == -1 and available(holder2):
+					book_bout(mover, holder2, rng.randi_range(6, 10), "SUPERFIGHT", rng.randf_range(4.0, 8.0), int(pr.id), true)
+					add_news("🎩 %s bankrolls the superfight. Rich men make the fights rankings cannot." % pr.name)
+	# 3) Corruption: mandatory bypass / step-aside, poaching, PED cover rumours.
+	if rng.randi_range(1, 100) <= int(pr.corruption) and rng.randf() < 0.35:
+		var d2 = rng.randi() % DIVISIONS.size()
+		var body2 = BODIES[rng.randi() % BODIES.size()]
+		var mand = by_id(mandatory_for(d2, body2))
+		var holder3 = by_id(champion_of(d2, body2))
+		if not mand.is_empty() and not holder3.is_empty() and mand.id != holder3.id:
+			if mand.mine:
+				var step = rng.randi_range(50000, 250000)
+				money += step
+				add_news("💸 %s pays your mandatory challenger %s step-aside money (£%d) so his champion can take a richer fight. Corrupt? Legal? Both." % [pr.name, mand.name, step])
+			else:
+				add_news("💸 Rumours: %s paid step-aside money and the %s mandatory %s was quietly bypassed." % [pr.name, body2, mand.name])
+			_set_mandatory(d2, body2)
+	if rng.randf() < 0.20:
+		var free_agents: Array = []
+		for b in boxers:
+			if not b.mine and not b.retired and int(b.promoter_id) == -1 and overall(b) >= 62 and not is_champion(b):
+				free_agents.append(b)
+		if not free_agents.is_empty():
+			var fa: Dictionary = free_agents[rng.randi() % free_agents.size()]
+			fa.promoter_id = int(pr.id)
+			pr.stable.append(fa.id)
+			add_news("🎩 %s signs free agent %s %s. Signing him away now costs real money." % [pr.name, flag_of(fa.nation), fa.name])
+	for b in boxers:
+		if bool(b.ped_using) and int(b.promoter_id) == int(pr.id) and int(pr.corruption) > 55 and rng.randf() < 0.3:
+			add_news("🤫 Whispers that %s's people made a drug test disappear for %s. Nothing proven. Nothing ever is." % [pr.name, b.name])
+			break
+
+
+## --- CPU fight offers inbox (v1.5) ---
+## The other side comes to you: CPU boxers' camps, matchmakers and promoters
+## offer bouts to your stable. Accept, decline, or negotiate the purse up
+## and risk them walking away. Offers expire.
+func offers_badge() -> int:
+	return offers.size()
+
+func generate_cpu_offer(force: bool = false) -> Dictionary:
+	offers = offers.filter(func(o): return int(o.get("expires_abs", 0)) >= abs_week())
+	if offers.size() >= 6: return {}
+	var stable: Array = []
+	for mine in my_stable():
+		if int(mine.booked_bout) == -1 and int(mine.banned_weeks) == 0 and int(mine.injured_weeks) == 0:
+			stable.append(mine)
+	if stable.is_empty(): return {}
+	if not force and rng.randf() > 0.8: return {}
+	stable.shuffle()
+	for mine in stable:
+		var pool: Array = []
+		for opp in rankings(int(mine.div)):
+			if opp.mine or opp.id == mine.id: continue
+			if int(opp.booked_bout) != -1 or int(opp.banned_weeks) > 0 or int(opp.injured_weeks) > 0: continue
+			if absi(rank_of(opp) - rank_of(mine)) > 18: continue
+			var dup = false
+			for o in offers:
+				if int(o.mine_id) == int(mine.id) and int(o.opp_id) == int(opp.id): dup = true
+			if dup: continue
+			if bool(challenge_check(mine, opp).ok) or bool(challenge_check(opp, mine).ok):
+				pool.append(opp)
+		if pool.is_empty(): continue
+		# Prefer grudge rematches, title men, undefeated tests, then near ranks.
+		var scores = {}
+		for cand in pool:
+			var sc = rng.randf_range(0.0, 18.0)
+			if opinion_of(mine, cand.id) <= -1: sc += 30.0
+			if is_champion(cand): sc += 25.0
+			if is_undefeated(cand) and int(cand.wins) >= 8: sc += 15.0
+			sc -= absi(rank_of(cand) - rank_of(mine)) * 1.5
+			scores[int(cand.id)] = sc
+		pool.sort_custom(func(x, y): return float(scores[int(x.id)]) > float(scores[int(y.id)]))
+		var opp: Dictionary = pool[rng.randi() % mini(4, pool.size())]
+		var stakes = stakes_for(mine, opp)
+		var check = challenge_check(mine, opp)
+		if not bool(check.ok): check = challenge_check(opp, mine)
+		var short_notice = rng.randf() < 0.18 and stakes.is_empty()
+		var kind = "Keep-Busy"
+		var mult = rng.randf_range(0.85, 1.15)
+		if stakes.any(func(z): return BODIES.has(z)):
+			kind = "World Title Shot" if is_champion(opp) else "Title Defence"
+			mult = rng.randf_range(1.3, 1.9)
+		elif not stakes.is_empty():
+			kind = "Regional Title"
+			mult = rng.randf_range(1.1, 1.5)
+		elif short_notice:
+			kind = "Short-Notice"
+			mult = rng.randf_range(1.8, 2.5) # late replacement money
+		elif opinion_of(mine, opp.id) <= -1:
+			kind = "Grudge Rematch"
+			mult = rng.randf_range(1.25, 1.6)
+		elif rank_of(opp) <= 5 and rank_of(mine) <= 15:
+			kind = "Eliminator"
+			mult = rng.randf_range(1.1, 1.45)
+		elif rank_of(opp) < rank_of(mine) - 5:
+			kind = "Step-Up Test"
+			mult = rng.randf_range(1.2, 1.55)
+		elif is_undefeated(opp) and int(opp.wins) >= 8:
+			kind = "Undefeated Test"
+			mult = rng.randf_range(1.1, 1.4)
+		var weeks = rng.randi_range(1, 2) if short_notice else rng.randi_range(4, 8)
+		var venue = pick_venue(4 if kind in ["World Title Shot", "Title Defence", "Eliminator"] else 1)
+		var promoter_id = int(opp.get("promoter_id", -1))
+		var from_name = "Team %s" % surname_of(String(opp.name))
+		if promoter_id >= 0 and promoter_id < promoters.size() and rng.randf() < 0.7:
+			var pr: Dictionary = promoters[promoter_id]
+			from_name = "%s \"%s\"" % [pr.name, pr.nick]
+		elif not promoters.is_empty() and rng.randf() < 0.4:
+			var pr2: Dictionary = promoters[rng.randi() % promoters.size()]
+			promoter_id = int(pr2.id)
+			from_name = "%s \"%s\"" % [pr2.name, pr2.nick]
+		var purse = int(purse_for(mine, opp) * mult)
+		var notes = {
+			"World Title Shot": "They are giving your man his shot. On their show, on their terms.",
+			"Title Defence": "A voluntary defence offer. Good money, real risk.",
+			"Regional Title": "A belt, a ranking boost, and a payday.",
+			"Short-Notice": "Their opponent pulled out. Late replacement, bonus purse, short camp.",
+			"Grudge Rematch": "Bad blood sells. They want the rematch and they are paying for it.",
+			"Eliminator": "Win this and a title shot follows. They know it too.",
+			"Step-Up Test": "They think your man is a name they can build their fighter on. Prove them wrong.",
+			"Undefeated Test": "Somebody's 0 has got to go, and they are paying to find out whose.",
+			"Keep-Busy": "A date, a purse, and rounds in the bank."}
+		var offer = {"id": next_bout_id, "promoter_id": promoter_id, "mine_id": int(mine.id),
+			"opp_id": int(opp.id), "purse": purse, "weeks": weeks,
+			"expires_abs": abs_week() + (1 if short_notice else rng.randi_range(2, 4)),
+			"superfight": false, "kind": kind, "rounds": int(check.get("rounds", rounds_for(mine, opp, stakes))),
+			"venue": String(venue.name), "venue_flag": flag_of(String(venue.nation)),
+			"stars": int(venue.stars), "stakes": stakes, "from_name": from_name,
+			"negotiations": 0, "short_notice": short_notice,
+			"note": String(notes.get(kind, "An offer is on the table."))}
+		next_bout_id += 1
+		offers.append(offer)
+		add_news("📨 OFFER (%s): %s offers %s a fight vs %s %s (#%d, %s) — %s purse, %d rounds at %s in %d week%s. Check your Offers inbox." % [
+			kind, from_name, mine.name, flag_of(opp.nation), opp.name, rank_of(opp), tier_of(opp),
+			"£" + str(purse), int(offer.rounds), String(venue.name), weeks, "s" if weeks != 1 else ""])
+		return offer
+	return {}
+
+func _cpu_offers_week() -> void:
+	if my_stable().is_empty(): return
+	generate_cpu_offer()
+	if rng.randf() < 0.3:
+		generate_cpu_offer()
+
+## Haggle: purse up 15-30% if they bite, but they may walk away.
+## Each round of haggling raises the walk-away risk and burns expiry time.
+func negotiate_offer(offer_id: int) -> Dictionary:
+	for o in offers.duplicate():
+		if int(o.id) != offer_id: continue
+		var mine = by_id(int(o.mine_id)); var opp = by_id(int(o.opp_id))
+		var talks = int(o.get("negotiations", 0))
+		if talks >= 3:
+			return {"ok": false, "walked": false, "purse": int(o.purse),
+				"msg": "They will not move another penny. Take it or leave it."}
+		var leverage = 0.45 + float(mine.appeal) / 250.0
+		if is_champion(mine): leverage += 0.15
+		if is_undefeated(mine) and int(mine.wins) >= 10: leverage += 0.1
+		if String(o.get("kind", "")) == "Short-Notice": leverage += 0.15 # they need you
+		var walk_risk = clampf(0.38 - leverage * 0.35 + float(talks) * 0.14, 0.06, 0.55)
+		o["negotiations"] = talks + 1
+		o["expires_abs"] = maxi(abs_week(), int(o.expires_abs) - 1)
+		if rng.randf() < walk_risk:
+			offers.erase(o)
+			add_news("📨 %s walks away from the table. The %s offer for %s vs %s is dead. You pushed too hard." % [
+				String(o.get("from_name", "The other camp")), String(o.get("kind", "fight")), mine.name, opp.name])
+			set_opinion(opp, mine.id, opinion_of(opp, mine.id) - 1)
+			return {"ok": false, "walked": true, "purse": 0,
+				"msg": "They walked away. The offer is gone."}
+		var bump = rng.randf_range(0.15, 0.30)
+		o["purse"] = int(float(o.purse) * (1.0 + bump))
+		add_news("🤝 Negotiation works: %s raises the purse for %s vs %s to £%d." % [
+			String(o.get("from_name", "The other camp")), mine.name, opp.name, int(o.purse)])
+		return {"ok": true, "walked": false, "purse": int(o.purse),
+			"msg": "Purse raised to £%d. Push again and they might walk." % int(o.purse)}
+	return {"ok": false, "walked": false, "purse": 0, "msg": "Offer no longer exists."}
+
+func accept_offer(offer_id: int) -> bool:
+	for o in offers.duplicate():
+		if int(o.id) != offer_id: continue
+		var mine = by_id(int(o.mine_id)); var opp = by_id(int(o.opp_id))
+		if mine.is_empty() or opp.is_empty():
+			offers.erase(o)
+			return false
+		var is_super = bool(o.get("superfight", false)) or String(o.get("kind", "")) == "Superfight"
+		var base_purse = maxi(1, purse_for(mine, opp))
+		var mult = clampf(float(o.purse) / float(base_purse), 0.5, 9.0) if not is_super else 4.0
+		var kind = "SUPERFIGHT" if is_super else String(o.get("kind", "Bout"))
+		var bout = book_bout(mine, opp, int(o.weeks), kind, mult, int(o.promoter_id), is_super)
+		if bout.is_empty():
+			var why = String(challenge_check(mine, opp, is_super).reason)
+			if why == "": why = String(challenge_check(opp, mine, is_super).reason)
+			add_news("📨 The fight collapsed: %s" % why)
+			return false
+		# honour the offered venue where the deal was made
+		if String(o.get("venue", "")) != "":
+			bout["venue"] = String(o.venue)
+			bout["venue_flag"] = String(o.get("venue_flag", bout.venue_flag))
+			bout["stars"] = int(o.get("stars", bout.stars))
+		money += int(o.purse) / 4 # signing money up front
+		add_news("📨 Offer accepted (%s). %s vs %s is on at %s. Signing money banked: £%d." % [
+			kind, mine.name, opp.name, String(bout.venue), int(o.purse) / 4])
+		offers.erase(o)
+		return true
+	return false
+
+func decline_offer(offer_id: int) -> void:
+	for o in offers.duplicate():
+		if int(o.id) == offer_id:
+			var mine2 = by_id(int(o.mine_id)); var opp2 = by_id(int(o.opp_id))
+			add_news("📨 You turn down the %s offer from %s for %s. They will remember." % [
+				String(o.get("kind", "fight")), String(o.get("from_name", "the other camp")),
+				mine2.name if not mine2.is_empty() else "your fighter"])
+			if not opp2.is_empty() and not mine2.is_empty():
+				set_opinion(opp2, mine2.id, opinion_of(opp2, mine2.id) - 1)
+			offers.erase(o)
+
+func _year_end_awards() -> void:
+	var best: Dictionary = {}
+	var best_score = -1.0
+	var young: Dictionary = {}
+	var young_score = -1.0
+	for b in boxers:
+		if b.retired: continue
+		var score = float(b.year_wins) * 3.0 + float(b.year_kos) * 2.0 + float(b.year_title_wins) * 8.0
+		if score > best_score:
+			best_score = score; best = b
+		if int(b.age) <= 23 and score > young_score:
+			young_score = score; young = b
+	if not best.is_empty() and best_score > 0.0:
+		best.awards = int(best.awards) + 1
+		best.accolades.append("Boxer of the Year (%d)" % year)
+		best.legacy_bonus = float(best.legacy_bonus) + 25.0
+		add_news("🌟 %s %s is Boxer of the Year %d!" % [flag_of(best.nation), best.name, year])
+	if not young.is_empty() and young_score > 0.0 and young.id != best.id:
+		young.awards = int(young.awards) + 1
+		young.accolades.append("Young Boxer of the Year (%d)" % year)
+		young.legacy_bonus = float(young.legacy_bonus) + 15.0
+		add_news("🌟 %s %s is Young Boxer of the Year %d!" % [flag_of(young.nation), young.name, year])
+	for b in boxers:
+		b.earnings_prev = int(b.earnings_year)
+		b.earnings_year = 0
+		b.year_wins = 0; b.year_kos = 0; b.year_title_wins = 0; b.fights_year = 0
+
+func _train(b: Dictionary) -> void:
+	var focus: String = b.training
+	var young = b.age < b.peak_age
+	var room = float(b.potential - overall(b))
+	if focus == "Rest & Recover":
+		b.fitness = clampi(b.fitness + 8, 0, 100)
+		b.morale = clampi(b.morale + 1, 0, 100)
+		return
+	var keys: Array = []
+	match focus:
+		"Power": keys = ["power", "toughness", "strength", "cross", "hook"]
+		"Speed": keys = ["speed", "footwork", "hand_speed", "agility", "reflexes"]
+		"Defence": keys = ["defence", "chin", "guarding", "reflexes"]
+		"Stamina": keys = ["stamina", "toughness", "agility"]
+		"Ring IQ": keys = ["ring_iq", "jab", "cunning", "dexterity"]
+		_: keys = ATTRS.duplicate() + EXT_ATTRS.duplicate()
+	var chance = 0.22 if young else 0.08
+	chance *= 0.6 + float(b.personality.discipline) / 125.0
+	chance *= 0.7 + float(b.commitment) / 200.0
+	if room <= 0.0: chance *= 0.3
+	for k in keys:
+		if rng.randf() < chance and int(b.attrs[k]) < 99:
+			b.attrs[k] = int(b.attrs[k]) + 1
+			b.attr_delta[k] = int(b.attr_delta.get(k, 0)) + 1
+	b.fitness = clampi(b.fitness - 2, 0, 100)
+
+func _age_everyone() -> void:
+	var newcomers: Array = []
+	for b in boxers:
+		if b.retired: continue
+		b.age += 1
+		if b.age > b.peak_age:
+			var decline = float(b.age - b.peak_age)
+			for k in ["speed", "stamina", "footwork", "chin", "reflexes", "agility", "hand_speed"]:
+				if rng.randf() < 0.35 + decline * 0.06:
+					var drop = rng.randi_range(1, 3)
+					b.attrs[k] = maxi(15, int(b.attrs[k]) - drop)
+					b.attr_delta[k] = int(b.attr_delta.get(k, 0)) - drop
+		elif b.age < b.peak_age - 2:
+			for k in ATTRS:
+				if rng.randf() < 0.22 and overall(b) < b.potential:
+					b.attrs[k] = mini(99, int(b.attrs[k]) + 1)
+		var retire_chance = 0.0
+		if b.age >= 38: retire_chance = 0.45
+		elif b.age >= 35: retire_chance = 0.18
+		elif b.age >= 33 and b.losses >= 8: retire_chance = 0.08
+		if rng.randf() < retire_chance:
+			b.retired = true
+			var was_champ = is_champion(b) or not b.regional_belts.is_empty()
+			add_news("%s retires at %d with a record of %d-%d (%d KO)." % [b.name, b.age, b.wins, b.losses, b.kos])
+			if was_champ:
+				_strip_title(b, "retirement")
+			var nb = make_boxer(b.div, rng.randf_range(0.05, 0.35), rng.randi_range(18, 22))
+			# occasionally the newcomer is a younger brother of an active fighter
+			if rng.randf() < 0.10:
+				var candidates: Array = []
+				for c in boxers:
+					if not c.retired and int(c.brother_id) == -1 and absi(int(c.div) - int(nb.div)) <= 1:
+						candidates.append(c)
+				if not candidates.is_empty():
+					var elder: Dictionary = candidates[rng.randi() % candidates.size()]
+					_make_brother(elder, nb)
+					add_news("👬 %s, younger brother of %s, turns professional at %s." % [nb.name, elder.name, DIVISIONS[nb.div]])
+			newcomers.append(nb)
+			add_news("Amateur prospect %s %s (%s) turns professional at %s." % [flag_of(nb.nation), nb.name, nb.nation, DIVISIONS[nb.div]])
+	for nb in newcomers:
+		for body in BODIES:
+			nb.body_points[body] = float(nb.points) + rng.randf_range(-10.0, 10.0)
+		boxers.append(nb)
+
+func recruits() -> Array:
+	var out: Array = []
+	for d in DIVISIONS.size():
+		var r = rankings(d)
+		for i in range(18, r.size()):
+			var b: Dictionary = r[i]
+			if not b.mine and int(b.banned_weeks) == 0: out.append(b)
+	out.shuffle()
+	return out.slice(0, 24)
+
+func my_stable() -> Array:
+	var out: Array = []
+	for b in boxers:
+		if b.mine and not b.retired: out.append(b)
+	out.sort_custom(func(x, y): return overall(x) > overall(y))
+	return out
+
+func save_game(path: String = "user://canvas_slot1.json") -> bool:
+	var data = {"week": week, "year": year, "money": money, "gym_name": gym_name,
+		"save_name": save_name, "next_id": next_id, "champions": champions,
+		"news": news, "boxers": boxers, "cards": cards, "tournaments": tournaments,
+		"mandatories": mandatories, "tournament_counter": tournament_counter,
+		"oldest_champion": oldest_champion, "version": "1.5",
+		"booked_bouts": booked_bouts, "custom_belts": custom_belts,
+		"custom_venues": custom_venues, "promoters": promoters, "offers": offers,
+		"next_bout_id": next_bout_id}
+	var f = FileAccess.open(path, FileAccess.WRITE)
+	if f == null: return false
+	f.store_string(JSON.stringify(data))
+	f.close()
+	return true
+
+static func slot_summary(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path): return {}
+	var f = FileAccess.open(path, FileAccess.READ)
+	if f == null: return {}
+	var data: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(data) != TYPE_DICTIONARY: return {}
+	var stable = 0
+	var champs = 0
+	for b in data.get("boxers", []):
+		if bool(b.get("mine", false)) and not bool(b.get("retired", false)): stable += 1
+	champs = (data.get("champions", {}) as Dictionary).size()
+	return {"save_name": String(data.get("save_name", "Career")), "week": int(data.get("week", 1)),
+		"year": int(data.get("year", 2027)), "money": int(data.get("money", 0)),
+		"stable": stable, "champions": champs}
+
+func load_game(path: String = "user://canvas_slot1.json") -> bool:
+	if not FileAccess.file_exists(path): return false
+	var f = FileAccess.open(path, FileAccess.READ)
+	if f == null: return false
+	var data: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(data) != TYPE_DICTIONARY: return false
+	week = int(data.week); year = int(data.year); money = int(data.money)
+	gym_name = String(data.gym_name); next_id = int(data.next_id)
+	save_name = String(data.get("save_name", "Career"))
+	news = data.news; boxers = data.boxers
+	cards = data.get("cards", [])
+	tournaments = data.get("tournaments", [])
+	mandatories = data.get("mandatories", {})
+	tournament_counter = int(data.get("tournament_counter", 0))
+	oldest_champion = data.get("oldest_champion", {"name": "", "age": 0, "div": ""})
+	booked_bouts = data.get("booked_bouts", [])
+	custom_belts = data.get("custom_belts", [])
+	custom_venues = data.get("custom_venues", [])
+	promoters = data.get("promoters", [])
+	if promoters.is_empty(): _generate_promoters()
+	offers = data.get("offers", [])
+	# v1.5: normalise offer inbox fields from older saves
+	var clean_offers: Array = []
+	for o in offers:
+		if typeof(o) != TYPE_DICTIONARY: continue
+		o["id"] = int(o.get("id", 0)); o["mine_id"] = int(o.get("mine_id", -1))
+		o["opp_id"] = int(o.get("opp_id", -1)); o["promoter_id"] = int(o.get("promoter_id", -1))
+		o["purse"] = int(o.get("purse", 0)); o["weeks"] = int(o.get("weeks", 5))
+		o["expires_abs"] = int(o.get("expires_abs", abs_week() + 3))
+		o["kind"] = String(o.get("kind", "Superfight" if bool(o.get("superfight", false)) else "Bout"))
+		o["rounds"] = int(o.get("rounds", 12 if bool(o.get("superfight", false)) else 8))
+		o["venue"] = String(o.get("venue", "")); o["venue_flag"] = String(o.get("venue_flag", ""))
+		o["stars"] = int(o.get("stars", 3)); o["stakes"] = o.get("stakes", [])
+		o["from_name"] = String(o.get("from_name", "A promoter"))
+		o["negotiations"] = int(o.get("negotiations", 0))
+		o["short_notice"] = bool(o.get("short_notice", false))
+		o["note"] = String(o.get("note", ""))
+		if int(o.expires_abs) >= abs_week():
+			clean_offers.append(o)
+	offers = clean_offers
+	next_bout_id = int(data.get("next_bout_id", 1))
+	for b in boxers:
+		_normalise_boxer(b)
+	_fix_name_nations()
+	champions = {}
+	var old_format = false
+	for k in data.champions.keys():
+		var v: Variant = data.champions[k]
+		if typeof(v) == TYPE_DICTIONARY:
+			champions[int(k)] = {}
+			for belt in v.keys():
+				champions[int(k)][String(belt)] = int(v[belt])
+		else:
+			old_format = true
+			champions[int(k)] = {"WCB": int(v)}
+	if old_format:
+		# v1.1 single champion becomes WCB holder; other bodies crown top contenders
+		for d in DIVISIONS.size():
+			if not champions.has(d): champions[d] = {}
+			var ranked = rankings(d)
+			var idx = 1
+			for body in BODIES:
+				if not champions[d].has(body) and ranked.size() > idx:
+					champions[d][body] = ranked[idx].id
+					idx += 1
+			for ri in REGIONAL_BELTS.size():
+				if ranked.size() > 4 + ri * 3:
+					champions[d][REGIONAL_BELTS[ri]] = ranked[4 + ri * 3].id
+	# rebuild belt lists from the champions table so they can never disagree
+	for b in boxers:
+		b.belts = belts_of(b)
+		b.regional_belts = []
+		for belt in REGIONAL_BELTS:
+			if champion_of(int(b.div), belt) == int(b.id):
+				b.regional_belts.append(belt)
+		b.custom_belts = []
+		for cb in custom_belts:
+			if champion_of(int(b.div), String(cb.name)) == int(b.id):
+				b.custom_belts.append(String(cb.name))
+		for belt in b.belts + b.regional_belts + b.custom_belts:
+			var key = "%s %s" % [belt, DIVISIONS[int(b.div)]]
+			if not b.title_history.has(key):
+				_record_title(b, belt, int(b.div))
+	# Drop bookings pointing at missing men; clear stale booked flags.
+	var valid_bouts: Array = []
+	for bout in booked_bouts:
+		if not by_id(int(bout.a)).is_empty() and not by_id(int(bout.b)).is_empty():
+			for k in ["id", "a", "b", "week_abs", "rounds", "promoter_id", "stars", "div", "bias_id"]:
+				bout[k] = int(bout.get(k, 0))
+			bout["purse_mult"] = float(bout.get("purse_mult", 1.0))
+			valid_bouts.append(bout)
+	booked_bouts = valid_bouts
+	for b in boxers:
+		if booked_bout_of(b).is_empty():
+			b.booked_bout = -1; b.booked_opp = -1; b.booked_abs = 0
+	return true
+
+## Hotfix 1.3h migration: older saves can hold AI boxers whose name came
+## from a different nation's pool than their flag (brother generation kept
+## the wrong first name). Rename the mismatched parts from the correct
+## pool, preserving records. Player-created fighters (mine) keep whatever
+## name Long gave them. Brothers are forced to one nation + surname.
+func _fix_name_nations() -> void:
+	for b in boxers:
+		if bool(b.get("mine", false)): continue
+		if not NAME_POOL.has(String(b.nation)):
+			b.nation = String(NATIONS[rng.randi() % NATIONS.size()])
+		var pool: Dictionary = NAME_POOL[String(b.nation)]
+		var first = first_of(String(b.name))
+		var last = surname_of(String(b.name))
+		if not pool.first.has(first): first = random_first(String(b.nation))
+		if not pool.last.has(last): last = random_surname(String(b.nation))
+		b.name = first + " " + last
+		for h in b.history:
+			if int(h.get("opp_id", -1)) == -1 and not h.has("opp_nation"):
+				for n in NATIONS:
+					if name_matches_nation(String(h.get("opp_name", "")), String(n)):
+						h["opp_nation"] = n
+						break
+	for b in boxers:
+		if int(b.brother_id) == -1 or int(b.id) > int(b.brother_id): continue
+		var bro = by_id(int(b.brother_id))
+		if bro.is_empty(): continue
+		if bool(b.get("mine", false)) or bool(bro.get("mine", false)): continue
+		bro.nation = b.nation
+		var pool2: Dictionary = NAME_POOL[String(b.nation)]
+		var bro_first = first_of(String(bro.name))
+		if not pool2.first.has(bro_first): bro_first = random_first(String(b.nation))
+		bro.name = bro_first + " " + surname_of(String(b.name))
+
+func _normalise_boxer(b: Dictionary) -> void:
+	# migrate older saves and JSON float conversion
+	var defaults = {"ncs": 0, "weight_kg": 70.0, "diet": "Balanced", "history": [],
+		"opinions": {}, "brother_id": -1, "ped_using": false, "ped_weeks": 0,
+		"banned_weeks": 0, "tests_passed": 0, "dominant_hand": "Left",
+		"height_cm": 175.0, "reach_cm": 178.0, "commitment": 60, "belts": [],
+		"regional_belts": [], "title_history": {}, "accolades": [],
+		"earnings_year": 0, "earnings_prev": 0, "attr_delta": {}, "body_points": {},
+		"year_wins": 0, "year_kos": 0, "year_title_wins": 0, "awards": 0,
+		"undisputed_divs": [], "tournament_wins": 0, "legacy_bonus": 0.0, "booked_bout": -1, "booked_opp": -1,
+		"booked_abs": 0, "fights_year": 0, "last_fight_abs": -99, "promoter_id": -1,
+		"custom_belts": [], "former_champion": false}
+	for k in defaults.keys():
+		if not b.has(k): b[k] = defaults[k]
+	if not b.has("personality"):
+		b["personality"] = {"aggression": int(b.attrs.get("aggression", 50)), "discipline": 50,
+			"confidence": 50, "loyalty": 50, "temper": 50}
+	for k in ["id","div","age","wins","losses","draws","kos","ncs","morale","fitness","potential","peak_age","injured_weeks","rest_weeks","earnings","appeal","contract_weeks","brother_id","ped_weeks","banned_weeks","tests_passed","commitment","earnings_year","earnings_prev","year_wins","year_kos","year_title_wins","awards","tournament_wins","booked_bout","booked_opp","booked_abs","fights_year","last_fight_abs","promoter_id"]:
+		b[k] = int(b[k])
+	b.points = float(b.points)
+	b.weight_kg = float(b.weight_kg)
+	b.height_cm = float(b.height_cm)
+	b.reach_cm = float(b.reach_cm)
+	b.legacy_bonus = float(b.legacy_bonus)
+	for k in ATTRS:
+		if not b.attrs.has(k): b.attrs[k] = 50
+		b.attrs[k] = int(b.attrs[k])
+	for k in EXT_ATTRS:
+		if not b.attrs.has(k):
+			b.attrs[k] = clampi(int(round(float(b.attrs.get("speed", 50)) * 0.7 + float(b.attrs.get("ring_iq", 50)) * 0.3)), 15, 99)
+		b.attrs[k] = int(b.attrs[k])
+	var bp = {}
+	for body in BODIES:
+		bp[body] = float(b.body_points.get(body, b.points))
+	b.body_points = bp
+	var ad = {}
+	for k in b.attr_delta.keys():
+		ad[String(k)] = int(b.attr_delta[k])
+	b.attr_delta = ad
+	for key in b.title_history.keys():
+		b.title_history[key]["times"] = int(b.title_history[key].get("times", 1))
+		b.title_history[key]["defences"] = int(b.title_history[key].get("defences", 0))
+	for k in PERSONALITY: b.personality[k] = int(b.personality.get(k, 50))
+	var ops = {}
+	for k in b.opinions.keys():
+		ops[String(k)] = int(b.opinions[k])
+	b.opinions = ops
+	for h in b.history:
+		h["opp_id"] = int(h.get("opp_id", -1))
+		h["round"] = int(h.get("round", 0))
+		h["week"] = int(h.get("week", 1))
+		h["year"] = int(h.get("year", year))

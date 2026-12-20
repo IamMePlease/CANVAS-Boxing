@@ -1,0 +1,54 @@
+# CANVAS Boxing Management
+
+A boxing manager game for Android, built with Godot 4.8. Recruit promising
+amateurs, established professionals or retired veterans, train them, book
+fights and guide them up the rankings to world titles and undisputed glory.
+
+## Download
+
+Grab the latest APK from the [Releases page](../../releases) and install it
+on your phone (arm64 Android). It is a debug-signed build, so Android will
+ask you to allow installing from your browser/files app.
+
+## Features
+
+- 8 weight divisions, 320+ generated boxers from 41 nations with flags and
+  culturally matched names, plus a create-a-boxer editor
+- Four sanctioning bodies per division with separate champions and rankings,
+  regional and intercontinental titles, unification and undisputed status,
+  plus custom belts and stadiums you can add yourself
+- Realistic hierarchy: journeymen cannot challenge champions, fights are
+  booked weeks ahead with training camps, and booked fighters are unavailable
+- Fight lengths by level (4/6/8/10/12 rounds), round-by-round corner
+  tactics, knockdown counts, punch statistics, three judges' scorecards,
+  UD/SD/MD decisions and split/majority/unanimous draws, DQs and NCs
+- CPU camps, matchmakers and rich promoters offer your fighters bouts;
+  negotiate purses, accept superfights, watch out for corruption
+- Diet plans and weight management, steroid testing with bans and stripped
+  titles, injuries, ageing, retirement, brothers, fighter opinions and
+  grudges, tournaments, yearly awards, Hall of Fame and legacy records
+- Weekly fight cards at named venues, a living news feed, three save slots
+
+## Building
+
+Requires Godot 4.8 with export templates, JDK 17 and the Android SDK
+(platform 36, build-tools 36.1.0).
+
+```bash
+pip install pillow
+python3 tools/make_icons.py   # launcher icons are generated, not committed
+godot --headless --import .
+godot --headless --export-debug "Android" build/CANVAS-Boxing.apk
+```
+
+CI does this automatically: every push to `main` (or a `v*` tag) builds the
+APK and publishes it to GitHub Releases. See
+`.github/workflows/release.yml`.
+
+## Tests
+
+Headless simulation suite (seasons, titles, offers, knockdowns, saves):
+
+```bash
+godot --headless --script test_sim.gd
+```

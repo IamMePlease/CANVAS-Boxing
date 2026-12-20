@@ -1,0 +1,547 @@
+extends SceneTree
+## Headless verification for CANVAS systems.
+
+func _init() -> void:
+	var SimScript = load("res://sim.gd")
+	var sim = SimScript.new(12345)
+	sim.generate_world(40)
+	assert(sim.boxers.size() == 320, "320 boxers")
+	assert(sim.NATIONS.size() >= 30, "30+ nations")
+	var total_names = 0
+	for n in sim.NATIONS:
+		var pool: Dictionary = sim.NAME_POOL[n]
+		total_names += pool.first.size() + pool.last.size()
+		assert(sim.flag_of(n) != "", "flag for " + n)
+	print("nations=", sim.NATIONS.size(), " name pool entries=", total_names)
+	assert(total_names >= 900, "massive name pool")
+	# Greek names are Greek, Japanese names Japanese (spot check pool membership)
+	var greek_first: Array = sim.NAME_POOL["Greek"].first
+	assert(greek_first.has("Nikos"), "Greek pool")
+	var jap_last: Array = sim.NAME_POOL["Japanese"].last
+	assert(jap_last.has("Tanaka"), "Japanese pool")
+	# brothers exist, share surname/nation, positive opinion
+	var brothers = 0
+	for b in sim.boxers:
+		if int(b.brother_id) != -1:
+			brothers += 1
+			var bro = sim.by_id(int(b.brother_id))
+			assert(not bro.is_empty(), "brother exists")
+			assert(String(b.name).split(" ")[-1] == String(bro.name).split(" ")[-1], "shared surname")
+			assert(b.nation == bro.nation, "shared nation")
+			assert(sim.opinion_of(b, bro.id) == 2, "brother opinion positive")
+	print("brothers=", brothers)
+	assert(brothers >= 10, "brother pairs generated")
+	# records/history seeded
+	var with_history = 0
+	for b in sim.boxers:
+		if b.history.size() > 0: with_history += 1
+	print("with_history=", with_history)
+	assert(with_history > 150, "seeded bout history")
+	# personality present
+	for b in sim.boxers:
+		for k in Sim.PERSONALITY:
+			assert(b.personality.has(k), "personality key")
+	# diet moves weight and division
+	var subject: Dictionary = sim.rankings(4)[20]
+	subject.mine = true
+	subject.diet = "Bulk Up"
+	var w0 = float(subject.weight_kg)
+	for i in 30:
+		sim.advance_week()
+	print("bulk weight ", w0, " -> ", subject.weight_kg, " div=", subject.div)
+	assert(float(subject.weight_kg) > w0 + 3.0, "bulk diet gains weight")
+	subject.diet = "Strict Weight Cut"
+	var w1 = float(subject.weight_kg)
+	for i in 30:
+		sim.advance_week()
+	print("cut weight ", w1, " -> ", subject.weight_kg, " div=", subject.div)
+	assert(float(subject.weight_kg) < w1 - 5.0, "cut diet loses weight")
+	# PED: forced user eventually caught by repeated tests, banned, title stripped
+	var champ: Dictionary = sim.rankings(7)[0]
+	sim._award_belt(champ, "WCB", 7)
+	champ.ped_using = true
+	var caught = false
+	for i in 40:
+		if sim.ped_test(champ, true):
+			caught = true
+			break
+		champ.ped_using = true
+	print("ped caught=", caught, " banned=", champ.banned_weeks)
+	assert(caught, "PED user caught")
+	assert(int(champ.banned_weeks) >= 26, "ban length")
+	assert(not sim.is_champion(champ), "title stripped")
+	# PED post-fight NC conversion
+	var a: Dictionary = sim.rankings(3)[5]
+	var c: Dictionary = sim.rankings(3)[6]
+	a.ped_using = true
+	var nc_seen = false
+	for trial in 30:
+		a.ped_using = true
+		a.banned_weeks = 0
+		var f = sim.new_fight(a, c, 8)
+		while not f.done:
+			sim.fight_round(f, "Balanced", "Balanced")
+		var res = sim.apply_result(f)
+		if bool(res.ped_nc):
+			nc_seen = true
+			assert(String(res.method) == "NC", "converted to NC")
+			break
+		a.rest_weeks = 0; c.rest_weeks = 0
+	print("ped NC conversion=", nc_seen)
+	assert(nc_seen, "PED NC conversion happens")
+	# DQ/NC rates uncommon over many fights
+	var methods = {}
+	var total = 0
+	for trial in 600:
+		var d = trial % 8
+		var pool = sim.rankings(d)
+		var x: Dictionary = pool[sim.rng.randi() % mini(20, pool.size())]
+		var y: Dictionary = pool[sim.rng.randi() % mini(20, pool.size())]
+		if x.id == y.id: continue
+		var f2 = sim.new_fight(x, y, 10)
+		while not f2.done:
+			sim.fight_round(f2, Sim.TACTICS[sim.rng.randi() % Sim.TACTICS.size()], Sim.TACTICS[sim.rng.randi() % Sim.TACTICS.size()])
+		methods[f2.method] = int(methods.get(f2.method, 0)) + 1
+		total += 1
+	print("methods over ", total, " fights: ", methods)
+	var dq_rate = float(methods.get("DQ", 0)) / float(total)
+	var nc_rate = float(methods.get("NC", 0)) / float(total)
+	assert(dq_rate < 0.05, "DQ uncommon")
+	assert(nc_rate < 0.05, "NC uncommon")
+	# opinions form after a real fight
+	var p: Dictionary = sim.rankings(2)[10]
+	var q: Dictionary = sim.rankings(2)[11]
+	var f3 = sim.new_fight(p, q, 8)
+	while not f3.done:
+		sim.fight_round(f3, "Pressure", "Counter")
+	sim.apply_result(f3)
+	print("opinions p->q=", sim.opinion_of(p, q.id), " q->p=", sim.opinion_of(q, p.id))
+	assert(p.opinions.has(str(q.id)), "opinion recorded")
+	assert(p.history.size() > 0, "history recorded")
+	# long sim: bans, retirements, brothers, no crash
+	for i in 104:
+		sim.advance_week()
+	var retired = 0
+	var banned_now = 0
+	for b in sim.boxers:
+		if b.retired: retired += 1
+		if int(b.banned_weeks) > 0: banned_now += 1
+	print("after 104w: retired=", retired, " banned_now=", banned_now, " money=", sim.money, " news=", sim.news.size())
+	# save slots: three independent slots
+	sim.save_name = "Test Career"
+	assert(sim.save_game("user://canvas_slot1.json"), "save slot1")
+	var sim2 = SimScript.new(999)
+	sim2.generate_world(40)
+	sim2.save_name = "Other Career"
+	sim2.money = 123456
+	assert(sim2.save_game("user://canvas_slot2.json"), "save slot2")
+	var sum1 = Sim.slot_summary("user://canvas_slot1.json")
+	var sum2 = Sim.slot_summary("user://canvas_slot2.json")
+	print("slot1=", sum1)
+	print("slot2=", sum2)
+	assert(String(sum1.save_name) == "Test Career", "slot1 name")
+	assert(String(sum2.save_name) == "Other Career", "slot2 name")
+	assert(int(sum2.money) == 123456, "slot2 money independent")
+	var sim3 = SimScript.new()
+	assert(sim3.load_game("user://canvas_slot1.json"), "load slot1")
+	assert(sim3.boxers.size() == sim.boxers.size(), "loaded boxer count")
+	var lb: Dictionary = sim3.boxers[0]
+	assert(lb.has("personality") and lb.has("history") and lb.has("opinions") and lb.has("diet"), "loaded new fields")
+	for i in 10:
+		sim3.advance_week()
+
+	# --- v1.2 systems ---
+	var simv = SimScript.new(777)
+	simv.generate_world(40)
+	# four bodies + regional belts crowned in every division
+	for d in 8:
+		for belt in Sim.BODIES + Sim.REGIONAL_BELTS:
+			assert(simv.champion_of(d, belt) != -1, "belt crowned " + belt)
+		var rbody = simv.rankings(d, "GBA")
+		assert(rbody.size() == 40, "body rankings")
+	print("belts crowned in all divisions")
+	# physicals and extended attributes
+	for b in simv.boxers:
+		assert(float(b.height_cm) > 140.0 and float(b.reach_cm) > 140.0, "height/reach")
+		assert(String(b.dominant_hand) in ["Left", "Right"], "dominant hand")
+		for k in Sim.EXT_ATTRS:
+			assert(b.attrs.has(k), "ext attr " + k)
+	# unification: give one man all four belts, then he defends and can lose them
+	var uni: Dictionary = simv.rankings(7)[0]
+	for belt in Sim.BODIES:
+		var holder = simv.by_id(simv.champion_of(7, belt))
+		if holder.id != uni.id:
+			simv._remove_belt(holder, belt, 7)
+		simv._award_belt(uni, belt, 7)
+	assert(simv.is_undisputed(uni), "undisputed when holding all four")
+	assert(simv.accolades_of(uni).size() >= 4, "accolades listed")
+	print("undisputed: ", uni.name, " accolades=", simv.accolades_of(uni))
+	# punch stats sum and scorecards over a 12-round title fight
+	var chal: Dictionary = simv.rankings(7)[3]
+	var tf = simv.new_fight(uni, chal, 12)
+	assert(tf.stakes.size() == 4, "all four belts at stake")
+	while not tf.done:
+		simv.fight_round(tf, "Pressure", "Counter")
+	var tot_a = simv.punch_totals(tf.stats_a)
+	var sum_landed = 0
+	var sum_thrown = 0
+	for pk in Sim.PUNCHES:
+		sum_landed += int(tf.stats_a[pk][0]); sum_thrown += int(tf.stats_a[pk][1])
+		assert(int(tf.stats_a[pk][0]) <= int(tf.stats_a[pk][1]), "landed <= thrown")
+	assert(tot_a[0] == sum_landed and tot_a[1] == sum_thrown, "punch totals sum")
+	assert(tot_a[1] > 100, "real punch volume")
+	assert(tf.judges[0].size() == int(tf.round), "judge cards per round")
+	var jtot = simv.judge_totals(tf)
+	assert(jtot.size() == 3, "three judges")
+	print("title fight method=", tf.method, " punches A=", tot_a, " judges=", jtot)
+	var resv = simv.apply_result(tf)
+	if int(resv.winner) == int(uni.id):
+		var defs = 0
+		for key in uni.title_history.keys():
+			defs += int(uni.title_history[key].defences)
+		assert(defs >= 4, "defences counted per belt")
+		print("defences counted=", defs)
+	# three years: cards weekly, tournaments complete, awards, HOF
+	var start_year = simv.year
+	for i in 156:
+		simv.advance_week()
+	print("after 3y: year=", simv.year, " cards kept=", simv.cards.size(),
+		" tournaments done counter=", simv.tournament_counter)
+	assert(simv.year >= start_year + 3, "three years simulated")
+	assert(simv.cards.size() >= 10, "weekly cards recorded")
+	var card_bouts = 0
+	for card in simv.cards:
+		card_bouts += card.bouts.size()
+		assert(String(card.venue) != "" and int(card.stars) >= 2, "venue and stars")
+	print("card bouts in kept cards=", card_bouts)
+	assert(card_bouts >= 60, "dense cards")
+	var award_winners = 0
+	var tourney_winners = 0
+	var undisputed_seen = 0
+	for b in simv.boxers:
+		if int(b.awards) > 0: award_winners += 1
+		if int(b.tournament_wins) > 0: tourney_winners += 1
+		if not b.undisputed_divs.is_empty(): undisputed_seen += 1
+	print("award winners=", award_winners, " tournament winners=", tourney_winners, " undisputed ever=", undisputed_seen)
+	assert(award_winners >= 3, "yearly awards given")
+	assert(tourney_winners >= 1, "tournaments complete")
+	var hof = simv.hall_of_fame()
+	var goat = simv.goat_ranking()
+	var rec = simv.legacy_records()
+	print("hof=", hof.size(), " goat top=", goat[0].name, " legacy=", simv.legacy_score(goat[0]),
+		" most wins=", rec.most_wins.name, int(rec.most_wins.wins),
+		" oldest champ=", rec.oldest_champion)
+	assert(hof.size() > 20, "hall of fame populated")
+	assert(simv.legacy_score(goat[0]) >= simv.legacy_score(goat[1]), "goat sorted")
+	assert(not rec.most_earnings.is_empty(), "earnings record")
+	# belts still consistent after 3 years
+	for d in 8:
+		for belt in Sim.BODIES:
+			var holder2 = simv.by_id(simv.champion_of(d, belt))
+			assert(not holder2.is_empty() and not holder2.retired, "active champion " + belt)
+			assert(holder2.belts.has(belt), "belt list agrees")
+	# save/load v1.2 roundtrip
+	assert(simv.save_game("user://canvas_slot3.json"), "save v1.2")
+	var simv2 = SimScript.new()
+	assert(simv2.load_game("user://canvas_slot3.json"), "load v1.2")
+	assert(simv2.cards.size() == simv.cards.size(), "cards saved")
+	assert(simv2.champion_of(7, "WCB") == simv.champion_of(7, "WCB"), "champions saved")
+	for i in 8:
+		simv2.advance_week()
+	print("V1.2 TESTS PASSED")
+	# --- hotfix 1.3h: names always match nationality ---
+	var simn = SimScript.new(777)
+	for i in 2000:
+		var nb = simn.make_boxer(i % 8, randf(), 18 + (i % 22))
+		assert(simn.name_matches_nation(String(nb.name), String(nb.nation)),
+			"name/nation mismatch: %s is %s" % [nb.name, nb.nation])
+		for h in nb.history:
+			assert(h.has("opp_nation"), "seeded opponent has nation")
+			assert(simn.name_matches_nation(String(h.opp_name), String(h.opp_nation)),
+				"seeded opponent mismatch: %s is %s" % [h.opp_name, h.opp_nation])
+	simn.generate_world(40)
+	var bro_pairs = 0
+	for b in simn.boxers:
+		assert(simn.name_matches_nation(String(b.name), String(b.nation)),
+			"world mismatch: %s is %s" % [b.name, b.nation])
+		if int(b.brother_id) != -1 and int(b.id) < int(b.brother_id):
+			bro_pairs += 1
+			var bro = simn.by_id(int(b.brother_id))
+			assert(b.nation == bro.nation, "brothers same nation")
+			assert(simn.surname_of(String(b.name)) == simn.surname_of(String(bro.name)), "brothers same surname")
+			assert(simn.name_matches_nation(String(bro.name), String(bro.nation)), "brother name matches nation")
+	assert(bro_pairs >= 10, "brother pairs exist")
+	# newcomers (incl. younger brothers) over two simulated years
+	for i in 104:
+		simn.advance_week()
+	for b in simn.boxers:
+		if not b.mine:
+			assert(simn.name_matches_nation(String(b.name), String(b.nation)),
+				"newcomer mismatch: %s is %s" % [b.name, b.nation])
+	# migration: corrupt names like a pre-1.3h save, load must repair AI boxers
+	var victim: Dictionary = simn.boxers[0]
+	victim.nation = "Filipino"
+	victim.name = "Dmitri Petrov"
+	victim.mine = false
+	var mine_boxer: Dictionary = simn.boxers[1]
+	mine_boxer.mine = true
+	mine_boxer.nation = "Greek"
+	mine_boxer.name = "Long Customname"
+	assert(simn.save_game("user://canvas_slot3.json"), "save corrupt-name world")
+	var simn2 = SimScript.new()
+	assert(simn2.load_game("user://canvas_slot3.json"), "load corrupt-name world")
+	var fixed = simn2.by_id(int(victim.id))
+	assert(simn2.name_matches_nation(String(fixed.name), String(fixed.nation)),
+		"migration repaired name: %s is %s" % [fixed.name, fixed.nation])
+	assert(String(simn2.by_id(int(mine_boxer.id)).name) == "Long Customname",
+		"player-created name untouched by migration")
+	for b in simn2.boxers:
+		if not b.mine:
+			assert(simn2.name_matches_nation(String(b.name), String(b.nation)),
+				"post-migration mismatch: %s is %s" % [b.name, b.nation])
+	print("name/nation tests passed, brother pairs=", bro_pairs)
+	# --- v1.4 systems ---
+	var sim4 = SimScript.new(4242)
+	sim4.generate_world(40)
+	assert(sim4.promoters.size() >= 6, "promoters exist")
+	assert(sim4.booked_bouts.size() >= 8, "bouts booked ahead at world start")
+	# hierarchy: journeyman cannot challenge champion
+	var champ4: Dictionary = sim4.by_id(sim4.champion_of(7, "WCB"))
+	champ4.booked_bout = -1
+	var journeyman: Dictionary = sim4.rankings(7)[35]
+	journeyman.booked_bout = -1; journeyman.rest_weeks = 0; journeyman.injured_weeks = 0
+	journeyman.regional_belts = []; journeyman.custom_belts = []; journeyman.former_champion = false
+	journeyman.undisputed_divs = []; journeyman.losses = maxi(5, int(journeyman.losses))
+	var blocked = sim4.challenge_check(journeyman, champ4)
+	print("journeyman vs champ: ", blocked)
+	assert(not bool(blocked.ok), "journeyman blocked from title shot")
+	assert(String(blocked.reason).contains("title shot"), "reason explained")
+	# top contender can
+	var contender: Dictionary = sim4.rankings(7, "WCB")[1]
+	if contender.id == champ4.id: contender = sim4.rankings(7, "WCB")[2]
+	contender.booked_bout = -1; contender.rest_weeks = 0; contender.injured_weeks = 0
+	champ4.rest_weeks = 0; champ4.injured_weeks = 0
+	var allowed = sim4.challenge_check(contender, champ4)
+	print("contender vs champ: ", allowed)
+	assert(bool(allowed.ok) and int(allowed.rounds) == 12, "title fight 12 rounds")
+	# booked fighter unavailable
+	var bout4 = sim4.book_bout(contender, champ4, 5)
+	assert(not bout4.is_empty(), "booking succeeds")
+	assert(not sim4.available(champ4), "booked champion unavailable")
+	var third: Dictionary = sim4.rankings(7)[4]
+	third.booked_bout = -1; third.rest_weeks = 0
+	var vs_booked = sim4.challenge_check(third, champ4)
+	assert(not bool(vs_booked.ok) and String(vs_booked.reason).contains("Booked"), "cannot challenge booked fighter")
+	sim4.cancel_booking(bout4, "")
+	# fight lengths by level
+	var debut_a = sim4.make_boxer(3, 0.3, 19); debut_a.wins = 1; debut_a.losses = 0
+	var debut_b = sim4.make_boxer(3, 0.3, 19); debut_b.wins = 2; debut_b.losses = 0
+	sim4.boxers.append(debut_a); sim4.boxers.append(debut_b)
+	assert(sim4.rounds_for(debut_a, debut_b) == 4, "early bout 4 rounds")
+	debut_a.wins = 6; debut_b.wins = 6
+	assert(sim4.rounds_for(debut_a, debut_b) == 6, "prospect bout 6 rounds")
+	var elim_a: Dictionary = sim4.rankings(5)[2]; var elim_b: Dictionary = sim4.rankings(5)[6]
+	assert(sim4.rounds_for(elim_a, elim_b) == 10, "eliminator 10 rounds")
+	# decision and draw types occur; decisions only at scheduled end
+	var dec_types = {}
+	for trial in 800:
+		var d = trial % 8
+		var pool = sim4.rankings(d)
+		var x: Dictionary = pool[sim4.rng.randi() % mini(16, pool.size())]
+		var y: Dictionary = pool[sim4.rng.randi() % mini(16, pool.size())]
+		if x.id == y.id: continue
+		var rounds = [4, 6, 8, 10, 12][trial % 5]
+		var f4 = sim4.new_fight(x, y, rounds)
+		while not f4.done:
+			sim4.fight_round(f4, "Balanced", "Balanced")
+		dec_types[f4.method] = int(dec_types.get(f4.method, 0)) + 1
+		if String(f4.method).contains("Decision") and not String(f4.method).contains("Technical"):
+			assert(int(f4.round) == rounds, "decision only after final round")
+		if String(f4.method).contains("Draw") and not String(f4.method).contains("Technical"):
+			assert(int(f4.round) == rounds, "draw only after final round")
+	print("v1.4 methods: ", dec_types)
+	for t in ["Unanimous Decision", "Split Decision", "Majority Decision"]:
+		assert(int(dec_types.get(t, 0)) > 0, "decision type occurs: " + t)
+	var draws_seen = int(dec_types.get("Split Draw", 0)) + int(dec_types.get("Majority Draw", 0)) + int(dec_types.get("Unanimous Draw", 0))
+	assert(draws_seen > 0, "draw types occur")
+	# undefeated fighters exist
+	var undefeated = 0
+	for b in sim4.boxers:
+		if sim4.is_undefeated(b) and int(b.wins) >= 8: undefeated += 1
+	print("undefeated 8+ wins: ", undefeated)
+	assert(undefeated >= 5, "undefeated fighters exist")
+	# custom belt and stadium persist
+	var cb = sim4.add_custom_belt("Athens Crown", 7, "#e8b830")
+	assert(not cb.is_empty(), "custom belt created")
+	assert(sim4.champion_of(7, "Athens Crown") != -1, "custom belt holder crowned")
+	var cv = sim4.add_custom_venue("Panathenaic Arena", "Athens", "Greek", 5, 45000)
+	assert(not cv.is_empty() and sim4.all_venues().size() > 16, "custom venue in pool")
+	# promoter superfight offer generated for a worthy stable fighter
+	var star: Dictionary = sim4.rankings(6)[0]
+	star.mine = true; star.booked_bout = -1; star.banned_weeks = 0
+	for body in Sim.BODIES:
+		var holder = sim4.by_id(sim4.champion_of(6, body))
+		if holder.id != star.id: sim4._remove_belt(holder, body, 6)
+		sim4._award_belt(star, body, 6)
+	assert(sim4.is_undisputed(star), "star undisputed")
+	sim4.week = 3
+	var offers_before = sim4.offers.size()
+	for i in 12:
+		sim4._promoter_week()
+		if sim4.offers.size() > offers_before: break
+	print("promoter offers: ", sim4.offers.size())
+	assert(sim4.offers.size() > offers_before, "promoter superfight offer generated")
+	# weight-move superfight: former undisputed crosses division for a belt
+	var mover: Dictionary = sim4.rankings(5)[0]
+	mover.mine = false; mover.booked_bout = -1; mover.rest_weeks = 0; mover.injured_weeks = 0
+	if mover.undisputed_divs.is_empty(): mover.undisputed_divs.append("Welterweight")
+	var target_champ: Dictionary = sim4.by_id(sim4.champion_of(6, "WCB"))
+	target_champ.booked_bout = -1; target_champ.rest_weeks = 0; target_champ.injured_weeks = 0; target_champ.mine = false
+	var super_bout = sim4.book_bout(mover, target_champ, 8, "SUPERFIGHT", 5.0, 0, true)
+	print("superfight bout: ", super_bout)
+	assert(not super_bout.is_empty() and int(super_bout.rounds) == 12, "cross-division superfight booked")
+	assert(not super_bout.stakes.is_empty(), "superfight has belts at stake")
+	# two years of booked world: cards run, activity realistic, saves migrate
+	var sim5 = SimScript.new(31337)
+	sim5.generate_world(40)
+	var cb5 = sim5.add_custom_belt("Aegean Title", -1, "#3050c0")
+	sim5.add_custom_venue("Kallimarmaro Bowl", "Athens", "Greek", 4, 30000)
+	for i in 104:
+		sim5.advance_week()
+	var max_fights_year = 0
+	for b in sim5.boxers:
+		max_fights_year = maxi(max_fights_year, int(b.fights_year))
+	print("after 2y booked world: booked=", sim5.booked_bouts.size(), " cards=", sim5.cards.size(),
+		" max fights this year=", max_fights_year, " offers=", sim5.offers.size())
+	assert(sim5.cards.size() >= 10, "cards keep running")
+	assert(max_fights_year <= 7, "activity realistic")
+	assert(sim5.save_game("user://canvas_slot2.json"), "save v1.4")
+	var sim6 = SimScript.new()
+	assert(sim6.load_game("user://canvas_slot2.json"), "load v1.4")
+	assert(sim6.custom_belts.size() == 1 and sim6.custom_venues.size() == 1, "custom belt/venue persist")
+	assert(sim6.promoters.size() >= 6, "promoters persist")
+	assert(sim6.champion_of(7, "Aegean Title") != -1, "custom belt holder persists")
+	for i in 8:
+		sim6.advance_week()
+	print("V1.4 TESTS PASSED")
+
+	# --- v1.5 systems ---
+	var sim7 = SimScript.new(777)
+	sim7.generate_world(40)
+	# new nationalities with flags and matched name pools
+	for nation in ["Panamanian", "Puerto Rican", "Jamaican", "Angolan", "Congolese",
+			"Egyptian", "Venezuelan", "Dominican", "Colombian", "Nicaraguan", "South African"]:
+		assert(sim7.NATIONS.has(nation), "nation exists: " + nation)
+		assert(sim7.flag_of(nation) != "🏳️", "flag exists: " + nation)
+		var pool7: Dictionary = sim7.NAME_POOL[nation]
+		assert(pool7.first.size() >= 16 and pool7.last.size() >= 16, "full pool: " + nation)
+		for i in 60:
+			var nm = sim7.random_name(nation)
+			assert(sim7.name_matches_nation(nm, nation), "name matches %s: %s" % [nation, nm])
+	print("nations v1.5=", sim7.NATIONS.size())
+	assert(sim7.NATIONS.size() >= 41, "41+ nations")
+	for b in sim7.boxers:
+		assert(sim7.name_matches_nation(String(b.name), String(b.nation)),
+			"world name mismatch: %s is %s" % [b.name, b.nation])
+	# CPU offers: generated for stable, fields complete
+	var my_man: Dictionary = sim7.rankings(6)[8]
+	my_man.mine = true; my_man.booked_bout = -1; my_man.banned_weeks = 0; my_man.injured_weeks = 0; my_man.rest_weeks = 0
+	var offer = sim7.generate_cpu_offer(true)
+	print("cpu offer: ", offer)
+	assert(not offer.is_empty(), "CPU offer generated")
+	for k in ["kind", "purse", "rounds", "venue", "weeks", "expires_abs", "stakes", "from_name", "note"]:
+		assert(offer.has(k), "offer field " + k)
+	assert(int(offer.purse) > 0 and int(offer.rounds) in [4, 6, 8, 10, 12], "offer purse/rounds sane")
+	assert(sim7.offers_badge() >= 1, "offers badge count")
+	# negotiate: purse up or walk away, never both/neither broken
+	var purse_before = int(offer.purse)
+	var neg = sim7.negotiate_offer(int(offer.id))
+	print("negotiate: ", neg)
+	assert(bool(neg.walked) or int(neg.purse) > purse_before or not bool(neg.ok), "negotiation outcome sane")
+	# accept a fresh offer books the fight
+	sim7.offers.clear()
+	my_man.booked_bout = -1
+	var offer2 = sim7.generate_cpu_offer(true)
+	assert(not offer2.is_empty(), "second CPU offer generated")
+	var money_before = sim7.money
+	assert(sim7.accept_offer(int(offer2.id)), "offer accepted")
+	assert(int(my_man.booked_bout) != -1, "accepted offer books bout")
+	assert(sim7.money > money_before, "signing money banked")
+	assert(sim7.offers_badge() == 0, "inbox cleared after accept")
+	# decline removes offer
+	sim7.cancel_booking(sim7.booked_bout_of(my_man), "")
+	my_man.rest_weeks = 0
+	var offer3 = sim7.generate_cpu_offer(true)
+	assert(not offer3.is_empty(), "third CPU offer generated")
+	sim7.decline_offer(int(offer3.id))
+	assert(sim7.offers.is_empty(), "declined offer removed")
+	# offers arrive by advancing weeks too
+	var offers_seen = 0
+	for i in 26:
+		sim7.advance_week()
+		offers_seen += sim7.offers.size()
+		sim7.offers.clear()
+		if int(my_man.booked_bout) != -1:
+			sim7.cancel_booking(sim7.booked_bout_of(my_man), "")
+		my_man.rest_weeks = 0; my_man.injured_weeks = 0; my_man.banned_weeks = 0
+	print("offers seen over 26 weeks=", offers_seen)
+	assert(offers_seen >= 3, "CPU offers arrive over time")
+	# commentary: rich, specific, no repeated sentences within a fight
+	var cx: Dictionary = sim7.rankings(7)[1]
+	var cy: Dictionary = sim7.rankings(7)[3]
+	var cf = sim7.new_fight(cx, cy, 12)
+	var sentences = {}
+	var repeats = 0
+	var total_words = 0
+	while not cf.done:
+		var line = sim7.fight_round(cf, "Pressure", "Counter")
+		total_words += line.split(" ").size()
+		for sent in line.split(". "):
+			var key = sent.strip_edges()
+			if key.length() < 25: continue
+			if sentences.has(key): repeats += 1
+			sentences[key] = true
+	print("commentary lines=", cf.log.size(), " words=", total_words, " repeats=", repeats)
+	for line in cf.log: print(line)
+	assert(total_words >= cf.log.size() * 28, "commentary is rich per round")
+	assert(repeats == 0, "no repeated commentary sentences in a fight")
+	# knockdown count distribution over many fights
+	var counts = {"flash": 0, "wobbly": 0, "normal": 0, "counted_out": 0, "total": 0}
+	var rise_hist = {}
+	for trial in 600:
+		var d7 = trial % 8
+		var pool7b = sim7.rankings(d7)
+		var x7: Dictionary = pool7b[sim7.rng.randi() % mini(14, pool7b.size())]
+		var y7: Dictionary = pool7b[sim7.rng.randi() % mini(14, pool7b.size())]
+		if x7.id == y7.id: continue
+		var f7 = sim7.new_fight(x7, y7, 12)
+		while not f7.done:
+			sim7.fight_round(f7, "All-Out Pace", "Pressure")
+		for cnt in f7.count_log:
+			counts.total += 1
+			rise_hist[int(cnt.rise_at)] = int(rise_hist.get(int(cnt.rise_at), 0)) + 1
+			if bool(cnt.counted_out): counts.counted_out += 1
+			elif bool(cnt.flash): counts.flash += 1
+			elif bool(cnt.wobbly): counts.wobbly += 1
+			else: counts.normal += 1
+			assert(int(cnt.rise_at) >= 2 and int(cnt.rise_at) <= 10, "rise count in range")
+			assert(cnt.sequence.size() == int(cnt.rise_at), "count sequence length")
+	print("knockdown counts: ", counts, " rise_hist=", rise_hist)
+	assert(int(counts.total) >= 80, "knockdowns happen with counts")
+	assert(int(counts.flash) > 0, "flash knockdowns occur")
+	assert(int(counts.counted_out) > 0, "count-outs occur")
+	assert(int(counts.counted_out) < int(counts.total) * 0.6, "most men beat the count")
+	# save/load preserves offers inbox
+	sim7.offers.clear()
+	my_man.booked_bout = -1; my_man.rest_weeks = 0; my_man.injured_weeks = 0; my_man.banned_weeks = 0
+	var offer4 = sim7.generate_cpu_offer(true)
+	assert(not offer4.is_empty(), "offer for save test")
+	assert(sim7.save_game("user://canvas_slot1.json"), "save v1.5")
+	var sim8 = SimScript.new()
+	assert(sim8.load_game("user://canvas_slot1.json"), "load v1.5")
+	assert(sim8.offers.size() == 1, "offers inbox persists")
+	assert(String(sim8.offers[0].kind) == String(offer4.kind), "offer kind persists")
+	assert(sim8.NATIONS.size() == sim7.NATIONS.size(), "nations persist")
+	print("V1.5 TESTS PASSED")
+	print("ALL TESTS PASSED")
+	quit()

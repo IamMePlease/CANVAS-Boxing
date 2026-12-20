@@ -1,0 +1,16 @@
+# Godot
+.godot/
+build/
+*.apk
+debug.keystore
+
+# Generated icons (tools/make_icons.py)
+icon.png
+icon_192.png
+icon_512.png
+icon_bg.png
+icon_fg.png
+
+# OS / editors
+.DS_Store
+*.tmp
