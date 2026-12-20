@@ -1276,8 +1276,8 @@ func _init() -> void:
 	var women30 = sim30.boxers.filter(func(x): return String(x.get("gender", "M")) == "F")
 	assert(women30.size() > 80, "v3 women world populated")
 	assert(sim30.rankings(8, "", "F").size() > 5, "v3 women rankings")
-	var wchamp = sim30.by_id(sim30.champion_of(sim30.champ_key(8, "F"), sim30.bodies()[0]))
-	assert(wchamp.is_empty() or sim30.total_fights(wchamp) >= 10, "v3 women champion has 10+ fights")
+	var wchamp31h = sim30.by_id(sim30.champion_of(sim30.champ_key(8, "F"), sim30.bodies()[0]))
+	assert(wchamp31h.is_empty() or sim30.total_fights(wchamp31h) >= 10, "v3 women champion has 10+ fights")
 	# 10-fight title rule: elite amateur at 2-0 cannot challenge champion
 	var champ30: Dictionary = {}
 	var prospect30: Dictionary = {}
@@ -1404,6 +1404,97 @@ func _init() -> void:
 	for b in sim31.boxers: fights_after += int(b.wins) + int(b.losses)
 	print("v3.1 bouts in 26 weeks=", (fights_after - fights_before) / 2)
 	assert(fights_after - fights_before >= 800, "v3.1 depth fights weekly")
+
+	# ---- v3.1h: minor belts auto-vacate at world level ----
+	var simh = SimScript.new(777)
+	simh.generate_world(40)
+	# seeded minor holders are below world level (not champ/top10/World circuit)
+	for d in 18:
+		for belt in simh.REGIONAL_BELTS:
+			var hid = simh.champion_of(d, belt)
+			if hid != -1:
+				var hb = simh.by_id(hid)
+				assert(not simh.is_champion(hb), "v3.1h seeded minor holder not world champ")
+				assert(simh.circuit_of(hb) < 3, "v3.1h seeded minor holder below World circuit")
+				assert(simh._fresh_rank(hb) > 10, "v3.1h seeded minor holder outside top10 div %d %s rank %d" % [d, belt, simh._fresh_rank(hb)])
+	# 1) winning/awarded a world belt vacates Regional+Intercontinental+circuit
+	var divh = 10
+	var ranked_h = simh.rankings(divh)
+	var minor_man: Dictionary = {}
+	for cand in ranked_h.slice(12):
+		if not simh.is_champion(cand) and simh.circuit_of(cand) < 3 and cand.regional_belts.is_empty():
+			minor_man = cand; break
+	assert(not minor_man.is_empty(), "v3.1h found minor candidate")
+	# give him both minor belts + circuit crown directly
+	for belt in simh.REGIONAL_BELTS:
+		var prev = simh.by_id(simh.champion_of(divh, belt))
+		if not prev.is_empty(): simh._remove_belt(prev, belt, divh)
+		simh._award_belt(minor_man, belt, divh)
+	var ckey_h = "%d|%s" % [divh, String(minor_man.get("region", ""))]
+	simh.regional_champions[ckey_h] = int(minor_man.id)
+	assert(minor_man.regional_belts.size() == 2, "v3.1h holds both minor belts")
+	var hist_before = minor_man.title_history.size()
+	simh._award_belt(minor_man, "WCB", divh) # world belt won
+	assert(minor_man.regional_belts.is_empty(), "v3.1h world champ vacated minor belts")
+	assert(simh.champion_of(divh, "Regional") != int(minor_man.id), "v3.1h Regional passed on")
+	assert(simh.champion_of(divh, "Intercontinental") != int(minor_man.id), "v3.1h Intercontinental passed on")
+	assert(int(simh.regional_champions.get(ckey_h, -1)) != int(minor_man.id), "v3.1h circuit crown passed on")
+	for belt in simh.REGIONAL_BELTS:
+		var nh = simh.by_id(simh.champion_of(divh, belt))
+		assert(not nh.is_empty() and simh._minor_eligible(nh), "v3.1h new minor holder eligible")
+	assert(minor_man.title_history.size() >= hist_before, "v3.1h title history kept")
+	assert(simh.news.any(func(n): return String(n).contains("vacates the") and String(n).contains(String(minor_man.name))), "v3.1h vacate news")
+	# 2) entering top 10 vacates via sweep
+	var divh2 = 12
+	var man2: Dictionary = {}
+	for cand in simh.rankings(divh2).slice(15):
+		if not simh.is_champion(cand) and simh.circuit_of(cand) < 3:
+			man2 = cand; break
+	var prev2 = simh.by_id(simh.champion_of(divh2, "Regional"))
+	if not prev2.is_empty(): simh._remove_belt(prev2, "Regional", divh2)
+	simh._award_belt(man2, "Regional", divh2)
+	man2.points = 100000.0 # rockets into top 10
+	simh._minor_belt_sweep()
+	assert(simh.champion_of(divh2, "Regional") != int(man2.id), "v3.1h top10 entry vacates")
+	assert(man2.regional_belts.is_empty(), "v3.1h top10 man minor list empty")
+	# 3) graduating to World circuit vacates
+	var divh3 = 14
+	var man3: Dictionary = {}
+	for cand in simh.rankings(divh3).slice(15):
+		if not simh.is_champion(cand):
+			man3 = cand; break
+	man3.circuit = 2; man3.circuit_wins = 99; man3.points = 1.0
+	var prev3 = simh.by_id(simh.champion_of(divh3, "Intercontinental"))
+	if not prev3.is_empty(): simh._remove_belt(prev3, "Intercontinental", divh3)
+	simh._award_belt(man3, "Intercontinental", divh3)
+	simh._circuit_progress(man3, true, [])
+	assert(simh.circuit_of(man3) == 3, "v3.1h graduated to World")
+	assert(simh.champion_of(divh3, "Intercontinental") != int(man3.id), "v3.1h graduation vacates")
+	# 4) save repair: corrupt a save state, load strips minor from world champ
+	assert(simh.save_game("user://canvas_v31h.json"), "v3.1h save")
+	var simh2 = SimScript.new(778)
+	assert(simh2.load_game("user://canvas_v31h.json"), "v3.1h load")
+	# force gatekeeping state then re-save/load through repair path
+	var gate31h = simh2.by_id(simh2.champion_of(10, "WCB"))
+	var old_reg = simh2.by_id(simh2.champion_of(10, "Regional"))
+	if not old_reg.is_empty(): simh2._remove_belt(old_reg, "Regional", 10)
+	simh2.champions[10]["Regional"] = int(gate31h.id)
+	if not gate31h.regional_belts.has("Regional"): gate31h.regional_belts.append("Regional")
+	assert(simh2.save_game("user://canvas_v31h.json"), "v3.1h corrupt save")
+	var simh3 = SimScript.new(779)
+	assert(simh3.load_game("user://canvas_v31h.json"), "v3.1h repair load")
+	assert(simh3.champion_of(10, "Regional") != int(gate31h.id), "v3.1h load repair strips minor from world champ")
+	var repaired_holder = simh3.by_id(simh3.champion_of(10, "Regional"))
+	assert(repaired_holder.is_empty() or simh3._minor_eligible(repaired_holder), "v3.1h repaired holder eligible or vacant")
+	# 5) a simulated stretch leaves no gatekeepers
+	for i in 26: simh.advance_week()
+	for d in 18:
+		for belt in simh.REGIONAL_BELTS:
+			var hid2 = simh.champion_of(d, belt)
+			if hid2 != -1:
+				var hb2 = simh.by_id(hid2)
+				assert(not hb2.retired and not simh.is_champion(hb2) and simh.circuit_of(hb2) < 3 and simh._fresh_rank(hb2) > 10, "v3.1h no gatekeeper after 26 weeks div %d %s" % [d, belt])
+	print("V3.1H TESTS PASSED")
 	print("V3.1 TESTS PASSED")
 	print("V3.0 PUBLIC TESTS PASSED")
 	print("V2.1 TESTS PASSED")

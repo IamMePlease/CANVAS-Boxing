@@ -585,9 +585,11 @@ func _crown_regional_champions() -> void:
 	regional_champions.clear()
 	for d in DIVISIONS.size():
 		for region in REGIONS:
-			var ranked = regional_rankings(d, region)
-			if not ranked.is_empty():
-				regional_champions["%d|%s" % [d, region]] = int(ranked[0].id)
+			# v3.1h: circuit crown goes to the best man below world level.
+			for cand in regional_rankings(d, region):
+				if String(cand.get("gender", "M")) == "M" and not cand.retired and not is_champion(cand) and circuit_of(cand) < 3:
+					regional_champions["%d|%s" % [d, region]] = int(cand.id)
+					break
 
 func pick_regional_venue(region: String) -> Dictionary:
 	var pool: Array = REGION_VENUES.get(region, [])
@@ -1062,7 +1064,13 @@ func generate_world(per_division: int = 40, career_settings: Dictionary = {}) ->
 			_award_belt(ring_holder, "RING", d, true)
 		var ranked2 = rankings(d)
 		for ri in REGIONAL_BELTS.size():
-			var holder: Dictionary = ranked2[mini(4 + ri * 3, ranked2.size() - 1)]
+			# v3.1h: minor belts start below the world top 10, with men
+			# who hold no world belt, so they never gatekeep from day one.
+			var holder: Dictionary = ranked2[mini(11 + ri * 4, ranked2.size() - 1)]
+			for cand in ranked2.slice(10):
+				if not is_champion(cand) and circuit_of(cand) < 3 and not cand.regional_belts.has(REGIONAL_BELTS[ri]):
+					holder = cand
+					break
 			champions[d][REGIONAL_BELTS[ri]] = holder.id
 			if not holder.regional_belts.has(REGIONAL_BELTS[ri]):
 				holder.regional_belts.append(REGIONAL_BELTS[ri])
@@ -1291,6 +1299,10 @@ func _award_belt(b: Dictionary, belt: String, div: int, seeded: bool = false) ->
 		b.legacy_bonus = float(b.legacy_bonus) + 60.0
 		if not seeded:
 			add_news("👑 %s is UNDISPUTED %s champion, holding every major belt (%s)!" % [b.name, DIVISIONS[div % 100], belt_labels(bodies(), b)])
+	# v3.1h: a world champion does not sit on Regional/Intercontinental
+	# belts. Winning (or being awarded) a world belt vacates them at once.
+	if (is_world_belt(belt) or belt == "RING") and not seeded:
+		_vacate_minor_belts(b, "he is a world champion now")
 
 func _remove_belt(b: Dictionary, belt: String, div: int) -> void:
 	if champion_of(div, belt) == int(b.id):
@@ -2350,11 +2362,101 @@ func _strip_title(b: Dictionary, reason: String) -> void:
 		_elevate(int(title[0]), String(title[1]), b.id)
 	sync_belt_list(b)
 
+## --- v3.1h: minor belts never gatekeep the world level -------------
+## Regional/Intercontinental (and circuit) champions who reach world
+## level automatically vacate: winning a world belt, entering the world
+## top 10, or graduating to the World circuit. The belt passes to the
+## next eligible man below that level. Title history/accolades stay.
+func _fresh_rank(b: Dictionary) -> int:
+	# rank_of caches per week; after a fight the points have moved, so
+	# count directly when deciding whether a man just entered the top 10.
+	var mine_pts = boxrec_points(b) if boxrec_ratings() else float(b.points)
+	var rank = 1
+	_ensure_index()
+	for o in _div_index.get(int(b.div), []):
+		if o.div == b.div and not o.retired and o.id != b.id and String(o.get("gender", "M")) == String(b.get("gender", "M")):
+			var pts = boxrec_points(o) if boxrec_ratings() else float(o.points)
+			if boxrec_ratings() and is_rated(o) and not is_rated(b): rank += 1
+			elif pts > mine_pts and not (boxrec_ratings() and is_rated(b) and not is_rated(o)): rank += 1
+	return rank
+
+func _at_world_level(b: Dictionary) -> bool:
+	return is_champion(b) or circuit_of(b) >= 3 or _fresh_rank(b) <= 10
+
+func _minor_eligible(cand: Dictionary) -> bool:
+	return not cand.retired and int(cand.banned_weeks) == 0 and not _at_world_level(cand)
+
+func _vacate_minor_belts(b: Dictionary, reason: String) -> int:
+	if b.is_empty() or b.retired: return 0
+	var vacated = 0
+	# Regional / Intercontinental belts, in any division he holds one.
+	var held: Array = []
+	for key in champions.keys():
+		if typeof(champions[key]) != TYPE_DICTIONARY: continue
+		for belt in REGIONAL_BELTS:
+			if int(champions[key].get(belt, -1)) == int(b.id):
+				held.append([int(key), belt])
+	for title in held:
+		var key = int(title[0]); var belt = String(title[1])
+		_remove_belt(b, belt, key)
+		vacated += 1
+		add_news("🏳️ %s vacates the %s %s title — %s. Minor belts do not gatekeep the world level; the next eligible contender takes it." % [b.name, belt_label(belt, b), DIVISIONS[key % 100], reason])
+		_elevate(key, belt, int(b.id))
+	# Circuit crowns go the same way.
+	var circuit_keys: Array = []
+	for key in regional_champions.keys():
+		if int(regional_champions[key]) == int(b.id):
+			circuit_keys.append(String(key))
+	for key in circuit_keys:
+		var parts = key.split("|")
+		var cdiv = int(parts[0]); var region = parts[1] if parts.size() > 1 else ""
+		regional_champions.erase(key)
+		vacated += 1
+		add_news("🏳️ %s vacates the %s %s circuit crown — %s." % [b.name, region, DIVISIONS[cdiv % 100], reason])
+		for cand in regional_rankings(cdiv, region):
+			if int(cand.id) != int(b.id) and String(cand.get("gender", "M")) == "M" and _minor_eligible(cand):
+				regional_champions[key] = int(cand.id)
+				var acc = "%s %s Champion" % [region, DIVISIONS[cdiv % 100]]
+				if not cand.accolades.has(acc): cand.accolades.append(acc)
+				add_news("🗺️ %s %s is the new %s %s circuit champion!" % [flag_of(cand.nation), cand.name, region, DIVISIONS[cdiv % 100]])
+				break
+	if vacated > 0:
+		b.regional_belts = b.regional_belts.filter(func(z): return not REGIONAL_BELTS.has(String(z)))
+	return vacated
+
+## Vacate if (and only if) he has reached world level. Returns count.
+func _vacate_minor_if_world(b: Dictionary, reason: String = "he has reached world level") -> int:
+	if b.is_empty() or b.retired: return 0
+	var holds_minor = not b.get("regional_belts", []).is_empty()
+	if not holds_minor:
+		for key in regional_champions.keys():
+			if int(regional_champions[key]) == int(b.id): holds_minor = true; break
+	if not holds_minor: return 0
+	if not _at_world_level(b): return 0
+	return _vacate_minor_belts(b, reason)
+
+## Weekly sweep: ranking drift can carry a minor holder into the top 10
+## without a fight. Only belt holders are checked, so it stays cheap.
+func _minor_belt_sweep() -> void:
+	var holders: Array = []
+	for key in champions.keys():
+		if typeof(champions[key]) != TYPE_DICTIONARY: continue
+		for belt in REGIONAL_BELTS:
+			var hid = int(champions[key].get(belt, -1))
+			if hid != -1 and not holders.has(hid): holders.append(hid)
+	for key in regional_champions.keys():
+		var hid2 = int(regional_champions[key])
+		if not holders.has(hid2): holders.append(hid2)
+	for hid in holders:
+		_vacate_minor_if_world(by_id(int(hid)))
+
 func _elevate(div: int, belt: String, exclude_id: int) -> void:
 	if champion_of(div, belt) != -1: return
 	var fallback: Dictionary = {}
 	for cand in rankings(div % 100, belt if is_world_belt(belt) else "", "F" if div >= 100 else "M"):
 		if cand.id != exclude_id and int(cand.banned_weeks) == 0 and not cand.retired:
+			if REGIONAL_BELTS.has(belt) and not _minor_eligible(cand):
+				continue # v3.1h: never hand a minor belt to a world-level man
 			if is_world_belt(belt) and not belts_of(cand).is_empty():
 				if fallback.is_empty(): fallback = cand
 				continue
@@ -2362,7 +2464,7 @@ func _elevate(div: int, belt: String, exclude_id: int) -> void:
 			add_news("%s is elevated to %s %s champion." % [cand.name, belt_label(belt, cand), DIVISIONS[div % 100]])
 			if is_world_belt(belt): _set_mandatory(div, belt)
 			return
-	if not fallback.is_empty():
+	if not fallback.is_empty() and not REGIONAL_BELTS.has(belt):
 		_award_belt(fallback, belt, div)
 		add_news("%s is elevated to %s %s champion." % [fallback.name, belt_label(belt, fallback), DIVISIONS[div % 100]])
 		if is_world_belt(belt): _set_mandatory(div, belt)
@@ -2663,6 +2765,11 @@ func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 			add_news("%s defends the %s %s title(s) against %s (%s)." % [w.name, belt_labels(defended, w), DIVISIONS[fight_div], l.name, method])
 		elif not quiet:
 			add_news("%s beats %s by %s in the %s division." % [w.name, l.name, method, DIVISIONS[fight_div]])
+	# v3.1h: winning/defending a world title, or entering the top 10,
+	# vacates Regional/Intercontinental and circuit belts at once.
+	if not bool(f.get("exhibition", false)):
+		_vacate_minor_if_world(a)
+		_vacate_minor_if_world(b)
 	if bool(f.get("superfight", false)) and winner != -1:
 		var sw = by_id(winner)
 		if not sw.is_empty() and int(sw.div) != fight_div:
@@ -2725,7 +2832,9 @@ func _circuit_progress(x: Dictionary, won: bool, stakes: Array) -> void:
 	if won:
 		x.circuit_wins = int(x.get("circuit_wins", 0)) + 1
 	var lvl = circuit_of(x)
-	if lvl >= 3: return
+	if lvl >= 3:
+		_vacate_minor_if_world(x, "he fights at world level now")
+		return
 	var r = rank_of(x)
 	var promote = false
 	if lvl == 0 and (int(x.circuit_wins) >= 3 or r <= 20): promote = true
@@ -2738,6 +2847,8 @@ func _circuit_progress(x: Dictionary, won: bool, stakes: Array) -> void:
 			" — the world opens up" if lvl + 1 == 3 else " — a wider map of opponents"])
 		if x.mine:
 			x.morale = clampi(int(x.morale) + 8, 0, 100)
+		if lvl + 1 >= 3:
+			_vacate_minor_belts(x, "he has graduated to the World circuit")
 
 ## --- Weekly world simulation ---
 func _apply_diet(b: Dictionary, scale: float = 1.0) -> int:
@@ -2930,6 +3041,7 @@ func advance_week() -> void:
 		_age_everyone()
 		_activate_new_bodies()
 	_contracts_week()
+	_minor_belt_sweep() # v3.1h: top-10 drift vacates minor belts
 	var diet_costs = 0
 	for b in boxers:
 		if b.retired: continue
@@ -3856,7 +3968,7 @@ func save_game(path: String = "user://canvas_slot1.json") -> bool:
 		"oldest_champion": oldest_champion, "regional_champions": regional_champions,
 		"booked_bouts": booked_bouts, "custom_belts": custom_belts,
 		"custom_venues": custom_venues, "promoters": promoters, "offers": offers,
-		"next_bout_id": next_bout_id, "settings": settings, "ppv_counter": ppv_counter, "version": "3.1", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library}
+		"next_bout_id": next_bout_id, "settings": settings, "ppv_counter": ppv_counter, "version": "3.1h", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library}
 	# Binary variant encoding is far faster than JSON.stringify on a
 	# 642-boxer world and roughly half the size; load detects the magic.
 	var raw_bytes = var_to_bytes(data)
@@ -4000,8 +4112,8 @@ func load_game(path: String = "user://canvas_slot1.json") -> bool:
 					champions[d][body] = ranked[idx].id
 					idx += 1
 			for ri in REGIONAL_BELTS.size():
-				if ranked.size() > 4 + ri * 3:
-					champions[d][REGIONAL_BELTS[ri]] = ranked[4 + ri * 3].id
+				if ranked.size() > 11 + ri * 4:
+					champions[d][REGIONAL_BELTS[ri]] = ranked[11 + ri * 4].id
 	_ensure_champions()
 	if regional_champions.is_empty():
 		_crown_regional_champions()
@@ -4020,6 +4132,15 @@ func load_game(path: String = "user://canvas_slot1.json") -> bool:
 			var key = "%s %s" % [belt, DIVISIONS[int(b.div)]]
 			if not b.title_history.has(key):
 				_record_title(b, belt, int(b.div))
+	# v3.1h save repair: world champions / top-10 / World-circuit men
+	# holding Regional/Intercontinental or circuit belts vacate them on
+	# load, and the belts pass to the next eligible contenders.
+	_minor_belt_sweep()
+	for b in boxers:
+		b.regional_belts = []
+		for belt in REGIONAL_BELTS:
+			if champion_of(champ_key(int(b.div), String(b.get("gender", "M"))), belt) == int(b.id):
+				b.regional_belts.append(belt)
 	# Drop bookings pointing at missing men; clear stale booked flags.
 	var valid_bouts: Array = []
 	for bout in booked_bouts:
@@ -4048,6 +4169,17 @@ func _ensure_champions() -> void:
 			# superfight champion, not a vacancy. Only empty or retired
 			# holders get replaced.
 			if holder.is_empty() or holder.retired:
+				if REGIONAL_BELTS.has(belt):
+					# v3.1h: only a man below world level may take it;
+					# if none is eligible the belt stays vacant for now.
+					champions[d].erase(belt)
+					for cand in ranked:
+						if _minor_eligible(cand):
+							champions[d][belt] = cand.id
+							if not cand.regional_belts.has(belt): cand.regional_belts.append(belt)
+							_record_title(cand, belt, d)
+							break
+					continue
 				var pick: Dictionary = ranked[0] if belt == "RING" else ranked[mini(2, ranked.size() - 1)]
 				for cand in ranked:
 					if not cand.retired and int(cand.banned_weeks) == 0 and (belt == "RING" or major_belts_of(cand).is_empty()):
@@ -4062,7 +4194,7 @@ func _ensure_champions() -> void:
 ## and circuit levels are assigned by standing. Your stable keeps its
 ## level; nobody in it is demoted to the regional circuit.
 func _migrate_to_17(data: Dictionary) -> bool:
-	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1"]:
+	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h"]:
 		return false
 	for b in boxers:
 		b.div = div_for_weight(float(b.weight_kg))
@@ -4282,7 +4414,11 @@ func _crown_women_champions() -> void:
 			champions[key]["RING"] = eligible[0].id
 			_award_belt(eligible[0], "RING", key, true)
 		for ri in REGIONAL_BELTS.size():
-			var holder: Dictionary = ranked[mini(3 + ri * 2, ranked.size() - 1)]
+			var holder: Dictionary = ranked[mini(11 + ri * 4, ranked.size() - 1)]
+			for cand in ranked.slice(10):
+				if not is_champion(cand) and circuit_of(cand) < 3 and not cand.regional_belts.has(REGIONAL_BELTS[ri]):
+					holder = cand
+					break
 			champions[key][REGIONAL_BELTS[ri]] = holder.id
 			if not holder.regional_belts.has(REGIONAL_BELTS[ri]): holder.regional_belts.append(REGIONAL_BELTS[ri])
 			_record_title(holder, REGIONAL_BELTS[ri], key)

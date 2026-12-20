@@ -144,3 +144,12 @@ godot --headless --script test_sim.gd
 - Performance work for the bigger world: champion checks and belt
   syncing no longer scan every division, matchmaking samples divisions,
   and depth boxers' diet upkeep is staggered.
+
+## v3.1h — minor belts stop gatekeeping
+
+- Regional, Intercontinental and circuit champions automatically vacate
+  when they reach world level: winning a world belt, entering the world
+  top 10, or graduating to the World circuit. The belt passes to the
+  next eligible contender below that level, with a news item, and the
+  former holder keeps his title history. Existing saves are repaired
+  on load.
