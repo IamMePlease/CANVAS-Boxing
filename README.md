@@ -46,7 +46,7 @@ ask you to allow installing from your browser/files app.
   new divisions by weight and the world fills out around your stable.
 
 - v1.8: real boxers and speed. Career settings gain a Roster choice:
-  Generated, Real or Mixed. Real mode fills the divisions with 974 real
+  Generated, Real or Mixed. Real mode fills the divisions with 1,421 real
   boxers across six eras (1970-1979, 1980-1989, 1990-1999, 2000-2010,
   2011-2020, 2020-2026), champions and journeymen alike, each at his true
   age and form for your start year with records seeded to that point in his
@@ -63,6 +63,23 @@ ask you to allow installing from your browser/files app.
   fight night for one of your men, a stable injury, outside-life trouble,
   a ban, or a retirement/farewell agreement, and takes you to the right
   screen. Saves every four auto weeks and whenever it stops or pauses.
+
+- v1.9: all-real mode, free agency, BoxRec ratings and records. Real mode
+  is now ALL real: no generated fill anywhere, including the signing pool
+  (your own created fighter is the only exception), backed by a deeper
+  journeyman database of 1,421 real boxers. Belts, venues, referees and
+  promoters go real and era-appropriate in Real/Mixed careers: WBA and WBC
+  before 1983, IBF joins in 1983, WBO in 1988, plus The Ring champion, IBO
+  and area titles (EBU, British/Commonwealth, NABF, OPBF, ABU, PABA,
+  Fedelatin), Madison Square Garden to the T-Mobile Arena, Ruby Goldstein
+  to Kenny Bayless, Don King and Bob Arum to Eddie Hearn and Riyadh Season.
+  Contracts expire and promoters release men, so real boxers become free
+  agents anyone can sign; your own men's deals come due too. A new Ratings
+  career setting offers BoxRec ratings: points reward opponent quality,
+  inactivity bleeds them, and bouts carry a star rating for fight quality.
+  Fighter records now read like BoxRec: date, opponent, his w-l-d in
+  green/red/blue, a W-KO / L-TKO / W-UD result badge and rounds, with tap
+  to expand for venue, belts, judges' scores, referee and purse.
 
 ## Building
 

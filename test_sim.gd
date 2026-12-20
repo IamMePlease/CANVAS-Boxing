@@ -752,8 +752,9 @@ func _init() -> void:
 		assert(real_count >= 60, "era %s world real count" % era)
 		assert(low_count >= 8, "era %s journeymen in world" % era)
 		for d in Sim.DIVISIONS.size():
-			assert(sim_e.rankings(d).size() >= 20, "era %s division %d populated" % [era, d])
-			for body in Sim.BODIES:
+			# v1.9 ALL real: thin early divisions stay thin and honest
+			assert(sim_e.rankings(d).size() >= 2, "era %s division %d populated" % [era, d])
+			for body in sim_e.bodies():
 				assert(sim_e.champion_of(d, body) != -1, "era %s champion div %d %s" % [era, d, body])
 		for i in 8: sim_e.advance_week()
 		assert(sim_e.cards.size() > 0, "era %s cards run" % era)
@@ -864,5 +865,81 @@ func _init() -> void:
 	sim_q.advance_week()
 	assert(sim_q.auto_pause_reason(snap_q) == "", "auto: quiet real week keeps rolling")
 	print("V1.8h TESTS PASSED")
+
+	# ---- v1.9: all-real mode, real belts/venues/refs/promoters, free agency, BoxRec, record rows ----
+	var sim19 = SimScript.new(1974)
+	sim19.generate_world(40, {"start_year": 1974, "roster": "Real", "era": "1970-1979", "ratings": "BoxRec"})
+	assert(sim19.boxers.size() > 150, "v1.9 real world populated")
+	for b in sim19.boxers:
+		assert(bool(b.get("real", false)), "v1.9 ALL real: no generated man (%s)" % b.name)
+		assert(int(b.brother_id) == -1, "v1.9 no invented brothers in Real")
+	for b in sim19.recruits():
+		assert(bool(b.get("real", false)), "v1.9 signing pool all real")
+	assert(sim19.bodies() == ["WCB", "GBA"], "v1.9 1974 bodies WBA/WBC only")
+	assert(sim19.belt_label("WCB") == "WBA" and sim19.belt_label("GBA") == "WBC", "v1.9 real belt labels")
+	assert(sim19.belt_label("Intercontinental") == "IBO", "v1.9 IBO minor")
+	var greek19 = {"region": "Greece & Balkans"}
+	assert(sim19.belt_label("Regional", greek19) == "EBU", "v1.9 EBU area title")
+	assert(sim19.champion_of(17, "RING") != -1, "v1.9 The Ring champion crowned")
+	var pnames19 = sim19.promoters.map(func(p): return String(p.name))
+	assert(pnames19.has("Don King") and pnames19.has("Bob Arum"), "v1.9 real promoters 1974")
+	assert(not pnames19.has("Eddie Hearn"), "v1.9 no anachronistic promoters")
+	var venues19 = sim19.all_venues().map(func(v): return String(v.name))
+	assert(venues19.has("Madison Square Garden") and venues19.has("Caesars Palace"), "v1.9 real venues 1974")
+	assert(not venues19.has("T-Mobile Arena"), "v1.9 no anachronistic venues")
+	var ref_names19 = []
+	for i in 40: ref_names19.append(String(sim19.assign_referee().name))
+	assert(not ref_names19.has("Kenny Bayless"), "v1.9 no anachronistic referees")
+	# era bodies arrive on schedule
+	var sim83 = SimScript.new(1983)
+	sim83.generate_world(40, {"start_year": 1983, "roster": "Real", "era": "1980-1989"})
+	assert(sim83.bodies().size() == 3 and sim83.belt_label("IBX") == "IBF", "v1.9 IBF from 1983")
+	var sim24 = SimScript.new(2024)
+	sim24.generate_world(40, {"start_year": 2024, "roster": "Real", "era": "2020-2026", "ratings": "BoxRec"})
+	assert(sim24.bodies().size() == 4 and sim24.belt_label("WBX") == "WBO", "v1.9 WBO by 2024")
+	assert(sim24.promoters.map(func(p): return String(p.name)).has("Eddie Hearn"), "v1.9 Hearn in 2024")
+	# free agency: expiry, release, sign a real star
+	var star19 = sim19.rankings(17)[2]
+	star19.promoter_id = int(sim19.promoters[0].id)
+	star19.contract_weeks = 1
+	sim19._contracts_week()
+	assert(sim19.is_free_agent(star19), "v1.9 contract expiry makes free agent")
+	sim19.money = 5000000
+	assert(sim19.sign_boxer(star19), "v1.9 sign real free agent any rank")
+	assert(star19.mine and int(star19.contract_weeks) == 104, "v1.9 signed on contract")
+	var cut19 = sim19.rankings(17)[5]
+	cut19.promoter_id = int(sim19.promoters[0].id); cut19.mine = false
+	sim19.release_to_free_agency(cut19, "released")
+	assert(sim19.is_free_agent(cut19), "v1.9 promoter release to free agency")
+	assert(sim19.free_agents().size() > 20, "v1.9 free agent market exists")
+	# BoxRec: quality pays, rankings by points, stars
+	assert(sim19.boxrec_ratings(), "v1.9 boxrec setting")
+	var ranked19 = sim19.rankings(17)
+	for i in ranked19.size() - 1:
+		assert(sim19.boxrec_points(ranked19[i]) >= sim19.boxrec_points(ranked19[i + 1]), "v1.9 boxrec ranking order")
+	var journeyman19 = ranked19[ranked19.size() - 1]
+	var pts_before = sim19.boxrec_points(journeyman19)
+	sim19._update_boxrec(journeyman19, ranked19[0], int(journeyman19.id), "KO")
+	assert(sim19.boxrec_points(journeyman19) > pts_before + 40.0, "v1.9 beating quality pays big points")
+	assert(sim19.bout_stars(ranked19[0], ranked19[1]) >= 4, "v1.9 star rating top bout")
+	assert(sim19.bout_stars(journeyman19, ranked19[ranked19.size() - 2]) <= 2, "v1.9 star rating low bout")
+	# record rows carry BoxRec fields and badges
+	var hist19 = ranked19[0].history
+	assert(not hist19.is_empty() and hist19[0].has("opp_w") and hist19[0].has("rounds_total"), "v1.9 record row fields")
+	assert(Sim.result_badge({"result": "W", "method": "KO"}) == "W-KO", "v1.9 badge W-KO")
+	assert(Sim.result_badge({"result": "L", "method": "Unanimous Decision"}) == "L-UD", "v1.9 badge L-UD")
+	assert(Sim.result_badge({"result": "W", "method": "Decision"}) == "W-PTS", "v1.9 badge W-PTS")
+	# a year of real weeks: still all real, debuts real
+	for i in 52: sim19.advance_week()
+	for b in sim19.boxers:
+		assert(bool(b.get("real", false)) or bool(b.get("mine", false)), "v1.9 still all real after a year (%s)" % b.name)
+	# save/load roundtrip keeps settings and purges nothing real
+	sim19.save_game("user://canvas_v19.json")
+	var sim19b = SimScript.new()
+	assert(sim19b.load_game("user://canvas_v19.json"), "v1.9 save loads")
+	assert(sim19b.boxrec_ratings() and sim19b.is_real_mode(), "v1.9 settings persist")
+	for b in sim19b.boxers:
+		assert(bool(b.get("real", false)) or bool(b.get("mine", false)), "v1.9 loaded world all real")
+	print("V1.9 TESTS PASSED")
 	print("ALL TESTS PASSED")
 	quit()

@@ -31,12 +31,22 @@ func _init() -> void:
 	scene.career_cfg.roster = "Real"
 	scene.career_cfg.era = "1970-1979"
 	scene.career_cfg.start_year = 1974
+	scene.career_cfg.ratings = "BoxRec"
 	await go(scene, "settings", "settings-real")
 	scene._new_career(2, "Screenshot Gym")
 	scene.sel_div = 17
 	await go(scene, "ranks", "ranks-1974-heavy")
 	scene.scroll.scroll_vertical = 900
 	await snap(outdir + "/canvas-ranks-1974-heavy.png")
+	# v1.9 BoxRec record table: a real man's record, one row expanded
+	var ali = scene.sim.rankings(17)[0]
+	scene.sel_boxer = ali.id
+	scene.expanded_bout = "%d:0" % int(ali.id)
+	await go(scene, "boxer", "record-boxrec")
+	scene.scroll.scroll_vertical = 2600
+	await snap(outdir + "/canvas-record-boxrec.png")
+	scene.expanded_bout = ""
+	await go(scene, "recruit", "free-agents")
 	scene.career_cfg.roster = "Generated"
 	scene.career_cfg.start_year = 2026
 	scene._new_career(2, "Screenshot Gym")
