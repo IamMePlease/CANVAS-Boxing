@@ -2,7 +2,7 @@ extends Control
 ## CANVAS - Boxing Management. Portrait mobile UI, all built in code.
 
 const SimScript := preload("res://sim.gd")
-const VERSION := "3.1h" # keep synced with export_presets.cfg version/name
+const VERSION := "3.2" # keep synced with export_presets.cfg version/name
 const DIV_SHORT := ["Minimum", "Lt Fly", "Fly", "Sup Fly", "Bantam", "Sup Bantam",
 	"Feather", "Sup Feather", "Light", "Sup Light", "Welter", "Sup Welter",
 	"Middle", "Sup Middle", "Lt Heavy", "Cruiser", "Bridger", "Heavy"]
@@ -72,13 +72,19 @@ var _touch_vel: float = 0.0
 var _touch_last_ms: int = 0
 var _momentum: float = 0.0
 
-const BG := Color(0.07, 0.07, 0.10)
-const PANEL := Color(0.13, 0.13, 0.18)
-const GOLD := Color(0.92, 0.72, 0.25)
-const TXT := Color(0.93, 0.93, 0.95)
-const DIM := Color(0.62, 0.64, 0.70)
-const RED := Color(0.85, 0.25, 0.25)
-const GREEN := Color(0.35, 0.85, 0.45)
+# v3.2 design system: dark arena, gold primary, crimson danger.
+const BG := Color(0.043, 0.043, 0.063)
+const PANEL := Color(0.086, 0.086, 0.118)
+const PANEL2 := Color(0.118, 0.118, 0.157)
+const LINE := Color(0.20, 0.20, 0.26)
+const GOLD := Color(0.91, 0.71, 0.24)
+const GOLD_DARK := Color(0.23, 0.18, 0.05)
+const CRIMSON := Color(0.62, 0.13, 0.16)
+const TXT := Color(0.94, 0.94, 0.96)
+const DIM := Color(0.66, 0.68, 0.74)
+const RED := Color(0.90, 0.36, 0.36)
+const GREEN := Color(0.40, 0.84, 0.50)
+const SPACE := 10
 
 func _ready() -> void:
 	sim = SimScript.new()
@@ -101,19 +107,18 @@ func _ready() -> void:
 	safe_margin = MarginContainer.new()
 	var margin = safe_margin
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 20)
-	margin.add_theme_constant_override("margin_right", 20)
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
 	margin.add_theme_constant_override("margin_top", 30)
 	margin.add_theme_constant_override("margin_bottom", 18)
 	add_child(margin)
 	_apply_safe_area()
 	get_tree().root.size_changed.connect(_apply_safe_area)
 	var root = VBoxContainer.new()
-	root.add_theme_constant_override("separation", 12)
+	root.add_theme_constant_override("separation", 8)
 	margin.add_child(root)
-	header = _label("", 30, GOLD)
-	header.add_theme_font_size_override("font_size", 32)
-	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	header = _label("", 25, GOLD)
+	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root.add_child(header)
 	# Persistent auto-advance bar, visible in game on every screen.
@@ -121,19 +126,21 @@ func _ready() -> void:
 	auto_bar.add_theme_constant_override("separation", 8)
 	root.add_child(auto_bar)
 	auto_btn = _button("AUTO ▶", func() -> void: _toggle_auto(), Color(0.16, 0.35, 0.20))
-	auto_btn.custom_minimum_size = Vector2(176, 76)
-	auto_btn.add_theme_font_size_override("font_size", 30)
+	auto_btn.custom_minimum_size = Vector2(148, 62)
+	auto_btn.add_theme_font_size_override("font_size", 25)
 	auto_bar.add_child(auto_btn)
 	auto_speed_btn = _button("1x", func() -> void:
 		auto_speed = (auto_speed + 1) % AUTO_INTERVALS.size()
 		auto_timer = minf(auto_timer, float(AUTO_INTERVALS[auto_speed]))
 		_update_auto_bar())
-	auto_speed_btn.custom_minimum_size = Vector2(84, 76)
+	auto_speed_btn.custom_minimum_size = Vector2(72, 62)
 	auto_bar.add_child(auto_speed_btn)
-	auto_status = _label("", 21, DIM)
+	auto_status = _label("", 20, DIM)
 	auto_status.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	auto_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	auto_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	auto_status.autowrap_mode = TextServer.AUTOWRAP_OFF
+	auto_status.clip_text = true
+	auto_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	auto_bar.add_child(auto_status)
 	scroll = ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -151,7 +158,7 @@ func _ready() -> void:
 	scroll.add_child(scroll_margin)
 	content = VBoxContainer.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content.add_theme_constant_override("separation", 14)
+	content.add_theme_constant_override("separation", SPACE)
 	scroll_margin.add_child(content)
 	nav = HBoxContainer.new()
 	nav.add_theme_constant_override("separation", 6)
@@ -164,8 +171,8 @@ func _ready() -> void:
 			if scr == "title": in_game = false
 			refresh())
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size = Vector2(0, 118)
-		b.add_theme_font_size_override("font_size", 20)
+		b.custom_minimum_size = Vector2(0, 98)
+		b.add_theme_font_size_override("font_size", 19)
 		b.autowrap_mode = TextServer.AUTOWRAP_OFF
 		b.clip_text = true
 		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -188,8 +195,8 @@ func _apply_safe_area() -> void:
 	if win.x > 0.0 and view.x > 0.0:
 		scale = view.x / win.x
 	var safe := DisplayServer.get_display_safe_area()
-	var left := 20
-	var right := 20
+	var left := 16
+	var right := 16
 	var top := 34
 	var bottom := 22
 	if safe.size.x > 0 and win.x > 0.0:
@@ -205,69 +212,184 @@ func _apply_safe_area() -> void:
 func _label(t: String, size: int = 24, col: Color = TXT) -> Label:
 	var l = Label.new()
 	l.text = t
-	# Phone-readable floor: design sizes scale up, minimum 26px at 720 wide (~14sp).
-	var px = size if size >= 40 else maxi(26, int(round(float(size) * 1.22)))
-	l.add_theme_font_size_override("font_size", px)
-	l.add_theme_constant_override("line_spacing", 4)
+	# v3.2 type scale: caption 22, body 25, title 30, hero 36+ (at 720 wide).
+	var px = size + 2 if size < 30 else size
+	l.add_theme_font_size_override("font_size", maxi(21, px))
+	l.add_theme_constant_override("line_spacing", 3)
 	l.add_theme_color_override("font_color", col)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return l
 
-func _button(t: String, cb: Callable, col: Color = PANEL) -> Button:
+func _style(bg: Color, border: Color, radius: int = 12) -> StyleBoxFlat:
+	var sb = StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(radius)
+	sb.content_margin_left = 14; sb.content_margin_right = 14
+	sb.content_margin_top = 9; sb.content_margin_bottom = 9
+	return sb
+
+## Button hierarchy: primary = gold fill, danger = crimson, ghost = outline
+## only, secondary = panel. Kind inferred from the legacy colour argument
+## when not given, so old call sites keep their meaning.
+func _button(t: String, cb: Callable, col: Color = PANEL, kind: String = "") -> Button:
 	var b = Button.new()
 	b.text = t
-	b.custom_minimum_size = Vector2(0, 92)
-	b.add_theme_font_size_override("font_size", 30)
+	b.custom_minimum_size = Vector2(0, 72)
+	b.add_theme_font_size_override("font_size", 26)
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	b.clip_text = true
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var sb = StyleBoxFlat.new()
-	sb.bg_color = col.lightened(0.07)
-	sb.border_color = col.lightened(0.35)
-	sb.set_border_width_all(2)
-	sb.corner_radius_top_left = 14; sb.corner_radius_top_right = 14
-	sb.corner_radius_bottom_left = 14; sb.corner_radius_bottom_right = 14
-	sb.content_margin_left = 16; sb.content_margin_right = 16
-	sb.content_margin_top = 12; sb.content_margin_bottom = 12
+	if kind == "":
+		if col.g > 0.30 and col.r < 0.30: kind = "primary"
+		elif col.r > 0.34 and col.g < 0.22: kind = "danger"
+		elif col.r > 0.30 and col.g > 0.24: kind = "gold"
+		else: kind = "secondary"
+	var fg = TXT
+	var sb: StyleBoxFlat
+	match kind:
+		"primary":
+			sb = _style(Color(0.13, 0.42, 0.20), Color(0.25, 0.62, 0.32))
+		"danger":
+			sb = _style(CRIMSON, Color(0.78, 0.25, 0.28))
+		"gold":
+			sb = _style(Color(0.42, 0.32, 0.09), GOLD)
+			fg = Color(1.0, 0.92, 0.72)
+		"ghost":
+			sb = _style(Color(0, 0, 0, 0), LINE)
+			fg = DIM
+		_:
+			sb = _style(PANEL2, LINE)
+	b.add_theme_color_override("font_color", fg)
+	b.add_theme_color_override("font_hover_color", fg)
+	b.add_theme_color_override("font_pressed_color", fg)
+	b.add_theme_color_override("font_disabled_color", DIM)
 	b.add_theme_stylebox_override("normal", sb)
 	var sb2 = sb.duplicate() as StyleBoxFlat
-	sb2.bg_color = col.lightened(0.18)
+	sb2.bg_color = sb.bg_color.lightened(0.16)
 	b.add_theme_stylebox_override("hover", sb2)
 	b.add_theme_stylebox_override("pressed", sb2)
+	var dis = sb.duplicate() as StyleBoxFlat
+	dis.bg_color = PANEL
+	b.add_theme_stylebox_override("disabled", dis)
 	b.pressed.connect(cb)
 	return b
 
-func _panel() -> VBoxContainer:
+func _panel(parent: Container = null) -> VBoxContainer:
 	var p = PanelContainer.new()
-	var sb = StyleBoxFlat.new()
-	sb.bg_color = PANEL
-	sb.border_color = Color(0.24, 0.24, 0.32)
-	sb.set_border_width_all(1)
-	sb.corner_radius_top_left = 16; sb.corner_radius_top_right = 16
-	sb.corner_radius_bottom_left = 16; sb.corner_radius_bottom_right = 16
-	sb.content_margin_left = 20; sb.content_margin_right = 20
-	sb.content_margin_top = 16; sb.content_margin_bottom = 16
-	p.add_theme_stylebox_override("panel", sb)
+	p.add_theme_stylebox_override("panel", _style(PANEL, LINE, 14))
 	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var v = VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
+	v.add_theme_constant_override("separation", 6)
 	p.add_child(v)
-	content.add_child(p)
+	(parent if parent != null else content).add_child(p)
 	return v
+
+## Section header: gold tick + title, optional caption. Replaces big titles.
+func _section(title: String, caption: String = "") -> void:
+	var row = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var tick = ColorRect.new()
+	tick.color = GOLD
+	tick.custom_minimum_size = Vector2(5, 34)
+	row.add_child(tick)
+	var l = _label(title, 29, TXT)
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(l)
+	content.add_child(row)
+	if caption != "":
+		content.add_child(_label(caption, 21, DIM))
+
+func _chip(text: String, col: Color = DIM) -> PanelContainer:
+	var p = PanelContainer.new()
+	p.add_theme_stylebox_override("panel", _style(PANEL2, LINE, 999))
+	p.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var l = _label(text, 20, col)
+	l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	p.add_child(l)
+	return p
+
+func _chip_row(items: Array) -> HFlowContainer:
+	var row = HFlowContainer.new()
+	row.add_theme_constant_override("v_separation", 6)
+	row.add_theme_constant_override("separation", 6)
+	for it in items:
+		row.add_child(_chip(String(it[0]), it[1]))
+	return row
+
+## Segmented control: one row, selected segment gold.
+func _segmented(options: Array, selected: int, cb: Callable, parent: Container = null) -> void:
+	var row = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	for i in options.size():
+		var idx = i
+		var b = _button(String(options[i]), func() -> void: cb.call(idx),
+			PANEL, "gold" if i == selected else "ghost")
+		b.custom_minimum_size = Vector2(0, 64)
+		b.add_theme_font_size_override("font_size", 22)
+		row.add_child(b)
+	(parent if parent != null else content).add_child(row)
+
+## Collapsible section. Returns body VBox when open, null when closed.
+func _expandable(title: String, key: String, parent: Container = null, start_open: bool = false) -> VBoxContainer:
+	var open = bool(ui_open.get(key, start_open))
+	var host: Container = parent if parent != null else content
+	var b = _button(("▾  " if open else "▸  ") + title, func() -> void:
+		ui_open[key] = not open
+		refresh(), PANEL, "ghost")
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.custom_minimum_size = Vector2(0, 64)
+	host.add_child(b)
+	if not open:
+		return null
+	var v = VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	host.add_child(v)
+	return v
+
+## Compact boxer row card used by stable/rankings/signing/legacy.
+func _boxer_card(b: Dictionary, action: String, cb: Callable, extra: String = "") -> void:
+	var v = _panel()
+	var belts = sim.belts_of(b)
+	var badges = ""
+	if sim.is_undisputed(b): badges = "  👑 UNDISPUTED"
+	elif not belts.is_empty(): badges = "  ★ " + sim.belt_labels(belts, b).replace(", ", "/")
+	elif not b.regional_belts.is_empty(): badges = "  ☆ " + sim.belt_labels(b.regional_belts, b).replace(", ", "/")
+	if sim.is_undefeated(b) and int(b.wins) >= 8: badges += "  🔥"
+	if int(b.banned_weeks) > 0: badges += "  🚫 %dw" % int(b.banned_weeks)
+	if int(b.get("booked_bout", -1)) != -1: badges += "  📅"
+	if sim.is_free_agent(b): badges += "  🆓"
+	var nick = " \"%s\"" % b.nick if b.nick != "" else ""
+	v.add_child(_label("#%d  %s %s%s%s%s" % [sim.rank_of(b), sim.flag_of(b.nation), b.name, nick, badges,
+		"  [YOURS]" if b.mine else ""], 26, GOLD if sim.is_champion(b) or b.mine else TXT))
+	var stars_n = sim.boxer_stars(b)
+	v.add_child(_chip_row([
+		["%d-%d-%d · %d KO" % [b.wins, b.losses, b.draws, b.kos], TXT],
+		["OVR %d" % sim.overall(b), GOLD],
+		["★".repeat(stars_n) if stars_n > 0 else "unrated", GOLD if stars_n > 0 else DIM],
+		[Sim.DIVISIONS[int(b.div)], DIM],
+		["%s · %d" % [b.nation, b.age], DIM]]))
+	v.add_child(_label("%s · %s · %s circuit%s" % [sim.style_of(b), sim.tier_of(b), sim.circuit_label(b),
+		" · " + extra if extra != "" else ""], 21, DIM))
+	if action != "":
+		var btn = _button(action, cb, PANEL, "ghost")
+		btn.custom_minimum_size = Vector2(0, 60)
+		v.add_child(btn)
 
 func _line_edit(placeholder: String, initial: String = "") -> LineEdit:
 	var e = LineEdit.new()
 	e.placeholder_text = placeholder
 	e.text = initial
-	e.custom_minimum_size = Vector2(0, 88)
+	e.custom_minimum_size = Vector2(0, 72)
 	e.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	e.add_theme_font_size_override("font_size", 29)
+	e.add_theme_font_size_override("font_size", 26)
 	var sb = StyleBoxFlat.new()
-	sb.bg_color = Color(0.16, 0.16, 0.22)
-	sb.border_color = Color(0.35, 0.35, 0.45)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(14)
+	sb.bg_color = PANEL2
+	sb.border_color = LINE
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(12)
 	sb.content_margin_left = 18; sb.content_margin_right = 18
 	e.add_theme_stylebox_override("normal", sb)
 	var fsb = sb.duplicate() as StyleBoxFlat
@@ -288,11 +410,11 @@ func _cell(t: String, size: int = 26, col: Color = TXT, align: HorizontalAlignme
 func _stat_chip(parent: GridContainer, title: String, val: int, suffix: String = "%") -> void:
 	var p = PanelContainer.new()
 	var sb = StyleBoxFlat.new()
-	sb.bg_color = Color(0.17, 0.17, 0.23)
+	sb.bg_color = PANEL2
 	sb.corner_radius_top_left = 12; sb.corner_radius_top_right = 12
 	sb.corner_radius_bottom_left = 12; sb.corner_radius_bottom_right = 12
-	sb.content_margin_left = 14; sb.content_margin_right = 14
-	sb.content_margin_top = 10; sb.content_margin_bottom = 10
+	sb.content_margin_left = 12; sb.content_margin_right = 12
+	sb.content_margin_top = 8; sb.content_margin_bottom = 8
 	p.add_theme_stylebox_override("panel", sb)
 	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var v = VBoxContainer.new()
@@ -303,7 +425,7 @@ func _stat_chip(parent: GridContainer, title: String, val: int, suffix: String =
 	var bar = ProgressBar.new()
 	bar.min_value = 0; bar.max_value = 100; bar.value = val
 	bar.show_percentage = false
-	bar.custom_minimum_size = Vector2(0, 16)
+	bar.custom_minimum_size = Vector2(0, 12)
 	var bg_sb = StyleBoxFlat.new()
 	bg_sb.bg_color = Color(0.08, 0.08, 0.11)
 	bg_sb.set_corner_radius_all(8)
@@ -353,11 +475,11 @@ func _update_auto_bar() -> void:
 	auto_btn.text = "AUTO ⏸" if auto_on else "AUTO ▶"
 	auto_speed_btn.text = AUTO_LABELS[auto_speed]
 	if auto_on:
-		auto_status.text = "Advancing weeks at %s. Pauses for offers, fight night, injuries." % AUTO_LABELS[auto_speed]
+		auto_status.text = "Rolling at %s — pauses for offers & fight night." % AUTO_LABELS[auto_speed]
 	elif auto_msg != "":
 		auto_status.text = auto_msg
 	else:
-		auto_status.text = "Tap AUTO to let weeks roll by themselves."
+		auto_status.text = "Auto-advance"
 
 func _stop_auto(msg: String = "") -> void:
 	if auto_on:
@@ -529,8 +651,8 @@ func refresh() -> void:
 		var nb2: Button = nav_buttons["news"]
 		nb2.text = "📰\nNews" + ("•%d" % sim.offers.size() if in_game and not sim.offers.is_empty() else "")
 	if in_game:
-		header.text = "CANVAS v%s%s%s  •  %s\nWeek %d, %d   •   %s%s" % [VERSION, " BK" if sim.is_bare_knuckle() else "", " 🧪SANDBOX" if sim.is_sandbox() else "", sim.gym_name, sim.week, sim.year, money_str(sim.money),
-			"   •   📨 %d offer(s)" % sim.offers.size() if not sim.offers.is_empty() else ""]
+		header.text = "CANVAS v%s%s%s · %s\nWk %d %d · %s%s" % [VERSION, " BK" if sim.is_bare_knuckle() else "", " 🧪" if sim.is_sandbox() else "", sim.gym_name, sim.week, sim.year, money_str(sim.money),
+			" · 📨 %d" % sim.offers.size() if not sim.offers.is_empty() else ""]
 	else:
 		header.text = ""
 	_clear()
@@ -560,14 +682,14 @@ func refresh() -> void:
 func _screen_title() -> void:
 	var icon = TextureRect.new()
 	icon.texture = load("res://icon_512.png")
-	icon.custom_minimum_size = Vector2(340, 340)
+	icon.custom_minimum_size = Vector2(252, 252)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	content.add_child(icon)
-	var t = _label("CANVAS", 72, GOLD)
+	var t = _label("CANVAS", 60, GOLD)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	content.add_child(t)
-	var sub = _label("Boxing Management", 34, TXT)
+	var sub = _label("Boxing Management", 30, TXT)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	content.add_child(sub)
 	var tag = _label("Build a stable. Make champions. Don't get caught.", 24, DIM)
@@ -625,8 +747,8 @@ func _screen_slots() -> void:
 	content.add_child(_button("← Back", func() -> void: screen = "title"; refresh()))
 
 func _screen_settings() -> void:
-	content.add_child(_label("Career Settings", 36, GOLD))
-	content.add_child(_label("Set the era and the rules before the first bell. These lock in for this career.", 23, DIM))
+	_section("Career Settings", "Era and rules lock in for this career.")
+	_section("World")
 	var roster_names = ["Generated", "Real", "Mixed"]
 	_option_row("Roster", ["🎲 Generated fighters", "⭐ Real boxers (era form)", "🎭 Mixed — real + generated"],
 		roster_names.find(String(career_cfg.get("roster", "Generated"))),
@@ -646,18 +768,19 @@ func _screen_settings() -> void:
 				refresh())
 		var era_rng: Array = Sim.ERA_RANGES[String(career_cfg.get("era", "2020-2026"))]
 		_slider_row("Start year", int(era_rng[0]), int(era_rng[1]), int(career_cfg.start_year), func(v: float) -> void: career_cfg.start_year = int(v))
-		content.add_child(_label("Real men arrive at their true age and form for your start year, records seeded to that point in their careers. The next generation turns pro in their real debut years as the career runs. REAL mode is ALL real: every signable man, belt (WBA/WBC, IBF from 1983, WBO from 1988, The Ring, EBU/British/NABF/OPBF area titles), venue, referee and promoter is real and era-appropriate. Mixed keeps real stars with generated fill.", 22, DIM))
+		content.add_child(_label("True age and form for your start year. REAL mode is all-real everywhere. Mixed adds generated fill.", 21, DIM))
 	else:
 		_slider_row("Start year", 1950, 2026, int(career_cfg.start_year), func(v: float) -> void: career_cfg.start_year = int(v))
-		content.add_child(_label("Start in 1956 for smoke-filled halls, or 2026 for the streaming era. Ages, news and records all run from your year.", 22, DIM))
+		content.add_child(_label("1956 for smoke-filled halls, 2026 for the streaming era.", 21, DIM))
+	_section("Rules")
 	_option_row("Ratings", ["🏆 CANVAS rankings", "📊 BoxRec ratings (opponent quality)"],
 		["CANVAS", "BoxRec"].find(String(career_cfg.get("ratings", "CANVAS"))),
 		func(i: int) -> void: career_cfg.ratings = ["CANVAS", "BoxRec"][i])
-	content.add_child(_label("Ratings run on record quality in both systems: who a man beat decides, name value alone earns nothing. Journeymen and 0-0 men are unrated with no points, stars run 1 (rare) to 5, five-star fights need two established elite records, and bouts are re-rated after the fight if they were not as fair as billed.", 22, DIM))
+	content.add_child(_label("Record quality decides. Journeymen and 0-0 men are unrated, stars run 1 (rare) to 5.", 21, DIM))
 	_option_row("Ruleset", ["🥊 Gloved boxing (12-round titles)", "👊 Bare knuckle (5 x 2-min rounds, no gloves)"],
 		1 if bool(career_cfg.bare_knuckle) else 0,
 		func(i: int) -> void: career_cfg.bare_knuckle = i == 1)
-	content.add_child(_label("Bare knuckle: clinch fighting legal, far more cuts and knockouts, higher injury risk, smaller purses, BK belts.", 22, DIM))
+	content.add_child(_label("More cuts, knockouts and injuries. Smaller purses, BK belts.", 21, DIM))
 	_option_row("Referee sensitivity", ["Lenient — lets them fight", "Standard", "Strict — early stoppages"],
 		["Lenient", "Standard", "Strict"].find(String(career_cfg.ref_sensitivity)),
 		func(i: int) -> void: career_cfg.ref_sensitivity = ["Lenient", "Standard", "Strict"][i])
@@ -667,22 +790,23 @@ func _screen_settings() -> void:
 	_option_row("PED testing", ["Relaxed", "Standard", "Strict"],
 		["Relaxed", "Standard", "Strict"].find(String(career_cfg.ped_testing)),
 		func(i: int) -> void: career_cfg.ped_testing = ["Relaxed", "Standard", "Strict"][i])
+	_section("Career")
 	_option_row("Start level", ["🗺️ Regional — around home first", "National — wider map", "Continental", "🌍 World — anywhere"],
 		Sim.CIRCUITS.find(String(career_cfg.get("start_level", "Regional"))),
 		func(i: int) -> void: career_cfg.start_level = Sim.CIRCUITS[i])
-	content.add_child(_label("Regional start: your fighters begin on their home circuit (a Greek fights Greeks, Albanians and Turks around the Balkans) for local money in local halls. Win to graduate National, then Continental, then World.", 22, DIM))
+	content.add_child(_label("Fight around home first, graduate National → Continental → World by winning.", 21, DIM))
 	_option_row("Records start", ["📜 Seeded records — careers already lived", "0️⃣ Everyone 0-0 — amateur records only"],
 		["Seeded", "0-0"].find(String(career_cfg.get("records_start", "Seeded"))),
 		func(i: int) -> void: career_cfg.records_start = ["Seeded", "0-0"][i])
-	content.add_child(_label("0-0: every fighter, real or generated, begins with no professional record. Rankings run on rating until results pile up.", 22, DIM))
+	content.add_child(_label("No professional records. Rankings run on rating until results pile up.", 21, DIM))
 	_option_row("Mode", ["🥊 Gym — run your stable", "🧪 Sandbox — control the whole sport"],
 		["Gym", "Sandbox"].find(String(career_cfg.get("mode", "Gym"))),
 		func(i: int) -> void: career_cfg.mode = ["Gym", "Sandbox"][i])
-	content.add_child(_label("Sandbox: book any fight, strip or award belts (demotion craters morale and can end careers), injure, heal, retire, transfer, edit fighters. The CPU still runs the sport around you.", 22, DIM))
+	content.add_child(_label("Book any fight, strip or award belts, edit fighters. CPU still runs the sport.", 21, DIM))
 	_option_row("Women's boxing", ["♀️ Mixed cards — women on the same shows", "♀️ Separate world — own cards", "Off — men's boxing only"],
 		["Mixed cards", "Separate world", "Off"].find(String(career_cfg.get("women", "Mixed cards"))),
 		func(i: int) -> void: career_cfg.women = ["Mixed cards", "Separate world", "Off"][i])
-	content.add_child(_label("Women have their own divisions and belts either way, real champions and journeymen included in Real/Mixed. World title shots need at least 10 pro fights for everyone, and weight jumps are slow: one division at a time, months to settle.", 22, DIM))
+	content.add_child(_label("Own divisions and belts. Title shots need 10 pro fights for everyone.", 21, DIM))
 	content.add_child(_label("CANVAS Boxing v" + VERSION, 22, DIM))
 	content.add_child(_button("🔔 Start Career — %d%s" % [int(career_cfg.start_year), " • BARE KNUCKLE" if bool(career_cfg.bare_knuckle) else ""],
 		func() -> void: _new_career(pending_new_slot, pending_career_name), Color(0.16, 0.35, 0.20)))
@@ -709,7 +833,7 @@ func _load_slot(slot: int) -> void:
 	refresh()
 
 func _screen_howto() -> void:
-	content.add_child(_label("How to Play", 36, GOLD))
+	_section("How to Play")
 	content.add_child(_label("CANVAS Boxing Management v" + VERSION, 24, DIM))
 	var lines = [
 		"You run a boxing stable. Recruit or create fighters, train them, feed them, and climb the ladder. A journeyman cannot challenge the champion: world title shots need a top-10 ranking, a regional belt, mandatory status, or an unbeaten run.",
@@ -751,218 +875,176 @@ func boxer_line(b: Dictionary) -> String:
 	elif not belts.is_empty(): champ = " ★" + sim.belt_labels(belts, b).replace(", ", "/") + " CHAMPION"
 	elif not b.regional_belts.is_empty(): champ = " ☆" + sim.belt_labels(b.regional_belts, b).replace(", ", "/")
 	var stars_n = sim.boxer_stars(b)
-	var star_txt = " • " + ("★".repeat(stars_n) if stars_n > 0 else "unrated")
-	var pts = (" • %d pts" % int(round(sim.boxrec_points(b))) if stars_n > 0 else " • no pts") if sim.boxrec_ratings() else ""
-	var fa = " 🆓FREE AGENT" if sim.is_free_agent(b) else ""
+	var star_txt = " · " + ("★".repeat(stars_n) if stars_n > 0 else "unrated")
+	var pts = (" · %d pts" % int(round(sim.boxrec_points(b))) if stars_n > 0 else " · no pts") if sim.boxrec_ratings() else ""
+	var fa = " 🆓" if sim.is_free_agent(b) else ""
 	var nick = " \"%s\"" % b.nick if b.nick != "" else ""
-	var banned = " 🚫BANNED %dw" % int(b.banned_weeks) if int(b.banned_weeks) > 0 else ""
-	var undef = " 🔥UNDEFEATED" if sim.is_undefeated(b) and int(b.wins) >= 8 else ""
-	var booked = " 📅BOOKED" if int(b.get("booked_bout", -1)) != -1 else ""
-	return "#%d %s %s%s%s%s%s%s%s\n%s, %d, %s • %s • %s • OVR %d%s%s • %d-%d-%d (%d KO)\n🗺️ %s circuit • %s" % [
+	var banned = " 🚫%dw" % int(b.banned_weeks) if int(b.banned_weeks) > 0 else ""
+	var undef = " 🔥" if sim.is_undefeated(b) and int(b.wins) >= 8 else ""
+	var booked = " 📅" if int(b.get("booked_bout", -1)) != -1 else ""
+	return "#%d %s %s%s%s%s%s%s%s\n%s, %d · %s · OVR %d%s%s · %d-%d-%d (%d KO) · %s circuit" % [
 		sim.rank_of(b), sim.flag_of(b.nation), b.name, nick, champ, banned, undef, booked, fa,
-		b.nation, b.age, b.stance, sim.style_of(b), sim.tier_of(b), sim.overall(b), star_txt, pts,
-		b.wins, b.losses, b.draws, b.kos,
-		sim.circuit_label(b), String(b.get("region", sim.region_of(String(b.nation))))]
+		b.nation, b.age, sim.style_of(b), sim.overall(b), star_txt, pts,
+		b.wins, b.losses, b.draws, b.kos, sim.circuit_label(b)]
 
 func _screen_stable() -> void:
-	content.add_child(_label("Your Stable", 34, GOLD))
+	_section("Your Stable")
 	var stable = sim.my_stable()
 	if stable.is_empty():
-		content.add_child(_label("No boxers signed yet. Recruit a prospect, sign a veteran, or create your own fighter.", 26, DIM))
+		content.add_child(_label("No boxers signed yet. Sign a prospect or create your own fighter.", 24, DIM))
 	for b in stable:
-		var v = _panel()
-		v.add_child(_label(boxer_line(b), 26))
-		var status = "Fit to fight"
-		var why = sim.unavailable_reason(b)
-		if why != "": status = why
-		v.add_child(_label("%s • %.1fkg • Fitness %d • Morale %d\nTraining: %s • Diet: %s" % [status, float(b.weight_kg), b.fitness, b.morale, b.training, b.diet], 22, DIM))
 		var id: int = b.id
-		v.add_child(_button("Manage / Fight", func() -> void: sel_boxer = id; screen = "boxer"; refresh()))
-	if not sim.offers.is_empty():
-		content.add_child(_button("📨 %d fight offer(s) in your inbox!" % sim.offers.size(), func() -> void:
-			screen = "promoters"; refresh(), Color(0.40, 0.30, 0.10)))
-	content.add_child(_button("📨 Offers Inbox & Promoters", func() -> void:
-		screen = "promoters"; refresh()))
-	content.add_child(_button("🏅 Custom Belts & Stadiums", func() -> void:
-		screen = "editor"; refresh()))
-	content.add_child(_button("⭐ Import Real Fighter / Fighter Library", func() -> void:
-		screen = "library"; refresh(), Color(0.30, 0.25, 0.10)))
-	content.add_child(_button("🏋️ Gym, Staff, Tickets & Broadcast", func() -> void:
-		screen = "gym"; refresh()))
-	content.add_child(_button("🏛️ Historical Fights", func() -> void:
-		screen = "history"; refresh()))
-	if sim.is_sandbox():
-		content.add_child(_button("🧪 SANDBOX — Matchmaker & God Controls", func() -> void:
-			screen = "sandbox"; refresh(), Color(0.35, 0.20, 0.40)))
-	content.add_child(_button("⏩  AUTO Advance Weeks (%s)" % ("ON — tap AUTO ⏸ above to stop" if auto_on else "off"), func() -> void:
-		_toggle_auto(), Color(0.35, 0.28, 0.10)))
-	content.add_child(_button("▶  Advance Week", func() -> void:
-		_stop_auto(); sim.advance_week(); autosave_now(); screen = "cards"; refresh(), Color(0.16, 0.35, 0.20)))
-	content.add_child(_button("💾  Save (Slot %d: %s)" % [current_slot + 1, sim.save_name], func() -> void:
-		autosave_now(); sim.add_news("Game saved to slot %d." % (current_slot + 1)); refresh()))
+		var why = sim.unavailable_reason(b)
+		_boxer_card(b, "Manage / Fight  ›", func() -> void: sel_boxer = id; screen = "boxer"; boxer_tab = "Overview"; refresh(),
+			why if why != "" else "Fit · %.0fkg · Fit %d · Morale %d · %s / %s" % [float(b.weight_kg), b.fitness, b.morale, b.training, b.diet])
+	# primary actions
+	var act = GridContainer.new(); act.columns = 2
+	act.add_theme_constant_override("h_separation", 8); act.add_theme_constant_override("v_separation", 8)
+	content.add_child(act)
+	var adv = _button("▶ Advance Week", func() -> void:
+		_stop_auto(); sim.advance_week(); autosave_now(); screen = "cards"; refresh(), PANEL, "primary")
+	act.add_child(adv)
+	var offers_btn = _button("📨 Offers (%d)" % sim.offers.size(), func() -> void:
+		screen = "promoters"; refresh(), PANEL, "gold" if not sim.offers.is_empty() else "secondary")
+	act.add_child(offers_btn)
+	# secondary destinations, one tidy grid instead of a wall of buttons
+	_section("Club")
+	var grid = GridContainer.new(); grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8); grid.add_theme_constant_override("v_separation", 8)
+	content.add_child(grid)
+	var links = [["🏋️ Gym & Business", "gym"], ["⭐ Import / Library", "library"],
+		["🏅 Belts & Stadiums", "editor"], ["🏛️ Historical Fights", "history"]]
+	if sim.is_sandbox(): links.append(["🧪 Sandbox", "sandbox"])
+	links.append(["💾 Save · Slot %d" % (current_slot + 1), "save"])
+	for link in links:
+		var dest: String = link[1]
+		var btn = _button(String(link[0]), func() -> void:
+			if dest == "save":
+				autosave_now(); sim.add_news("Game saved to slot %d." % (current_slot + 1)); refresh()
+			else:
+				screen = dest; refresh(), PANEL, "ghost")
+		btn.custom_minimum_size = Vector2(0, 64)
+		btn.add_theme_font_size_override("font_size", 24)
+		grid.add_child(btn)
 
 func _screen_ranks() -> void:
-	content.add_child(_label("Rankings", 34, GOLD))
-	var grid = GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
-	content.add_child(grid)
+	_section("Rankings")
+	var div_labels: Array = []
 	for d in Sim.DIVISIONS.size():
-		var dd = d
-		var b = _button(DIV_SHORT[d], func() -> void: sel_div = dd; ranks_page = 0; refresh(),
-			Color(0.35, 0.28, 0.10) if d == sel_div else PANEL)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		grid.add_child(b)
+		div_labels.append("%s — %s" % [Sim.DIVISIONS[d], "no limit" if d == Sim.DIVISIONS.size() - 1 else "%dlb" % int(Sim.DIV_LIMITS_LB[d])])
+	_option_row("Division", div_labels, sel_div, func(i: int) -> void: sel_div = i; ranks_page = 0; refresh())
 	if sim.women_mode() != "Off":
-		var ggrid = GridContainer.new(); ggrid.columns = 2
-		ggrid.add_theme_constant_override("h_separation", 6); content.add_child(ggrid)
-		for g in ["M", "F"]:
-			var gg: String = g
-			var gb = _button("♂️ Men" if gg == "M" else "♀️ Women", func() -> void: sel_gender = gg; ranks_page = 0; refresh(), Color(0.35, 0.28, 0.10) if sel_gender == gg else PANEL)
-			gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; ggrid.add_child(gb)
-	var limit = "no limit" if sel_div == Sim.DIVISIONS.size() - 1 else "limit %dlb / %.1fkg" % [int(Sim.DIV_LIMITS_LB[sel_div]), float(Sim.DIV_LIMITS[sel_div])]
-	content.add_child(_label("%s (%s)" % [Sim.DIVISIONS[sel_div], limit], 30, GOLD))
-	var sgrid = GridContainer.new()
-	sgrid.columns = 2
-	sgrid.add_theme_constant_override("h_separation", 6)
-	sgrid.add_theme_constant_override("v_separation", 6)
-	content.add_child(sgrid)
-	for scope_opt in ["World", "Regional"]:
-		var so: String = scope_opt
-		var sb = _button("🌍 World rankings" if so == "World" else "🗺️ Regional circuit", func() -> void: sel_scope = so; refresh(),
-			Color(0.35, 0.28, 0.10) if sel_scope == so else PANEL)
-		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sgrid.add_child(sb)
+		_segmented(["♂ Men", "♀ Women"], 0 if sel_gender == "M" else 1,
+			func(i: int) -> void: sel_gender = "M" if i == 0 else "F"; ranks_page = 0; refresh())
+	_segmented(["🌍 World", "🗺 Regional"], 0 if sel_scope == "World" else 1,
+		func(i: int) -> void: sel_scope = "World" if i == 0 else "Regional"; refresh())
 	if sel_scope == "Regional":
-		var rgrid = GridContainer.new()
-		rgrid.columns = 2
-		rgrid.add_theme_constant_override("h_separation", 6)
-		rgrid.add_theme_constant_override("v_separation", 6)
-		content.add_child(rgrid)
-		for region_opt in Sim.REGIONS:
-			var ro: String = region_opt
-			var rb = _button(ro, func() -> void: sel_region = ro; refresh(),
-				Color(0.35, 0.28, 0.10) if sel_region == ro else PANEL)
-			rb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			rb.add_theme_font_size_override("font_size", 22)
-			rgrid.add_child(rb)
+		_option_row("Region", Sim.REGIONS, maxi(0, Sim.REGIONS.find(sel_region)),
+			func(i: int) -> void: sel_region = String(Sim.REGIONS[i]); refresh())
 		var rc = sim.regional_champion(sel_div, sel_region)
 		var rcv = _panel()
-		rcv.add_child(_label("🗺️ %s %s circuit champion" % [sel_region, Sim.DIVISIONS[sel_div]], 26, GOLD))
+		rcv.add_child(_label("🗺 %s circuit champion" % sel_region, 24, GOLD))
 		if rc.is_empty():
-			rcv.add_child(_label("No local fighters in this division yet.", 23, DIM))
+			rcv.add_child(_label("No local fighters in this division yet.", 22, DIM))
 		else:
-			rcv.add_child(_label("%s %s • %d-%d-%d (%d KO) • %s circuit" % [sim.flag_of(rc.nation), rc.name, rc.wins, rc.losses, rc.draws, rc.kos, sim.circuit_label(rc)], 24, GOLD))
 			var rcid: int = rc.id
-			rcv.add_child(_button("View champion", func() -> void: sel_boxer = rcid; screen = "boxer"; refresh()))
+			rcv.add_child(_label("%s %s · %d-%d-%d (%d KO)" % [sim.flag_of(rc.nation), rc.name, rc.wins, rc.losses, rc.draws, rc.kos], 24, GOLD))
+			var vb = _button("View champion  ›", func() -> void: open_boxer(rcid), PANEL, "ghost")
+			vb.custom_minimum_size = Vector2(0, 60)
+			rcv.add_child(vb)
 		var rr = sim.regional_rankings(sel_div, sel_region)
-		content.add_child(_label("%s rankings — %d local fighters" % [sel_region, rr.size()], 24, DIM))
+		content.add_child(_label("%d local fighters" % rr.size(), 21, DIM))
 		for i in mini(40, rr.size()):
 			var rb2: Dictionary = rr[i]
-			var rv = _panel()
-			rv.add_child(_label("#%d regional • " % (i + 1) + boxer_line(rb2) + ("  [YOURS]" if rb2.mine else ""), 24, GOLD if rb2.mine else TXT))
 			var rid: int = rb2.id
-			rv.add_child(_button("View", func() -> void: sel_boxer = rid; screen = "boxer"; refresh()))
+			_boxer_card(rb2, "View  ›", func() -> void: open_boxer(rid), "Regional #%d" % (i + 1))
 		return
-	var bgrid = GridContainer.new()
-	bgrid.columns = 3
-	bgrid.add_theme_constant_override("h_separation", 6)
-	bgrid.add_theme_constant_override("v_separation", 6)
-	content.add_child(bgrid)
-	if sel_body != "" and not sim.bodies().has(sel_body) and sel_body != "RING": sel_body = ""
-	for body_opt in [""] + sim.bodies() + (["RING"] if sim.is_real_world() else []):
-		var bo: String = body_opt
-		var bb = _button("Overall" if bo == "" else sim.belt_label(bo), func() -> void: sel_body = bo; refresh(),
-			Color(0.35, 0.28, 0.10) if sel_body == bo else PANEL)
-		bb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		bgrid.add_child(bb)
+	var body_opts: Array = [""] + sim.bodies() + (["RING"] if sim.is_real_world() else [])
+	if sel_body != "" and not body_opts.has(sel_body): sel_body = ""
+	var body_labels: Array = []
+	for bo in body_opts:
+		body_labels.append("Overall" if String(bo) == "" else sim.belt_label(String(bo)))
+	_option_row("Body", body_labels, maxi(0, body_opts.find(sel_body)),
+		func(i: int) -> void: sel_body = String(body_opts[i]); refresh())
 	var cv = _panel()
-	cv.add_child(_label("Champions", 26, GOLD))
+	cv.add_child(_label("Champions — %s" % Sim.DIVISIONS[sel_div], 24, GOLD))
 	for belt in sim.bodies() + (["RING"] if sim.is_real_world() else []) + Sim.REGIONAL_BELTS:
 		var holder = sim.by_id(sim.champion_of(sim.champ_key(sel_div, sel_gender), belt))
 		if holder.is_empty():
-			cv.add_child(_label("%s: vacant" % sim.belt_label(belt), 23, DIM))
+			cv.add_child(_label("%s · vacant" % sim.belt_label(belt), 22, DIM))
 		else:
 			var mand_text = ""
 			if sim.is_world_belt(belt):
 				var mand = sim.by_id(sim.mandatory_for(sim.champ_key(sel_div, sel_gender), belt))
-				if not mand.is_empty(): mand_text = "  •  Mandatory: %s" % mand.name
-			cv.add_child(_label("%s: %s %s%s%s" % [sim.belt_label(belt, holder), sim.flag_of(holder.nation), holder.name,
-				" 👑" if sim.is_undisputed(holder) else "", mand_text], 23, GOLD))
+				if not mand.is_empty(): mand_text = " · Mand: %s" % mand.name
+			cv.add_child(_label("%s · %s %s%s%s" % [sim.belt_label(belt, holder), sim.flag_of(holder.nation), holder.name,
+				" 👑" if sim.is_undisputed(holder) else "", mand_text], 22, GOLD))
 	if sel_body != "":
-		content.add_child(_label("%s rankings — %s" % [sim.belt_label(sel_body), sim.body_full_name(sel_body)], 24, DIM))
+		content.add_child(_label("%s — %s" % [sim.belt_label(sel_body), sim.body_full_name(sel_body)], 21, DIM))
 	elif sim.boxrec_ratings():
-		content.add_child(_label("📊 BoxRec ratings — record quality decides: journeymen and 0-0 men are unrated, stars run 1 (rare) to 5.", 24, DIM))
+		content.add_child(_label("📊 BoxRec: record quality decides, journeymen unrated.", 21, DIM))
 	var r = sim.rankings(sel_div, sel_body, sel_gender)
 	var page_size = 25
 	var pages = maxi(1, int(ceil(float(r.size()) / float(page_size))))
 	ranks_page = clampi(ranks_page, 0, pages - 1)
-	content.add_child(_label("%d %s in %s — page %d of %d" % [r.size(), "women" if sel_gender == "F" else "men", Sim.DIVISIONS[sel_div], ranks_page + 1, pages], 24, DIM))
-	var pgrid = GridContainer.new(); pgrid.columns = 2
-	pgrid.add_theme_constant_override("h_separation", 6); content.add_child(pgrid)
-	var prev_b = _button("⬅ Prev 25", func() -> void: ranks_page = maxi(0, ranks_page - 1); refresh())
+	var prow = HBoxContainer.new(); prow.add_theme_constant_override("separation", 8)
+	content.add_child(prow)
+	var prev_b = _button("⬅ Prev", func() -> void: ranks_page = maxi(0, ranks_page - 1); refresh(), PANEL, "ghost")
+	prev_b.custom_minimum_size = Vector2(0, 60)
 	prev_b.disabled = ranks_page == 0
-	var next_b = _button("Next 25 ➡", func() -> void: ranks_page = mini(pages - 1, ranks_page + 1); refresh())
+	prow.add_child(prev_b)
+	var page_l = _label("%d %s · page %d/%d" % [r.size(), "women" if sel_gender == "F" else "men", ranks_page + 1, pages], 21, DIM)
+	page_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	page_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	prow.add_child(page_l)
+	var next_b = _button("Next ➡", func() -> void: ranks_page = mini(pages - 1, ranks_page + 1); refresh(), PANEL, "ghost")
+	next_b.custom_minimum_size = Vector2(0, 60)
 	next_b.disabled = ranks_page >= pages - 1
-	pgrid.add_child(prev_b); pgrid.add_child(next_b)
+	prow.add_child(next_b)
 	for i in range(ranks_page * page_size, mini(r.size(), (ranks_page + 1) * page_size)):
 		var b: Dictionary = r[i]
-		var v = _panel()
-		var mine = "  [YOURS]" if b.mine else ""
-		v.add_child(_label(boxer_line(b) + mine, 24, GOLD if sim.is_champion(b) else TXT))
 		var id: int = b.id
-		v.add_child(_button("View", func() -> void: open_boxer(id)))
+		_boxer_card(b, "View  ›", func() -> void: open_boxer(id))
 
 func _screen_recruit() -> void:
-	content.add_child(_label("Recruitment & Free Agents", 34, GOLD))
-	content.add_child(_label("🆓 Free agents of any ranking headline the market — contracts expire, promoters release men, and anyone can sign them. Promoter men ranked 18+ cost a buyout. Wages and diet are paid weekly.", 23, DIM))
-	var search = LineEdit.new()
-	search.placeholder_text = "Search signing pool by name or nation…"
-	search.text = recruit_query
-	search.custom_minimum_size = Vector2(0, 76)
-	search.add_theme_font_size_override("font_size", 28)
+	_section("Sign", "Free agents headline the market. Promoter men ranked 18+ cost a buyout.")
+	var srow = HBoxContainer.new(); srow.add_theme_constant_override("separation", 8)
+	content.add_child(srow)
+	var search = _line_edit("Search name or nation…", recruit_query)
 	search.text_changed.connect(func(t: String) -> void: recruit_query = t)
 	search.text_submitted.connect(func(_t: String) -> void: refresh())
-	content.add_child(search)
-	content.add_child(_button("🔍 Search", func() -> void: refresh()))
-	var dgrid2 = GridContainer.new(); dgrid2.columns = 3
-	dgrid2.add_theme_constant_override("h_separation", 6); dgrid2.add_theme_constant_override("v_separation", 6)
-	content.add_child(dgrid2)
-	var all_b = _button("All divisions", func() -> void: recruit_div = -1; refresh(), Color(0.35, 0.28, 0.10) if recruit_div == -1 else PANEL)
-	dgrid2.add_child(all_b)
-	for d in Sim.DIVISIONS.size():
-		var dd2 = d
-		var db = _button(DIV_SHORT[d], func() -> void: recruit_div = dd2; refresh(), Color(0.35, 0.28, 0.10) if recruit_div == d else PANEL)
-		db.add_theme_font_size_override("font_size", 22)
-		dgrid2.add_child(db)
+	srow.add_child(search)
+	var sbtn = _button("🔍", func() -> void: refresh(), PANEL, "gold")
+	sbtn.custom_minimum_size = Vector2(88, 72)
+	sbtn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	srow.add_child(sbtn)
+	var div_labels: Array = ["All divisions"]
+	for d in Sim.DIVISIONS.size(): div_labels.append(Sim.DIVISIONS[d])
+	_option_row("Division", div_labels, recruit_div + 1,
+		func(i: int) -> void: recruit_div = i - 1; refresh())
 	var pool_list = sim.recruits()
 	if recruit_query.strip_edges() != "" or recruit_div != -1:
 		pool_list = sim.search_signable(recruit_query, recruit_div)
-		content.add_child(_label("%d signable match(es)" % pool_list.size(), 24, GOLD))
+		content.add_child(_label("%d signable match(es)" % pool_list.size(), 21, GOLD))
 	for b in pool_list:
-		var v = _panel()
-		v.add_child(_label(boxer_line(b), 24))
-		var status_line = "🎓 JUST TURNED PRO — 0-0, amateur %d-%d%s. Sign him before a promoter does" % [int(b.get("am_wins", 0)), int(b.get("am_losses", 0)), " " + String(b.get("am_medal", "")) if String(b.get("am_medal", "")) != "" else ""] if sim.just_turned_pro(b) and sim.is_free_agent(b) else ("🆓 FREE AGENT — sign him before a promoter does" if sim.is_free_agent(b) else "🎩 Under contract to %s (%d wks left) — buyout fee" % [String(sim.promoter_of(b).get("company", sim.promoter_of(b).name)) if not sim.promoter_of(b).is_empty() else "a promoter", int(b.get("contract_weeks", 0))])
-		v.add_child(_label("%s • Potential %d • Peak age %d\n%s\n🗺️ %s • %s circuit%s" % [Sim.DIVISIONS[b.div], b.potential, b.peak_age, status_line, String(b.get("region", "")), sim.circuit_label(b), " — signs onto your regional circuit" if String(sim.settings.get("start_level", "Regional")) == "Regional" else ""], 22, GOLD if sim.is_free_agent(b) else DIM))
 		var fee = sim.signing_fee(b)
 		var id: int = b.id
-		v.add_child(_button("Sign for %s" % money_str(fee), func() -> void:
+		var status_line = "🎓 Just turned pro" if sim.just_turned_pro(b) and sim.is_free_agent(b) else ("🆓 Free agent" if sim.is_free_agent(b) else "🎩 %s · %d wks" % [String(sim.promoter_of(b).get("company", sim.promoter_of(b).name)) if not sim.promoter_of(b).is_empty() else "Promoter", int(b.get("contract_weeks", 0))])
+		_boxer_card(b, "Sign for %s" % money_str(fee), func() -> void:
 			var bx = sim.by_id(id)
 			if not sim.sign_boxer(bx):
 				sim.add_news("Not enough money to sign %s." % bx.name)
-			autosave()
-			refresh(), Color(0.16, 0.35, 0.20)))
+			autosave(); refresh(),
+			"%s · Pot %d · Peak %d" % [status_line, b.potential, b.peak_age])
 
 func _screen_news() -> void:
-	content.add_child(_label("Boxing News", 34, GOLD))
+	_section("News")
+	var nv = _panel()
 	for n in sim.news:
-		var v = _panel()
-		v.add_child(_label(n, 23))
+		nv.add_child(_label("• " + String(n), 22))
 
 func _screen_cards() -> void:
-	content.add_child(_label("🎟️ Fight Cards", 34, GOLD))
-	content.add_child(_label("A card every week: title fights, tournaments, rivalries. Advance weeks from your Stable and the results land here.", 23, DIM))
+	_section("🎟 Fight Cards", "Weekly shows. Advance from Stable, results land here.")
 	if not sim.tournaments.is_empty():
 		for t in sim.tournaments:
 			var tv = _panel()
@@ -1016,7 +1098,7 @@ func _screen_cards() -> void:
 			v.add_child(_label("%s — %s (R%d)" % [String(bout.winner), String(bout.method), int(bout.round)], 23, DIM))
 
 func _screen_legacy() -> void:
-	content.add_child(_label("👑 Legacy & Hall of Fame", 34, GOLD))
+	_section("👑 Legacy & Hall of Fame")
 	var rec = sim.legacy_records()
 	var rv = _panel()
 	rv.add_child(_label("All-time records", 27, GOLD))
@@ -1036,13 +1118,9 @@ func _screen_legacy() -> void:
 	var goat = sim.goat_ranking()
 	for i in mini(10, goat.size()):
 		var b: Dictionary = goat[i]
-		var v = _panel()
-		v.add_child(_label("%d. %s %s%s\n%s • %d-%d-%d (%d KO) • Legacy %d • %s" % [
-			i + 1, sim.flag_of(b.nation), b.name, " 👑" if sim.is_undisputed(b) else "",
-			Sim.DIVISIONS[b.div], b.wins, b.losses, b.draws, b.kos,
-			int(sim.legacy_score(b)), "Retired" if b.retired else "Active"], 24, GOLD if i == 0 else TXT))
 		var id: int = b.id
-		v.add_child(_button("View", func() -> void: sel_boxer = id; screen = "boxer"; refresh()))
+		_boxer_card(b, "View  ›", func() -> void: open_boxer(id),
+			"GOAT #%d · Legacy %d · %s" % [i + 1, int(sim.legacy_score(b)), "Retired" if b.retired else "Active"])
 	content.add_child(_label("Hall of Fame (retired greats)", 28, GOLD))
 	var hof = sim.hall_of_fame()
 	if hof.is_empty():
@@ -1069,8 +1147,8 @@ func _screen_create() -> void:
 			"stance": 0, "attrs": {}, "personality": {}, "am_wins": 20, "am_losses": 5, "am_medal": 0}
 		for k in Sim.ATTRS: create_state.attrs[k] = 50
 		for k in Sim.PERSONALITY: create_state.personality[k] = 50
-	content.add_child(_label("Create a Boxer", 34, GOLD))
-	content.add_child(_label("Build your fighter with a 560-point attribute budget. Personality is free to set and shapes morale, fouls, training and PED temptation.", 23, DIM))
+	_section("Create a Boxer", "560-point attribute budget. Personality is free.")
+	_section("Identity")
 	var name_edit = _line_edit("Name (blank = random)", create_state.name)
 	name_edit.text_changed.connect(func(t: String) -> void: create_state.name = t)
 	content.add_child(name_edit)
@@ -1087,6 +1165,7 @@ func _screen_create() -> void:
 	_option_row("Division", div_labels, create_state.div, func(i: int) -> void: create_state.div = i)
 	content.add_child(_label("🗺️ Home region follows nationality. On a Regional start he fights around home first and graduates by winning.", 22, DIM))
 	_option_row("Stance", ["Orthodox", "Southpaw"], create_state.stance, func(i: int) -> void: create_state.stance = i)
+	_section("Amateur")
 	_slider_row("Age (any age)", 15, 70, create_state.age, func(v: float) -> void: create_state.age = int(v))
 	content.add_child(_label("⚠️ Extreme ages are allowed. A 15-year-old is a child in a man's sport and a 60-year-old will decline fast. Your call.", 22, RED))
 	_slider_row("Amateur wins", 0, 396, int(create_state.get("am_wins", 20)), func(v: float) -> void: create_state.am_wins = int(v))
@@ -1094,6 +1173,7 @@ func _screen_create() -> void:
 	_option_row("Amateur medal", ["None", "Bronze", "Silver", "Gold"], int(create_state.get("am_medal", 0)),
 		func(i: int) -> void: create_state.am_medal = i)
 	content.add_child(_label("🎓 A huge amateur record with a medal brings bigger fights sooner, title shots still need 10 pro bouts.", 22, DIM))
+	_section("Attributes")
 	var spent = 0
 	for k in Sim.ATTRS: spent += int(create_state.attrs[k])
 	var budget_label = _label("Points: %d / 560" % spent, 28, GREEN if spent <= 560 else RED)
@@ -1107,8 +1187,7 @@ func _screen_create() -> void:
 				for kk in Sim.ATTRS: s += int(create_state.attrs[kk])
 				budget_label.text = "Points: %d / 560" % s
 				budget_label.add_theme_color_override("font_color", GREEN if s <= 560 else RED))
-	content.add_child(_label("Personality", 30, GOLD))
-	content.add_child(_label("Temper and low discipline mean fouls and drug temptation. Confidence lifts morale. Loyalty keeps brothers apart.", 22, DIM))
+	_section("Personality", "Temper and low discipline mean fouls and PED temptation.")
 	for k in Sim.PERSONALITY:
 		var key: String = k
 		_slider_row(key.capitalize(), 0, 100, int(create_state.personality[key]),
@@ -1162,31 +1241,29 @@ func _screen_create() -> void:
 		autosave()
 		sel_boxer = b.id; screen = "boxer"; refresh(), Color(0.16, 0.35, 0.20)))
 
-func _option_row(title: String, options: Array, selected: int, cb: Callable) -> void:
-	var box = VBoxContainer.new()
-	box.add_theme_constant_override("separation", 4)
-	box.add_child(_label(title, 24, DIM))
+func _option_row(title: String, options: Array, selected: int, cb: Callable, parent: Container = null) -> void:
+	var row = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var lab = _label(title, 23, DIM)
+	lab.custom_minimum_size.x = 196
+	lab.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	lab.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(lab)
 	var ob = OptionButton.new()
-	ob.custom_minimum_size = Vector2(0, 88)
+	ob.custom_minimum_size = Vector2(0, 68)
 	ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ob.clip_text = true
 	ob.fit_to_longest_item = false
 	ob.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	ob.add_theme_font_size_override("font_size", 29)
-	ob.get_popup().add_theme_font_size_override("font_size", 29)
-	var osb = StyleBoxFlat.new()
-	osb.bg_color = Color(0.16, 0.16, 0.22)
-	osb.border_color = Color(0.35, 0.35, 0.45)
-	osb.set_border_width_all(2)
-	osb.set_corner_radius_all(14)
-	osb.content_margin_left = 18; osb.content_margin_right = 18
+	ob.add_theme_font_size_override("font_size", 25)
+	ob.get_popup().add_theme_font_size_override("font_size", 26)
 	for st in ["normal", "hover", "pressed", "focus"]:
-		ob.add_theme_stylebox_override(st, osb)
+		ob.add_theme_stylebox_override(st, _style(PANEL2, LINE))
 	for o in options: ob.add_item(String(o))
-	ob.selected = selected
+	ob.selected = clampi(selected, 0, maxi(0, options.size() - 1))
 	ob.item_selected.connect(cb)
-	box.add_child(ob)
-	content.add_child(box)
+	row.add_child(ob)
+	(parent if parent != null else content).add_child(row)
 
 func _slider_row(title: String, lo: float, hi: float, val: float, cb: Callable) -> void:
 	var box = VBoxContainer.new()
@@ -1195,24 +1272,24 @@ func _slider_row(title: String, lo: float, hi: float, val: float, cb: Callable) 
 	box.add_child(lab)
 	var s = HSlider.new()
 	s.min_value = lo; s.max_value = hi; s.step = 1; s.value = val
-	s.custom_minimum_size = Vector2(0, 76)
+	s.custom_minimum_size = Vector2(0, 58)
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	# Fat thumb for thumbs: 54px gold disc.
-	var img = Image.create(54, 54, false, Image.FORMAT_RGBA8)
-	for y in 54:
-		for x in 54:
-			var d = Vector2(x - 27, y - 27).length()
-			img.set_pixel(x, y, GOLD if d <= 25.0 else Color(0, 0, 0, 0))
+	var img = Image.create(44, 44, false, Image.FORMAT_RGBA8)
+	for y in 44:
+		for x in 44:
+			var d = Vector2(x - 22, y - 22).length()
+			img.set_pixel(x, y, GOLD if d <= 20.0 else Color(0, 0, 0, 0))
 	var tex = ImageTexture.create_from_image(img)
 	s.add_theme_icon_override("grabber", tex)
 	s.add_theme_icon_override("grabber_highlight", tex)
 	var track = StyleBoxFlat.new()
-	track.bg_color = Color(0.22, 0.22, 0.30)
+	track.bg_color = LINE
 	track.set_corner_radius_all(8)
 	track.content_margin_top = 8; track.content_margin_bottom = 8
 	s.add_theme_stylebox_override("slider", track)
 	var fill = StyleBoxFlat.new()
-	fill.bg_color = Color(0.55, 0.42, 0.14)
+	fill.bg_color = GOLD
 	fill.set_corner_radius_all(8)
 	fill.content_margin_top = 8; fill.content_margin_bottom = 8
 	s.add_theme_stylebox_override("grabber_area", fill)
@@ -1227,6 +1304,7 @@ func open_boxer(id: int) -> void:
 		boxer_stack.append(sel_boxer)
 	sel_boxer = id
 	screen = "boxer"
+	boxer_tab = "Overview"
 	expanded_bout = ""
 	refresh()
 
@@ -1243,351 +1321,386 @@ func _screen_boxer() -> void:
 			sel_boxer = back_id
 			expanded_bout = ""
 			refresh()))
-	content.add_child(_label(boxer_line(b), 30, GOLD))
+	var nick0 = " \"%s\"" % b.nick if b.nick != "" else ""
+	content.add_child(_label("#%d  %s %s%s" % [sim.rank_of(b), sim.flag_of(b.nation), b.name, nick0], 32, GOLD))
+	var belts0 = sim.belts_of(b)
+	var champ0 = "👑 UNDISPUTED" if sim.is_undisputed(b) else ("★ " + sim.belt_labels(belts0, b).replace(", ", "/") + " CHAMPION" if not belts0.is_empty() else ("☆ " + sim.belt_labels(b.regional_belts, b).replace(", ", "/") if not b.regional_belts.is_empty() else ""))
+	if champ0 != "":
+		content.add_child(_label(champ0, 23, GOLD))
+	var stars0 = sim.boxer_stars(b)
+	content.add_child(_chip_row([
+		["%d-%d-%d · %d KO" % [b.wins, b.losses, b.draws, b.kos], TXT],
+		["OVR %d" % sim.overall(b), GOLD],
+		["★".repeat(stars0) if stars0 > 0 else "unrated", GOLD if stars0 > 0 else DIM],
+		[Sim.DIVISIONS[int(b.div)], DIM],
+		["%s · %d" % [b.nation, b.age], DIM]]))
+	_segmented(["Overview", "Record", "Attrs", "Career"],
+		["Overview", "Record", "Attrs", "Career"].find(boxer_tab),
+		func(i: int) -> void: boxer_tab = ["Overview", "Record", "Attrs", "Career"][i]; refresh())
 	var lb = float(b.weight_kg) * 2.20462
 	var stones = int(lb) / 14
 	var lbs = int(round(lb)) % 14
 	var height_in = float(b.height_cm) / 2.54
 	var feet = int(height_in) / 12
 	var inches = height_in - float(feet * 12)
-	content.add_child(_label("🗺️ %s circuit • Home region: %s • Circuit wins: %d%s" % [sim.circuit_label(b), String(b.get("region", sim.region_of(String(b.nation)))), int(b.get("circuit_wins", 0)), " • 🏆 Circuit champion" if not sim.regional_champion(int(b.div), String(b.get("region", ""))).is_empty() and int(sim.regional_champion(int(b.div), String(b.get("region", ""))).id) == int(b.id) else ""], 24, GOLD))
-	content.add_child(_label("%s • Age %d (peak %d) • Potential %d\nDominant hand: %s • Weight %d st. %d lb. (%d lb.)\nHeight %d' %.1f\" • Reach %.1f\"\nFitness %d%% • Morale %d%% • Commitment %d%% • Appeal %d%%" % [
-		Sim.DIVISIONS[b.div], b.age, b.peak_age, b.potential, String(b.dominant_hand),
-		stones, lbs, int(round(lb)), feet, inches, float(b.reach_cm) / 2.54,
-		b.fitness, b.morale, int(b.commitment), b.appeal], 24, DIM))
-	var amv = _panel()
-	amv.add_child(_label("🎓 Amateur pedigree", 26, GOLD))
-	amv.add_child(_label("%s • %d amateur title(s) • Pedigree %d/100%s
-Damage load: %d • Training injuries: %d%s%s" % [
-		sim.amateur_label(b), int(b.get("am_titles", 0)), int(b.get("pedigree", 0)),
-		" • ⭐ ELITE AMATEUR — bigger fights sooner, 10-bout title rule still applies" if sim.is_elite_amateur(b) else "",
-		int(b.get("damage", 0.0)), int(b.get("training_injuries", 0)),
-		" • 👋 Farewell fight agreed" if bool(b.get("farewell", false)) else "",
-		" • 🏥 " + String(b.get("forced_retirement", "")) if String(b.get("forced_retirement", "")) != "" else ""], 23,
-		GOLD if sim.is_elite_amateur(b) else TXT))
-	if int(b.get("unavailable_weeks", 0)) > 0:
-		content.add_child(_label("⚖️ Unavailable through outside-life trouble: %d weeks." % int(b.unavailable_weeks), 25, RED))
-	var ev = _panel()
-	ev.add_child(_label("Career earnings", 26, GOLD))
-	ev.add_child(_label("Current year: %s\nPrevious year: %s\nCareer total: %s" % [
-		money_str(int(b.earnings_year)), money_str(int(b.earnings_prev)), money_str(int(b.earnings))], 23))
-	var acc = sim.accolades_of(b)
-	if not acc.is_empty():
-		var av = _panel()
-		av.add_child(_label("Professional accolades", 26, GOLD))
-		for a_line in acc:
-			av.add_child(_label("• " + String(a_line), 23, GOLD))
-	if int(b.banned_weeks) > 0:
-		content.add_child(_label("🚫 Serving a drug ban: %d weeks left. Tests passed: %d" % [int(b.banned_weeks), int(b.tests_passed)], 25, RED))
-	var prom = sim.promoter_of(b)
-	if not prom.is_empty():
-		content.add_child(_label("🎩 Promoter: %s (%s) • contract %d wks left • corruption %d%%" % [prom.name, String(prom.get("company", prom.nick)), int(b.get("contract_weeks", 0)), int(prom.corruption)], 23, DIM))
-	elif sim.is_free_agent(b):
-		content.add_child(_label("🆓 FREE AGENT — no promoter. Sign him before someone else does.", 24, GOLD))
-	elif b.mine:
-		content.add_child(_label("📄 Your contract: %d weeks left." % int(b.get("contract_weeks", 0)), 23, DIM))
-	var my_bout = sim.booked_bout_of(b)
-	if not my_bout.is_empty():
-		var bopp = sim.by_id(int(my_bout.b) if int(my_bout.a) == int(b.id) else int(my_bout.a))
-		var due_in = int(my_bout.week_abs) - sim.abs_week()
-		var bv2 = _panel()
-		bv2.add_child(_label("📅 BOOKED — %s\nvs %s %s • %d rounds • %s\n%s" % [
-			String(my_bout.kind), sim.flag_of(bopp.nation) if not bopp.is_empty() else "", bopp.name if not bopp.is_empty() else "TBA",
-			int(my_bout.rounds), String(my_bout.venue),
-			"🔔 FIGHT WEEK — step into the ring!" if due_in <= 0 else "Fight in %d week(s). Camp training is doubled." % due_in], 25, GOLD))
-		if b.mine and due_in <= 0 and not bopp.is_empty():
-			var oid2: int = bopp.id
-			bv2.add_child(_button("🔔 FIGHT NOW vs %s" % bopp.name, func() -> void:
-				_start_booked_fight(b.id, oid2), Color(0.45, 0.16, 0.16)))
-	if int(b.brother_id) != -1:
-		var bro = sim.by_id(int(b.brother_id))
-		if not bro.is_empty():
-			var bv = _panel()
-			bv.add_child(_label("👬 Brother: %s %s\n%s • #%d • %d-%d-%d" % [sim.flag_of(bro.nation), bro.name,
-				Sim.DIVISIONS[bro.div], sim.rank_of(bro), bro.wins, bro.losses, bro.draws], 24, GOLD))
-			var bid: int = bro.id
-			bv.add_child(_button("View brother", func() -> void: sel_boxer = bid; refresh()))
-	var v = _panel()
-	v.add_child(_label("Attributes (arrows = recent change)", 26, GOLD))
-	var agrid = GridContainer.new()
-	agrid.columns = 2
-	agrid.add_theme_constant_override("h_separation", 10)
-	agrid.add_theme_constant_override("v_separation", 10)
-	v.add_child(agrid)
-	var display_attrs = ["stamina", "dexterity", "agility", "reflexes", "hand_speed", "strength",
-		"toughness", "footwork", "cunning", "guarding", "jab", "cross", "hook", "uppercut",
-		"power", "speed", "chin", "defence", "ring_iq", "aggression"]
-	for k in display_attrs:
-		var val: int = int(b.attrs.get(k, 50))
-		var delta = int(b.attr_delta.get(k, 0))
-		var arrow = ""
-		if delta > 0: arrow = " ⬆%d" % delta
-		elif delta < 0: arrow = " ⬇%d" % absi(delta)
-		_stat_chip(agrid, k.capitalize().replace("_", " ") + arrow, val)
-	var pv = _panel()
-	pv.add_child(_label("Personality", 26, GOLD))
-	var pgrid = GridContainer.new()
-	pgrid.columns = 2
-	pgrid.add_theme_constant_override("h_separation", 10)
-	pgrid.add_theme_constant_override("v_separation", 10)
-	pv.add_child(pgrid)
-	for k in Sim.PERSONALITY:
-		_stat_chip(pgrid, k.capitalize(), int(b.personality[k]), "")
-	# opinions of past opponents
-	if not b.opinions.is_empty():
-		var ov2 = _panel()
-		ov2.add_child(_label("Opinions of fighters he has faced", 26, GOLD))
-		var shown = 0
-		for key in b.opinions.keys():
-			var opp = sim.by_id(int(key))
-			if opp.is_empty(): continue
-			var val = int(b.opinions[key])
-			ov2.add_child(_label("%s %s — %s" % [sim.flag_of(opp.nation), opp.name,
-				String(Sim.OPINION_LABELS.get(val, "Indifferent"))], 23,
-				GREEN if val > 0 else (RED if val < 0 else DIM)))
-			shown += 1
-			if shown >= 12: break
-	# full record, BoxRec table: date | opponent | opp w-l-d | badge | rounds
-	var rv = _panel()
-	rv.add_child(_label("Box-Pro %d Bouts — %dW-%dL-%dD-%dNC (%d KO)%s" % [
-		int(b.wins) + int(b.losses) + int(b.draws) + int(b.ncs), b.wins, b.losses, b.draws, int(b.ncs), b.kos,
-		" • 📊 %s" % (("%d BoxRec pts" % int(round(sim.boxrec_points(b)))) if sim.is_rated(b) else "unrated") if sim.boxrec_ratings() else ""], 27, GOLD))
-	var hist: Array = b.history.duplicate()
-	hist.reverse()
-	if hist.is_empty():
-		rv.add_child(_label("No professional bouts yet.", 23, DIM))
-	else:
-		var head = HBoxContainer.new()
-		head.add_theme_constant_override("separation", 5)
-		for col in [["date", 88], ["opponent", 150], ["w-l-d", 78], ["result", 92], ["rounds", 54]]:
-			var hl = _label(String(col[0]), 21, DIM)
-			hl.custom_minimum_size.x = int(col[1])
-			head.add_child(hl)
-		rv.add_child(head)
-	for hi in mini(60, hist.size()):
-		var h: Dictionary = hist[hi]
-		var row_key = "%d:%d" % [int(b.id), hi]
-		var row = HBoxContainer.new()
-		row.add_theme_constant_override("separation", 5)
-		var date_l = _label("%d-w%02d" % [int(h.year), int(h.week)], 21, TXT)
-		date_l.autowrap_mode = TextServer.AUTOWRAP_OFF
-		date_l.custom_minimum_size.x = 88
-		row.add_child(date_l)
-		var opp_flag = (sim.flag_of(String(h.opp_nation)) + " ") if h.has("opp_nation") else ""
-		var opp_text = opp_flag + String(h.opp_name) + (" ★" if bool(h.get("title", false)) else "")
-		var linked = sim.resolve_record_opponent(h, int(b.id))
-		if not linked.is_empty():
-			var lid: int = int(linked.id)
-			var opp_btn = _button(opp_text + " ›", func() -> void: open_boxer(lid), Color(0.13, 0.16, 0.24))
-			opp_btn.custom_minimum_size = Vector2(150, 52)
-			opp_btn.add_theme_font_size_override("font_size", 24)
-			opp_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			row.add_child(opp_btn)
-		else:
-			var opp_l = _label(opp_text, 23, DIM) # invented seeded name: greyed, no page to open
-			opp_l.custom_minimum_size.x = 150
-			opp_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			opp_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			row.add_child(opp_l)
-		var wld = HBoxContainer.new()
-		wld.add_theme_constant_override("separation", 4)
-		wld.custom_minimum_size.x = 78
-		wld.add_child(_label(str(int(h.get("opp_w", 0))), 23, GREEN))
-		wld.add_child(_label(str(int(h.get("opp_l", 0))), 23, RED))
-		wld.add_child(_label(str(int(h.get("opp_d", 0))), 23, Color(0.45, 0.65, 1.0)))
-		row.add_child(wld)
-		var badge_btn = _button(Sim.result_badge(h), func() -> void:
-			expanded_bout = "" if expanded_bout == row_key else row_key
-			refresh(),
-			Color(0.10, 0.45, 0.16) if String(h.result) == "W" else (Color(0.55, 0.12, 0.12) if String(h.result) == "L" else Color(0.30, 0.30, 0.34)))
-		badge_btn.custom_minimum_size = Vector2(92, 52)
-		badge_btn.add_theme_font_size_override("font_size", 21)
-		badge_btn.autowrap_mode = TextServer.AUTOWRAP_OFF
-		row.add_child(badge_btn)
-		var rounds_l = _label("%d/%d" % [int(h.round), int(h.get("rounds_total", h.round))], 22, TXT)
-		rounds_l.autowrap_mode = TextServer.AUTOWRAP_OFF
-		rounds_l.custom_minimum_size.x = 54
-		row.add_child(rounds_l)
-		var chev = _button("+" if expanded_bout != row_key else "–", func() -> void:
-			expanded_bout = "" if expanded_bout == row_key else row_key
-			refresh())
-		chev.custom_minimum_size = Vector2(40, 52)
-		row.add_child(chev)
-		rv.add_child(row)
-		if expanded_bout == row_key:
-			var belts_h: Array = h.get("belts", [])
-			var detail = "%s • %s" % [String(h.get("div", "")), String(h.method)]
-			if not belts_h.is_empty(): detail += "\n🏆 For the %s title(s)" % ", ".join(belts_h)
-			if String(h.get("venue", "")) != "": detail += "\n🏟️ %s" % String(h.venue)
-			if String(h.get("scores", "")) != "": detail += "\n🧑‍⚖️ Judges: %s" % String(h.scores)
-			if String(h.get("referee", "")) != "": detail += " • Referee %s" % String(h.referee)
-			if int(h.get("purse", 0)) > 0: detail += "\n💰 Purse %s" % money_str(int(h.purse))
-			if int(h.get("stars", 0)) > 0:
-				detail += "\n%s bout" % sim.stars_text(int(h.stars))
-				var prev = int(h.get("stars_preview", h.get("stars", 0)))
-				if prev != int(h.stars): detail += " (billed %s, re-rated after the fight)" % sim.stars_text(prev)
-			detail += "\nOpponent record on the night: %d-%d-%d" % [int(h.get("opp_w", 0)), int(h.get("opp_l", 0)), int(h.get("opp_d", 0))]
-			rv.add_child(_label(detail, 22, DIM))
-	if b.mine:
-		content.add_child(_label("Training focus (applies each week)", 26, GOLD))
-		var grid = GridContainer.new(); grid.columns = 2
-		grid.add_theme_constant_override("h_separation", 10)
-		grid.add_theme_constant_override("v_separation", 10)
-		content.add_child(grid)
-		for t in Sim.TRAINING:
-			var tt: String = t
-			var btn = _button(t, func() -> void: b.training = tt; autosave(); refresh(),
-				Color(0.35, 0.28, 0.10) if b.training == t else PANEL)
-			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			grid.add_child(btn)
-		content.add_child(_label("🍽️ Diet plan", 26, GOLD))
-		var dinfo = sim.diet_info(String(b.diet))
-		content.add_child(_label("Current: %s — %s/week. %s" % [b.diet, money_str(int(dinfo.cost)), String(dinfo.desc)], 23, DIM))
-		var dgrid = GridContainer.new(); dgrid.columns = 2
-		dgrid.add_theme_constant_override("h_separation", 10)
-		dgrid.add_theme_constant_override("v_separation", 10)
-		content.add_child(dgrid)
-		for dname in Sim.DIETS:
-			var dd: String = dname
-			var dbtn = _button("%s\n%s/wk" % [dname, money_str(int(sim.diet_info(dname).cost))],
-				func() -> void:
-					b.diet = dd
-					sim.add_news("%s switches to the %s diet." % [b.name, dd])
-					autosave(); refresh(),
-				Color(0.35, 0.28, 0.10) if b.diet == dname else PANEL)
-			dbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			dgrid.add_child(dbtn)
-		# PED risk button
-		if bool(b.ped_using):
-			content.add_child(_label("💉 He is on a PED cycle (week %d). Boosted power and stamina. Every test is a coin flip with his career." % int(b.ped_weeks), 24, RED))
-			content.add_child(_button("Stop the PED cycle", func() -> void:
-				b.ped_using = false; b.ped_weeks = 0; autosave(); refresh(), Color(0.16, 0.35, 0.20)))
-		elif int(b.banned_weeks) == 0:
-			content.add_child(_button("💉 Put him on PEDs (risky)", func() -> void:
-				b.ped_using = true; b.ped_weeks = 0
-				sim.add_news("Whispers in the gym about %s's sudden gains..." % b.name)
-				autosave(); refresh(), Color(0.40, 0.16, 0.16)))
-		content.add_child(_label("Challenge an opponent", 28, GOLD))
-		if not sim.available(b):
-			content.add_child(_label("Unavailable: %s. Advance weeks." % sim.unavailable_reason(b), 24, RED))
-		else:
-			var r = sim.rankings(b.div)
-			for opp in r:
-				if opp.id == b.id or opp.mine: continue
-				var check = sim.challenge_check(b, opp)
-				var orank = sim.rank_of(opp)
-				# Show the ladder around him plus champions, with reasons when blocked.
-				if absi(orank - sim.rank_of(b)) > 16 and not sim.is_champion(opp): continue
-				var ov = _panel()
-				ov.add_child(_label(boxer_line(opp), 23, GOLD if sim.is_champion(opp) else TXT))
-				var op = sim.opinion_of(b, opp.id)
-				var op_text = ""
-				if int(b.brother_id) == opp.id: op_text = "👬 His brother. "
-				elif op <= -1: op_text = "🔥 Grudge rematch, bigger purse. "
-				elif op >= 1: op_text = "🤝 Mutual respect. "
-				if sim.is_undefeated(b) and sim.is_undefeated(opp): op_text += "🔥 Undefeated vs undefeated! "
-				var stakes = sim.stakes_for(b, opp)
-				var stake_label = "%d rounds • %s" % [sim.rounds_for(b, opp, stakes), String(check.get("kind", "Bout"))]
-				if not stakes.is_empty():
-					stake_label = "%d rounds for the %s %s title(s)" % [sim.rounds_for(b, opp, stakes), sim.belt_labels(stakes, opp), Sim.DIVISIONS[b.div]]
-				ov.add_child(_label("%sPurse %s • %s • %s bout%s" % [op_text, money_str(sim.purse_for(b, opp)), stake_label, sim.stars_text(sim.bout_stars(b, opp)),
-					" • opp %s" % (("%d pts" % int(round(sim.boxrec_points(opp)))) if sim.is_rated(opp) else "unrated") if sim.boxrec_ratings() else ""], 22, DIM))
-				if bool(check.ok):
-					var oid: int = opp.id
-					var weeks_ahead = 6 if not stakes.is_empty() else 4
-					ov.add_child(_button("📅 Book fight vs %s (in %d wks)" % [opp.name, weeks_ahead], func() -> void:
-						var bout = sim.book_bout(sim.by_id(b.id), sim.by_id(oid), weeks_ahead)
-						if bout.is_empty(): sim.add_news("Booking refused by the sanctioning bodies.")
-						autosave(); refresh(), Color(0.40, 0.16, 0.16)))
-				else:
-					ov.add_child(_label(String(check.reason), 22, RED))
-			# Cross-division superfight + weight move
-			content.add_child(_label("⚖️ Weight & superfights", 28, GOLD))
-			content.add_child(_label("Former/current champions can cross divisions to challenge a champion there. It takes promoter money: check Promoters for offers, or pay the sanctioning fee yourself.", 22, DIM))
-			var mv = GridContainer.new(); mv.columns = 2
-			mv.add_theme_constant_override("h_separation", 10)
-			mv.add_theme_constant_override("v_separation", 10)
-			content.add_child(mv)
-			if int(b.div) > 0:
-				var down_btn = _button("⬇ Move down to %s" % Sim.DIVISIONS[int(b.div) - 1], func() -> void:
-					sim.move_division(b, int(b.div) - 1, "your call"); autosave(); refresh())
-				down_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				mv.add_child(down_btn)
-			if int(b.div) < Sim.DIVISIONS.size() - 1:
-				var up_btn = _button("⬆ Move up to %s" % Sim.DIVISIONS[int(b.div) + 1], func() -> void:
-					sim.move_division(b, int(b.div) + 1, "your call"); autosave(); refresh())
-				up_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				mv.add_child(up_btn)
-			for d in [int(b.div) - 1, int(b.div) + 1]:
-				if d < 0 or d >= Sim.DIVISIONS.size(): continue
-				for body in sim.bodies():
-					var holder = sim.by_id(sim.champion_of(d, body))
-					if holder.is_empty() or holder.mine: continue
-					var sv = _panel()
-					sv.add_child(_label("👑 %s champion: %s %s (%s)\n%d-%d-%d (%d KO)" % [Sim.DIVISIONS[d], sim.flag_of(holder.nation), holder.name, sim.belt_label(body, holder), holder.wins, holder.losses, holder.draws, holder.kos], 23, GOLD))
-					var fee = 250000 + sim.purse_for(b, holder) * 2
-					var worthy = sim.is_champion(b) or not b.undisputed_divs.is_empty() or bool(b.get("former_champion", false))
-					if not worthy:
-						sv.add_child(_label("Only current/former champions get cross-division title shots. Win a belt first.", 22, RED))
-					elif int(holder.booked_bout) != -1:
-						sv.add_child(_label(sim.unavailable_reason(holder), 22, RED))
-					else:
-						var hid: int = holder.id
-						sv.add_child(_button("🎩 SUPERFIGHT vs %s — fee %s" % [holder.name, money_str(fee)], func() -> void:
-							if sim.money < fee:
-								sim.add_news("Not enough money for the superfight fee. Rich promoters may offer it instead.")
-							else:
-								sim.money -= fee
-								sim.book_bout(sim.by_id(b.id), sim.by_id(hid), 8, "SUPERFIGHT", 5.0, -1, true)
-							autosave(); refresh(), Color(0.40, 0.30, 0.10)))
-					break
-		content.add_child(_label("👋 Retirement", 26, GOLD))
-		content.add_child(_label("Recommend he hangs them up. Age, form, damage, injuries, money and pride all count. He can refuse.", 22, DIM))
-		content.add_child(_button("Recommend retirement", func() -> void:
-			var r = sim.recommend_retirement(b, false)
-			sim.add_news(String(r.msg))
-			autosave(); refresh(), Color(0.35, 0.28, 0.10)))
-		content.add_child(_button("Recommend retirement after a farewell fight", func() -> void:
-			var r2 = sim.recommend_retirement(b, true)
-			sim.add_news(String(r2.msg))
-			autosave(); refresh(), Color(0.35, 0.28, 0.10)))
-		content.add_child(_button("📄 Renew contract (2 years, %s)" % money_str(sim.signing_fee(b) / 2), func() -> void:
-			var cost = sim.signing_fee(b) / 2
-			if sim.money >= cost:
-				sim.money -= cost; b.contract_weeks = 104; b.morale = clampi(int(b.morale) + 6, 0, 100)
-				sim.add_news("📄 %s renews with %s for two years (%s)." % [b.name, sim.gym_name, money_str(cost)])
-			else:
-				sim.add_news("Not enough money to renew %s." % b.name)
-			autosave(); refresh(), Color(0.16, 0.35, 0.20)))
-		content.add_child(_button("Release from stable", func() -> void:
-			sim.release_to_free_agency(b, "released by %s" % sim.gym_name)
-			autosave(); screen = "stable"; refresh(), Color(0.35, 0.16, 0.16)))
-	else:
-		var fee = sim.signing_fee(b)
+	if boxer_tab == "Overview":
+		content.add_child(_label("🗺️ %s circuit • Home region: %s • Circuit wins: %d%s" % [sim.circuit_label(b), String(b.get("region", sim.region_of(String(b.nation)))), int(b.get("circuit_wins", 0)), " • 🏆 Circuit champion" if not sim.regional_champion(int(b.div), String(b.get("region", ""))).is_empty() and int(sim.regional_champion(int(b.div), String(b.get("region", ""))).id) == int(b.id) else ""], 24, GOLD))
+		content.add_child(_label("%s • Age %d (peak %d) • Potential %d\nDominant hand: %s • Weight %d st. %d lb. (%d lb.)\nHeight %d' %.1f\" • Reach %.1f\"\nFitness %d%% • Morale %d%% • Commitment %d%% • Appeal %d%%" % [
+			Sim.DIVISIONS[b.div], b.age, b.peak_age, b.potential, String(b.dominant_hand),
+			stones, lbs, int(round(lb)), feet, inches, float(b.reach_cm) / 2.54,
+			b.fitness, b.morale, int(b.commitment), b.appeal], 24, DIM))
+		var amv = _panel()
+		amv.add_child(_label("🎓 Amateur pedigree", 26, GOLD))
+		amv.add_child(_label("%s • %d amateur title(s) • Pedigree %d/100%s
+	Damage load: %d • Training injuries: %d%s%s" % [
+			sim.amateur_label(b), int(b.get("am_titles", 0)), int(b.get("pedigree", 0)),
+			" • ⭐ ELITE AMATEUR — bigger fights sooner, 10-bout title rule still applies" if sim.is_elite_amateur(b) else "",
+			int(b.get("damage", 0.0)), int(b.get("training_injuries", 0)),
+			" • 👋 Farewell fight agreed" if bool(b.get("farewell", false)) else "",
+			" • 🏥 " + String(b.get("forced_retirement", "")) if String(b.get("forced_retirement", "")) != "" else ""], 23,
+			GOLD if sim.is_elite_amateur(b) else TXT))
+		if int(b.get("unavailable_weeks", 0)) > 0:
+			content.add_child(_label("⚖️ Unavailable through outside-life trouble: %d weeks." % int(b.unavailable_weeks), 25, RED))
+		var ev = _panel()
+		ev.add_child(_label("Career earnings", 26, GOLD))
+		ev.add_child(_label("Current year: %s\nPrevious year: %s\nCareer total: %s" % [
+			money_str(int(b.earnings_year)), money_str(int(b.earnings_prev)), money_str(int(b.earnings))], 23))
+		var acc = sim.accolades_of(b)
+		if not acc.is_empty():
+			var av = _panel()
+			av.add_child(_label("Professional accolades", 26, GOLD))
+			for a_line in acc:
+				av.add_child(_label("• " + String(a_line), 23, GOLD))
 		if int(b.banned_weeks) > 0:
-			content.add_child(_label("Serving a drug ban. Nobody signs him until it ends.", 24, RED))
-		elif sim.is_free_agent(b) or sim.rank_of(b) >= 18:
-			content.add_child(_button("✍️ Sign %s for %s%s" % [b.name, money_str(fee), " (free agent)" if sim.is_free_agent(b) else " (promoter buyout)"], func() -> void:
-				if not sim.sign_boxer(b):
-					sim.add_news("Not enough money to sign %s." % b.name); screen = "news"
-				autosave(); refresh(),
-				Color(0.16, 0.35, 0.20)))
+			content.add_child(_label("🚫 Serving a drug ban: %d weeks left. Tests passed: %d" % [int(b.banned_weeks), int(b.tests_passed)], 25, RED))
+		var prom = sim.promoter_of(b)
+		if not prom.is_empty():
+			content.add_child(_label("🎩 Promoter: %s (%s) • contract %d wks left • corruption %d%%" % [prom.name, String(prom.get("company", prom.nick)), int(b.get("contract_weeks", 0)), int(prom.corruption)], 23, DIM))
+		elif sim.is_free_agent(b):
+			content.add_child(_label("🆓 FREE AGENT — no promoter. Sign him before someone else does.", 24, GOLD))
+		elif b.mine:
+			content.add_child(_label("📄 Your contract: %d weeks left." % int(b.get("contract_weeks", 0)), 23, DIM))
+		var my_bout = sim.booked_bout_of(b)
+		if not my_bout.is_empty():
+			var bopp = sim.by_id(int(my_bout.b) if int(my_bout.a) == int(b.id) else int(my_bout.a))
+			var due_in = int(my_bout.week_abs) - sim.abs_week()
+			var bv2 = _panel()
+			bv2.add_child(_label("📅 BOOKED — %s\nvs %s %s • %d rounds • %s\n%s" % [
+				String(my_bout.kind), sim.flag_of(bopp.nation) if not bopp.is_empty() else "", bopp.name if not bopp.is_empty() else "TBA",
+				int(my_bout.rounds), String(my_bout.venue),
+				"🔔 FIGHT WEEK — step into the ring!" if due_in <= 0 else "Fight in %d week(s). Camp training is doubled." % due_in], 25, GOLD))
+			if b.mine and due_in <= 0 and not bopp.is_empty():
+				var oid2: int = bopp.id
+				bv2.add_child(_button("🔔 FIGHT NOW vs %s" % bopp.name, func() -> void:
+					_start_booked_fight(b.id, oid2), Color(0.45, 0.16, 0.16)))
+		if int(b.brother_id) != -1:
+			var bro = sim.by_id(int(b.brother_id))
+			if not bro.is_empty():
+				var bv = _panel()
+				bv.add_child(_label("👬 Brother: %s %s\n%s • #%d • %d-%d-%d" % [sim.flag_of(bro.nation), bro.name,
+					Sim.DIVISIONS[bro.div], sim.rank_of(bro), bro.wins, bro.losses, bro.draws], 24, GOLD))
+				var bid: int = bro.id
+				bv.add_child(_button("View brother", func() -> void: sel_boxer = bid; refresh()))
+	if boxer_tab == "Attributes":
+		var v = _panel()
+		v.add_child(_label("Attributes (arrows = recent change)", 26, GOLD))
+		var agrid = GridContainer.new()
+		agrid.columns = 2
+		agrid.add_theme_constant_override("h_separation", 10)
+		agrid.add_theme_constant_override("v_separation", 10)
+		v.add_child(agrid)
+		var display_attrs = ["stamina", "dexterity", "agility", "reflexes", "hand_speed", "strength",
+			"toughness", "footwork", "cunning", "guarding", "jab", "cross", "hook", "uppercut",
+			"power", "speed", "chin", "defence", "ring_iq", "aggression"]
+		for k in display_attrs:
+			var val: int = int(b.attrs.get(k, 50))
+			var delta = int(b.attr_delta.get(k, 0))
+			var arrow = ""
+			if delta > 0: arrow = " ⬆%d" % delta
+			elif delta < 0: arrow = " ⬇%d" % absi(delta)
+			_stat_chip(agrid, k.capitalize().replace("_", " ") + arrow, val)
+		var pv = _panel()
+		pv.add_child(_label("Personality", 26, GOLD))
+		var pgrid = GridContainer.new()
+		pgrid.columns = 2
+		pgrid.add_theme_constant_override("h_separation", 10)
+		pgrid.add_theme_constant_override("v_separation", 10)
+		pv.add_child(pgrid)
+		for k in Sim.PERSONALITY:
+			_stat_chip(pgrid, k.capitalize(), int(b.personality[k]), "")
+		# opinions of past opponents
+		if not b.opinions.is_empty():
+			var ov2 = _panel()
+			ov2.add_child(_label("Opinions of fighters he has faced", 26, GOLD))
+			var shown = 0
+			for key in b.opinions.keys():
+				var opp = sim.by_id(int(key))
+				if opp.is_empty(): continue
+				var val = int(b.opinions[key])
+				ov2.add_child(_label("%s %s — %s" % [sim.flag_of(opp.nation), opp.name,
+					String(Sim.OPINION_LABELS.get(val, "Indifferent"))], 23,
+					GREEN if val > 0 else (RED if val < 0 else DIM)))
+				shown += 1
+				if shown >= 12: break
+	if boxer_tab == "Record":
+		# full record, BoxRec table: date | opponent | opp w-l-d | badge | rounds
+		var rv = _panel()
+		rv.add_child(_label("Box-Pro %d Bouts — %dW-%dL-%dD-%dNC (%d KO)%s" % [
+			int(b.wins) + int(b.losses) + int(b.draws) + int(b.ncs), b.wins, b.losses, b.draws, int(b.ncs), b.kos,
+			" • 📊 %s" % (("%d BoxRec pts" % int(round(sim.boxrec_points(b)))) if sim.is_rated(b) else "unrated") if sim.boxrec_ratings() else ""], 27, GOLD))
+		var hist: Array = b.history.duplicate()
+		hist.reverse()
+		if hist.is_empty():
+			rv.add_child(_label("No professional bouts yet.", 23, DIM))
 		else:
-			content.add_child(_label("Under a promoter contract and too highly ranked to buy out. Wait for his deal to expire, or beat him to take his place.", 24, DIM))
-	_v3_boxer_panel(b)
-	if sim.is_sandbox():
-		_sandbox_boxer_panel(b)
+			var head = HBoxContainer.new()
+			head.add_theme_constant_override("separation", 5)
+			for col in [["date", 84], ["opponent", 190], ["w-l-d", 72], ["result", 104], ["rnd", 52]]:
+				var hl = _label(String(col[0]), 21, DIM)
+				hl.custom_minimum_size.x = int(col[1])
+				head.add_child(hl)
+			rv.add_child(head)
+		for hi in mini(60, hist.size()):
+			var h: Dictionary = hist[hi]
+			var row_key = "%d:%d" % [int(b.id), hi]
+			var row = HBoxContainer.new()
+			row.add_theme_constant_override("separation", 5)
+			var date_l = _label("%d-w%02d" % [int(h.year), int(h.week)], 21, TXT)
+			date_l.autowrap_mode = TextServer.AUTOWRAP_OFF
+			date_l.custom_minimum_size.x = 84
+			date_l.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			row.add_child(date_l)
+			var opp_flag = (sim.flag_of(String(h.opp_nation)) + " ") if h.has("opp_nation") else ""
+			var opp_text = opp_flag + String(h.opp_name) + (" ★" if bool(h.get("title", false)) else "")
+			var linked = sim.resolve_record_opponent(h, int(b.id))
+			if not linked.is_empty():
+				var lid: int = int(linked.id)
+				var opp_btn = _button(opp_text + " ›", func() -> void: open_boxer(lid), Color(0.13, 0.16, 0.24))
+				opp_btn.custom_minimum_size = Vector2(170, 60)
+				opp_btn.size_flags_stretch_ratio = 3.0
+				opp_btn.autowrap_mode = TextServer.AUTOWRAP_OFF
+				opp_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+				opp_btn.add_theme_font_size_override("font_size", 22)
+				opp_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+				row.add_child(opp_btn)
+			else:
+				var opp_l = _label(opp_text, 23, DIM) # invented seeded name: greyed, no page to open
+				opp_l.custom_minimum_size.x = 170
+				opp_l.size_flags_stretch_ratio = 3.0
+				opp_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				opp_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				row.add_child(opp_l)
+			var wld = HBoxContainer.new()
+			wld.add_theme_constant_override("separation", 3)
+			wld.custom_minimum_size.x = 72
+			wld.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			for pair in [[int(h.get("opp_w", 0)), GREEN], [int(h.get("opp_l", 0)), RED], [int(h.get("opp_d", 0)), Color(0.45, 0.65, 1.0)]]:
+				var wl = _label(str(pair[0]), 21, pair[1])
+				wl.autowrap_mode = TextServer.AUTOWRAP_OFF
+				wl.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+				wld.add_child(wl)
+			row.add_child(wld)
+			var badge_btn = _button(Sim.result_badge(h), func() -> void:
+				expanded_bout = "" if expanded_bout == row_key else row_key
+				refresh(),
+				Color(0.10, 0.45, 0.16) if String(h.result) == "W" else (Color(0.55, 0.12, 0.12) if String(h.result) == "L" else Color(0.30, 0.30, 0.34)))
+			badge_btn.custom_minimum_size = Vector2(104, 60)
+			badge_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			badge_btn.add_theme_font_size_override("font_size", 20)
+			for st in ["normal", "hover", "pressed"]:
+				var bsb = badge_btn.get_theme_stylebox(st).duplicate() as StyleBoxFlat
+				bsb.content_margin_left = 4; bsb.content_margin_right = 4
+				badge_btn.add_theme_stylebox_override(st, bsb)
+			badge_btn.autowrap_mode = TextServer.AUTOWRAP_OFF
+			row.add_child(badge_btn)
+			var rounds_l = _label("%d/%d" % [int(h.round), int(h.get("rounds_total", h.round))], 22, TXT)
+			rounds_l.autowrap_mode = TextServer.AUTOWRAP_OFF
+			rounds_l.custom_minimum_size.x = 52
+			rounds_l.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			row.add_child(rounds_l)
+			var chev = _button("+" if expanded_bout != row_key else "–", func() -> void:
+				expanded_bout = "" if expanded_bout == row_key else row_key
+				refresh())
+			chev.custom_minimum_size = Vector2(44, 60)
+			chev.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			row.add_child(chev)
+			rv.add_child(row)
+			if expanded_bout == row_key:
+				var belts_h: Array = h.get("belts", [])
+				var detail = "%s • %s" % [String(h.get("div", "")), String(h.method)]
+				if not belts_h.is_empty(): detail += "\n🏆 For the %s title(s)" % ", ".join(belts_h)
+				if String(h.get("venue", "")) != "": detail += "\n🏟️ %s" % String(h.venue)
+				if String(h.get("scores", "")) != "": detail += "\n🧑‍⚖️ Judges: %s" % String(h.scores)
+				if String(h.get("referee", "")) != "": detail += " • Referee %s" % String(h.referee)
+				if int(h.get("purse", 0)) > 0: detail += "\n💰 Purse %s" % money_str(int(h.purse))
+				if int(h.get("stars", 0)) > 0:
+					detail += "\n%s bout" % sim.stars_text(int(h.stars))
+					var prev = int(h.get("stars_preview", h.get("stars", 0)))
+					if prev != int(h.stars): detail += " (billed %s, re-rated after the fight)" % sim.stars_text(prev)
+				detail += "\nOpponent record on the night: %d-%d-%d" % [int(h.get("opp_w", 0)), int(h.get("opp_l", 0)), int(h.get("opp_d", 0))]
+				rv.add_child(_label(detail, 22, DIM))
+	if boxer_tab == "Career" or (boxer_tab == "Overview" and not b.mine):
+		if b.mine:
+			content.add_child(_label("Training focus (applies each week)", 26, GOLD))
+			var grid = GridContainer.new(); grid.columns = 2
+			grid.add_theme_constant_override("h_separation", 10)
+			grid.add_theme_constant_override("v_separation", 10)
+			content.add_child(grid)
+			for t in Sim.TRAINING:
+				var tt: String = t
+				var btn = _button(t, func() -> void: b.training = tt; autosave(); refresh(),
+					Color(0.35, 0.28, 0.10) if b.training == t else PANEL)
+				btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				grid.add_child(btn)
+			content.add_child(_label("🍽️ Diet plan", 26, GOLD))
+			var dinfo = sim.diet_info(String(b.diet))
+			content.add_child(_label("Current: %s — %s/week. %s" % [b.diet, money_str(int(dinfo.cost)), String(dinfo.desc)], 23, DIM))
+			var dgrid = GridContainer.new(); dgrid.columns = 2
+			dgrid.add_theme_constant_override("h_separation", 10)
+			dgrid.add_theme_constant_override("v_separation", 10)
+			content.add_child(dgrid)
+			for dname in Sim.DIETS:
+				var dd: String = dname
+				var dbtn = _button("%s\n%s/wk" % [dname, money_str(int(sim.diet_info(dname).cost))],
+					func() -> void:
+						b.diet = dd
+						sim.add_news("%s switches to the %s diet." % [b.name, dd])
+						autosave(); refresh(),
+					Color(0.35, 0.28, 0.10) if b.diet == dname else PANEL)
+				dbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				dgrid.add_child(dbtn)
+			# PED risk button
+			if bool(b.ped_using):
+				content.add_child(_label("💉 He is on a PED cycle (week %d). Boosted power and stamina. Every test is a coin flip with his career." % int(b.ped_weeks), 24, RED))
+				content.add_child(_button("Stop the PED cycle", func() -> void:
+					b.ped_using = false; b.ped_weeks = 0; autosave(); refresh(), Color(0.16, 0.35, 0.20)))
+			elif int(b.banned_weeks) == 0:
+				content.add_child(_button("💉 Put him on PEDs (risky)", func() -> void:
+					b.ped_using = true; b.ped_weeks = 0
+					sim.add_news("Whispers in the gym about %s's sudden gains..." % b.name)
+					autosave(); refresh(), Color(0.40, 0.16, 0.16)))
+			content.add_child(_label("Challenge an opponent", 28, GOLD))
+			if not sim.available(b):
+				content.add_child(_label("Unavailable: %s. Advance weeks." % sim.unavailable_reason(b), 24, RED))
+			else:
+				var r = sim.rankings(b.div)
+				for opp in r:
+					if opp.id == b.id or opp.mine: continue
+					var check = sim.challenge_check(b, opp)
+					var orank = sim.rank_of(opp)
+					# Show the ladder around him plus champions, with reasons when blocked.
+					if absi(orank - sim.rank_of(b)) > 16 and not sim.is_champion(opp): continue
+					var ov = _panel()
+					ov.add_child(_label(boxer_line(opp), 23, GOLD if sim.is_champion(opp) else TXT))
+					var op = sim.opinion_of(b, opp.id)
+					var op_text = ""
+					if int(b.brother_id) == opp.id: op_text = "👬 His brother. "
+					elif op <= -1: op_text = "🔥 Grudge rematch, bigger purse. "
+					elif op >= 1: op_text = "🤝 Mutual respect. "
+					if sim.is_undefeated(b) and sim.is_undefeated(opp): op_text += "🔥 Undefeated vs undefeated! "
+					var stakes = sim.stakes_for(b, opp)
+					var stake_label = "%d rounds • %s" % [sim.rounds_for(b, opp, stakes), String(check.get("kind", "Bout"))]
+					if not stakes.is_empty():
+						stake_label = "%d rounds for the %s %s title(s)" % [sim.rounds_for(b, opp, stakes), sim.belt_labels(stakes, opp), Sim.DIVISIONS[b.div]]
+					ov.add_child(_label("%sPurse %s • %s • %s bout%s" % [op_text, money_str(sim.purse_for(b, opp)), stake_label, sim.stars_text(sim.bout_stars(b, opp)),
+						" • opp %s" % (("%d pts" % int(round(sim.boxrec_points(opp)))) if sim.is_rated(opp) else "unrated") if sim.boxrec_ratings() else ""], 22, DIM))
+					if bool(check.ok):
+						var oid: int = opp.id
+						var weeks_ahead = 6 if not stakes.is_empty() else 4
+						ov.add_child(_button("📅 Book fight vs %s (in %d wks)" % [opp.name, weeks_ahead], func() -> void:
+							var bout = sim.book_bout(sim.by_id(b.id), sim.by_id(oid), weeks_ahead)
+							if bout.is_empty(): sim.add_news("Booking refused by the sanctioning bodies.")
+							autosave(); refresh(), Color(0.40, 0.16, 0.16)))
+					else:
+						ov.add_child(_label(String(check.reason), 22, RED))
+				# Cross-division superfight + weight move
+				content.add_child(_label("⚖️ Weight & superfights", 28, GOLD))
+				content.add_child(_label("Former/current champions can cross divisions to challenge a champion there. It takes promoter money: check Promoters for offers, or pay the sanctioning fee yourself.", 22, DIM))
+				var mv = GridContainer.new(); mv.columns = 2
+				mv.add_theme_constant_override("h_separation", 10)
+				mv.add_theme_constant_override("v_separation", 10)
+				content.add_child(mv)
+				if int(b.div) > 0:
+					var down_btn = _button("⬇ Move down to %s" % Sim.DIVISIONS[int(b.div) - 1], func() -> void:
+						sim.move_division(b, int(b.div) - 1, "your call"); autosave(); refresh())
+					down_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					mv.add_child(down_btn)
+				if int(b.div) < Sim.DIVISIONS.size() - 1:
+					var up_btn = _button("⬆ Move up to %s" % Sim.DIVISIONS[int(b.div) + 1], func() -> void:
+						sim.move_division(b, int(b.div) + 1, "your call"); autosave(); refresh())
+					up_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					mv.add_child(up_btn)
+				for d in [int(b.div) - 1, int(b.div) + 1]:
+					if d < 0 or d >= Sim.DIVISIONS.size(): continue
+					for body in sim.bodies():
+						var holder = sim.by_id(sim.champion_of(d, body))
+						if holder.is_empty() or holder.mine: continue
+						var sv = _panel()
+						sv.add_child(_label("👑 %s champion: %s %s (%s)\n%d-%d-%d (%d KO)" % [Sim.DIVISIONS[d], sim.flag_of(holder.nation), holder.name, sim.belt_label(body, holder), holder.wins, holder.losses, holder.draws, holder.kos], 23, GOLD))
+						var fee = 250000 + sim.purse_for(b, holder) * 2
+						var worthy = sim.is_champion(b) or not b.undisputed_divs.is_empty() or bool(b.get("former_champion", false))
+						if not worthy:
+							sv.add_child(_label("Only current/former champions get cross-division title shots. Win a belt first.", 22, RED))
+						elif int(holder.booked_bout) != -1:
+							sv.add_child(_label(sim.unavailable_reason(holder), 22, RED))
+						else:
+							var hid: int = holder.id
+							sv.add_child(_button("🎩 SUPERFIGHT vs %s — fee %s" % [holder.name, money_str(fee)], func() -> void:
+								if sim.money < fee:
+									sim.add_news("Not enough money for the superfight fee. Rich promoters may offer it instead.")
+								else:
+									sim.money -= fee
+									sim.book_bout(sim.by_id(b.id), sim.by_id(hid), 8, "SUPERFIGHT", 5.0, -1, true)
+								autosave(); refresh(), Color(0.40, 0.30, 0.10)))
+						break
+			content.add_child(_label("👋 Retirement", 26, GOLD))
+			content.add_child(_label("Recommend he hangs them up. Age, form, damage, injuries, money and pride all count. He can refuse.", 22, DIM))
+			content.add_child(_button("Recommend retirement", func() -> void:
+				var r = sim.recommend_retirement(b, false)
+				sim.add_news(String(r.msg))
+				autosave(); refresh(), Color(0.35, 0.28, 0.10)))
+			content.add_child(_button("Recommend retirement after a farewell fight", func() -> void:
+				var r2 = sim.recommend_retirement(b, true)
+				sim.add_news(String(r2.msg))
+				autosave(); refresh(), Color(0.35, 0.28, 0.10)))
+			content.add_child(_button("📄 Renew contract (2 years, %s)" % money_str(sim.signing_fee(b) / 2), func() -> void:
+				var cost = sim.signing_fee(b) / 2
+				if sim.money >= cost:
+					sim.money -= cost; b.contract_weeks = 104; b.morale = clampi(int(b.morale) + 6, 0, 100)
+					sim.add_news("📄 %s renews with %s for two years (%s)." % [b.name, sim.gym_name, money_str(cost)])
+				else:
+					sim.add_news("Not enough money to renew %s." % b.name)
+				autosave(); refresh(), Color(0.16, 0.35, 0.20)))
+			content.add_child(_button("Release from stable", func() -> void:
+				sim.release_to_free_agency(b, "released by %s" % sim.gym_name)
+				autosave(); screen = "stable"; refresh(), Color(0.35, 0.16, 0.16)))
+		else:
+			var fee = sim.signing_fee(b)
+			if int(b.banned_weeks) > 0:
+				content.add_child(_label("Serving a drug ban. Nobody signs him until it ends.", 24, RED))
+			elif sim.is_free_agent(b) or sim.rank_of(b) >= 18:
+				content.add_child(_button("✍️ Sign %s for %s%s" % [b.name, money_str(fee), " (free agent)" if sim.is_free_agent(b) else " (promoter buyout)"], func() -> void:
+					if not sim.sign_boxer(b):
+						sim.add_news("Not enough money to sign %s." % b.name); screen = "news"
+					autosave(); refresh(),
+					Color(0.16, 0.35, 0.20)))
+			else:
+				content.add_child(_label("Under a promoter contract and too highly ranked to buy out. Wait for his deal to expire, or beat him to take his place.", 24, DIM))
+	if boxer_tab == "Career":
+		_v3_boxer_panel(b)
+		if sim.is_sandbox():
+			_sandbox_boxer_panel(b)
 
 
 func _sb_grid_btn(grid: GridContainer, text: String, cb: Callable, col: Color = PANEL) -> void:
 	var btn = _button(text, cb, col)
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn.add_theme_font_size_override("font_size", 22)
+	btn.add_theme_font_size_override("font_size", 23)
+	btn.custom_minimum_size = Vector2(0, 64)
 	grid.add_child(btn)
 
 func _screen_sandbox() -> void:
-	content.add_child(_label("🧪 Sandbox — you run the sport", 34, GOLD))
-	content.add_child(_label("Book any fight between any two men. CPU bookings, offers, promoters and AUTO keep running as normal. Per-fighter god-controls live on each boxer's page.", 23, DIM))
+	_section("🧪 Sandbox", "You run the sport. CPU keeps running as normal.")
 	var a = sim.by_id(sb_a)
 	var b = sim.by_id(sb_b)
 	var mv = _panel()
@@ -1617,16 +1730,10 @@ func _screen_sandbox() -> void:
 			autosave(); screen = "cards"; refresh(), Color(0.45, 0.16, 0.16)))
 	else:
 		mv.add_child(_label("Pick two different fighters below.", 23, DIM))
-	content.add_child(_label("Pick fighters — %s" % Sim.DIVISIONS[sel_div], 28, GOLD))
-	var grid = GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
-	content.add_child(grid)
-	for d in Sim.DIVISIONS.size():
-		var dd = d
-		_sb_grid_btn(grid, DIV_SHORT[d], func() -> void: sel_div = dd; refresh(),
-			Color(0.35, 0.28, 0.10) if d == sel_div else PANEL)
+	_section("Pick fighters")
+	var sb_div_labels: Array = []
+	for d in Sim.DIVISIONS.size(): sb_div_labels.append(Sim.DIVISIONS[d])
+	_option_row("Division", sb_div_labels, sel_div, func(i: int) -> void: sel_div = i; refresh())
 	for opp in sim.rankings(sel_div).slice(0, 20):
 		var v = _panel()
 		v.add_child(_label(boxer_line(opp) + ("  [YOURS]" if opp.mine else ""), 24, GOLD if sim.is_champion(opp) else TXT))
@@ -1642,8 +1749,16 @@ func _screen_sandbox() -> void:
 
 ## Per-fighter sandbox god-controls, shown on the boxer page in Sandbox.
 func _sandbox_boxer_panel(b: Dictionary) -> void:
+	_section("🧪 Sandbox controls")
 	var v = _panel()
-	v.add_child(_label("🧪 SANDBOX CONTROLS", 28, GOLD))
+	var g_belts = _expandable("Belts — demote, vacate, award", "sb_belts_%d" % int(b.id), v, true)
+	if g_belts == null: g_belts = VBoxContainer.new()
+	var g_body = _expandable("Body & career — injure, heal, retire, move", "sb_body_%d" % int(b.id), v)
+	if g_body == null: g_body = VBoxContainer.new()
+	var g_edit = _expandable("Edit — attributes, morale, age, record, money", "sb_edit_%d" % int(b.id), v)
+	if g_edit == null: g_edit = VBoxContainer.new()
+	var g_life = _expandable("Transfers & life events", "sb_life_%d" % int(b.id), v)
+	if g_life == null: g_life = VBoxContainer.new()
 	var held = sim.held_titles(b)
 	if not held.is_empty():
 		for title in held:
@@ -1651,7 +1766,7 @@ func _sandbox_boxer_panel(b: Dictionary) -> void:
 			var bl = sim.belt_label(belt, b)
 			var row = GridContainer.new(); row.columns = 2
 			row.add_theme_constant_override("h_separation", 8)
-			v.add_child(row)
+			g_belts.add_child(row)
 			_sb_grid_btn(row, "⬇ Demote: strip %s" % bl, func() -> void:
 				var r = sim.sandbox_strip(b, belt, false)
 				sim.add_news(String(r.msg)); autosave(); refresh(), Color(0.45, 0.16, 0.16))
@@ -1659,19 +1774,27 @@ func _sandbox_boxer_panel(b: Dictionary) -> void:
 				var r2 = sim.sandbox_strip(b, belt, true)
 				sim.add_news(String(r2.msg)); autosave(); refresh())
 	else:
-		v.add_child(_label("Holds no belt. Award one:", 23, DIM))
+		g_belts.add_child(_label("Holds no belt. Award one:", 22, DIM))
 	var award_grid = GridContainer.new(); award_grid.columns = 3
 	award_grid.add_theme_constant_override("h_separation", 8)
-	v.add_child(award_grid)
+	g_belts.add_child(award_grid)
 	for belt2 in sim.bodies() + (["RING"] if sim.is_real_world() else []) + Sim.REGIONAL_BELTS:
 		var bb: String = String(belt2)
-		_sb_grid_btn(award_grid, "👑 Award %s" % sim.belt_label(bb, b), func() -> void:
+		_sb_grid_btn(award_grid, "👑 %s" % sim.belt_label(bb, b).replace("Intercontinental", "Intercont."), func() -> void:
 			var r3 = sim.sandbox_award(b, bb)
 			sim.add_news(String(r3.msg)); autosave(); refresh(), Color(0.35, 0.28, 0.10))
 	var grid = GridContainer.new(); grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
-	v.add_child(grid)
+	g_body.add_child(grid)
+	var grid_edit = GridContainer.new(); grid_edit.columns = 2
+	grid_edit.add_theme_constant_override("h_separation", 8)
+	grid_edit.add_theme_constant_override("v_separation", 8)
+	g_edit.add_child(grid_edit)
+	var grid_life = GridContainer.new(); grid_life.columns = 2
+	grid_life.add_theme_constant_override("h_separation", 8)
+	grid_life.add_theme_constant_override("v_separation", 8)
+	g_life.add_child(grid_life)
 	_sb_grid_btn(grid, "🤕 Injure (6 wks)", func() -> void: sim.sandbox_injure(b, 6); autosave(); refresh())
 	_sb_grid_btn(grid, "🏥 Injure badly (26 wks)", func() -> void: sim.sandbox_injure(b, 26); autosave(); refresh(), Color(0.45, 0.16, 0.16))
 	_sb_grid_btn(grid, "✨ Heal fully", func() -> void: sim.sandbox_heal(b); autosave(); refresh(), Color(0.16, 0.35, 0.20))
@@ -1683,34 +1806,35 @@ func _sandbox_boxer_panel(b: Dictionary) -> void:
 		_sb_grid_btn(grid, "⬇ Move to %s" % Sim.DIVISIONS[int(b.div) - 1], func() -> void: sim.sandbox_move_division(b, int(b.div) - 1); autosave(); refresh())
 	if int(b.div) < Sim.DIVISIONS.size() - 1:
 		_sb_grid_btn(grid, "⬆ Move to %s" % Sim.DIVISIONS[int(b.div) + 1], func() -> void: sim.sandbox_move_division(b, int(b.div) + 1); autosave(); refresh())
-	_sb_grid_btn(grid, "📈 Attributes +5", func() -> void: sim.sandbox_edit(b, "attrs", 5); autosave(); refresh())
-	_sb_grid_btn(grid, "📉 Attributes -5", func() -> void: sim.sandbox_edit(b, "attrs", -5); autosave(); refresh())
-	_sb_grid_btn(grid, "😄 Morale +20", func() -> void: sim.sandbox_edit(b, "morale", 20); autosave(); refresh())
-	_sb_grid_btn(grid, "😖 Morale -20", func() -> void: sim.sandbox_edit(b, "morale", -20); autosave(); refresh())
-	_sb_grid_btn(grid, "🎂 Age +1", func() -> void: sim.sandbox_edit(b, "age", 1); autosave(); refresh())
-	_sb_grid_btn(grid, "🧒 Age -1", func() -> void: sim.sandbox_edit(b, "age", -1); autosave(); refresh())
-	_sb_grid_btn(grid, "✅ Record +1 win", func() -> void: sim.sandbox_edit(b, "win", 1); autosave(); refresh())
-	_sb_grid_btn(grid, "❌ Record +1 loss", func() -> void: sim.sandbox_edit(b, "loss", 1); autosave(); refresh())
-	_sb_grid_btn(grid, "💰 +£100k (gym + him)", func() -> void: sim.sandbox_edit(b, "money", 100000); autosave(); refresh())
-	_sb_grid_btn(grid, "💸 -£100k", func() -> void: sim.sandbox_edit(b, "money", -100000); autosave(); refresh())
-	_sb_grid_btn(grid, "✍️ Transfer to my stable", func() -> void: sim.sandbox_transfer(b, -2); autosave(); refresh(), Color(0.16, 0.35, 0.20))
-	_sb_grid_btn(grid, "🆓 Release to free agency", func() -> void: sim.sandbox_transfer(b, -1); autosave(); refresh())
+	_sb_grid_btn(grid_edit, "📈 Attributes +5", func() -> void: sim.sandbox_edit(b, "attrs", 5); autosave(); refresh())
+	_sb_grid_btn(grid_edit, "📉 Attributes -5", func() -> void: sim.sandbox_edit(b, "attrs", -5); autosave(); refresh())
+	_sb_grid_btn(grid_edit, "😄 Morale +20", func() -> void: sim.sandbox_edit(b, "morale", 20); autosave(); refresh())
+	_sb_grid_btn(grid_edit, "😖 Morale -20", func() -> void: sim.sandbox_edit(b, "morale", -20); autosave(); refresh())
+	_sb_grid_btn(grid_edit, "🎂 Age +1", func() -> void: sim.sandbox_edit(b, "age", 1); autosave(); refresh())
+	_sb_grid_btn(grid_edit, "🧒 Age -1", func() -> void: sim.sandbox_edit(b, "age", -1); autosave(); refresh())
+	_sb_grid_btn(grid_edit, "✅ Record +1 win", func() -> void: sim.sandbox_edit(b, "win", 1); autosave(); refresh())
+	_sb_grid_btn(grid_edit, "❌ Record +1 loss", func() -> void: sim.sandbox_edit(b, "loss", 1); autosave(); refresh())
+	_sb_grid_btn(grid_edit, "💰 +£100k (gym + him)", func() -> void: sim.sandbox_edit(b, "money", 100000); autosave(); refresh())
+	_sb_grid_btn(grid_edit, "💸 -£100k", func() -> void: sim.sandbox_edit(b, "money", -100000); autosave(); refresh())
+	_sb_grid_btn(grid_life, "✍️ Transfer to my stable", func() -> void: sim.sandbox_transfer(b, -2); autosave(); refresh(), Color(0.16, 0.35, 0.20))
+	_sb_grid_btn(grid_life, "🆓 Release to free agency", func() -> void: sim.sandbox_transfer(b, -1); autosave(); refresh())
 	for pr in sim.promoters.slice(0, 4):
 		var pid: int = int(pr.id)
-		_sb_grid_btn(grid, "🎩 To %s" % String(pr.get("company", pr.name)), func() -> void: sim.sandbox_transfer(b, pid); autosave(); refresh())
-	_sb_grid_btn(grid, "🚑 Life event: accident", func() -> void: sim.sandbox_life_event(b, "accident"); autosave(); refresh())
-	_sb_grid_btn(grid, "⚖️ Life event: legal", func() -> void: sim.sandbox_life_event(b, "legal"); autosave(); refresh())
-	_sb_grid_btn(grid, "🍾 Life event: fame", func() -> void: sim.sandbox_life_event(b, "fame"); autosave(); refresh())
-	_sb_grid_btn(grid, "👶 Life event: family", func() -> void: sim.sandbox_life_event(b, "family"); autosave(); refresh())
-	_sb_grid_btn(grid, "💉 Fail drug test", func() -> void: sim.sandbox_drug_fail(b); autosave(); refresh(), Color(0.45, 0.16, 0.16))
-	_sb_grid_btn(grid, "🎩 Book him in Matchmaker", func() -> void: sb_a = int(b.id); screen = "sandbox"; refresh(), Color(0.35, 0.20, 0.40))
+		_sb_grid_btn(grid_life, "🎩 To %s" % String(pr.get("company", pr.name)), func() -> void: sim.sandbox_transfer(b, pid); autosave(); refresh())
+	_sb_grid_btn(grid_life, "🚑 Life event: accident", func() -> void: sim.sandbox_life_event(b, "accident"); autosave(); refresh())
+	_sb_grid_btn(grid_life, "⚖️ Life event: legal", func() -> void: sim.sandbox_life_event(b, "legal"); autosave(); refresh())
+	_sb_grid_btn(grid_life, "🍾 Life event: fame", func() -> void: sim.sandbox_life_event(b, "fame"); autosave(); refresh())
+	_sb_grid_btn(grid_life, "👶 Life event: family", func() -> void: sim.sandbox_life_event(b, "family"); autosave(); refresh())
+	_sb_grid_btn(grid_life, "💉 Fail drug test", func() -> void: sim.sandbox_drug_fail(b); autosave(); refresh(), Color(0.45, 0.16, 0.16))
+	_sb_grid_btn(grid_life, "🎩 Book him in Matchmaker", func() -> void: sb_a = int(b.id); screen = "sandbox"; refresh(), Color(0.35, 0.20, 0.40))
 
 var editor_state: Dictionary = {}
 var expanded_bout: String = "" # "boxerid:index" record row expanded
+var boxer_tab: String = "Overview" # v3.2 boxer page tabs
+var ui_open: Dictionary = {} # v3.2 expandable sections
 
 func _screen_promoters() -> void:
-	content.add_child(_label("📨 Offers Inbox", 34, GOLD))
-	content.add_child(_label("CPU camps, matchmakers and promoters come to you now. Accept, decline, or negotiate the purse up and risk them walking away. Offers expire, so do not sit on them.", 23, DIM))
+	_section("📨 Offers", "Accept, decline, or negotiate and risk them walking.")
 	if sim.offers.is_empty():
 		content.add_child(_label("No offers right now. Advance weeks, win fights, and the phone will ring. Champions and undefeated men get the biggest calls.", 24, DIM))
 	else:
@@ -1733,12 +1857,15 @@ func _screen_promoters() -> void:
 				"\nFor the %s title(s)" % ", ".join(stakes) if not stakes.is_empty() else "",
 				String(o.get("note", ""))], 23, DIM))
 			var oid: int = int(o.id)
-			v.add_child(_button("✅ Accept — book the fight", func() -> void:
+			var orow = GridContainer.new(); orow.columns = 3
+			orow.add_theme_constant_override("h_separation", 8)
+			v.add_child(orow)
+			orow.add_child(_button("✅ Accept", func() -> void:
 				sim.accept_offer(oid); autosave(); refresh(), Color(0.16, 0.35, 0.20)))
-			v.add_child(_button("🤝 Negotiate purse up (risk: they walk away)", func() -> void:
+			orow.add_child(_button("🤝 Negotiate", func() -> void:
 				var res = sim.negotiate_offer(oid)
 				sim.add_news(String(res.msg)); autosave(); refresh(), Color(0.35, 0.28, 0.10)))
-			v.add_child(_button("❌ Decline", func() -> void:
+			orow.add_child(_button("❌ Decline", func() -> void:
 				sim.decline_offer(oid); autosave(); refresh(), Color(0.35, 0.16, 0.16)))
 	content.add_child(_label("🎩 Promoters", 30, GOLD))
 	content.add_child(_label("Uncontrollable rich elites. They pick champions, bankroll superfights, pay step-aside money, poach free agents, and the corrupt ones bend the sport.", 23, DIM))
@@ -1758,8 +1885,7 @@ func _screen_editor() -> void:
 	if editor_state.is_empty():
 		editor_state = {"belt_name": "", "belt_div": 0, "belt_colour": 0,
 			"venue_name": "", "venue_city": "", "venue_nation": 0, "venue_stars": 3, "venue_capacity": 10000}
-	content.add_child(_label("🏅 Custom Belts & Stadiums", 34, GOLD))
-	content.add_child(_label("Create a sanctioning belt or a stadium. They enter the world immediately: belts crown holders and go on the line, stadiums host cards.", 23, DIM))
+	_section("🏅 Belts & Stadiums", "They enter the world immediately.")
 	content.add_child(_label("New belt", 28, GOLD))
 	var belt_edit = _line_edit("Belt name (e.g. Athens Crown)", editor_state.belt_name)
 	belt_edit.text_changed.connect(func(t: String) -> void: editor_state.belt_name = t)
@@ -1846,7 +1972,7 @@ func _screen_fight() -> void:
 	if fight.is_empty():
 		screen = "stable"; refresh(); return
 	var a = sim.by_id(fight.a); var b = sim.by_id(fight.b)
-	content.add_child(_label("THE CORNER", 34, GOLD))
+	_section("The Corner")
 	var stakes: Array = fight.get("stakes", [])
 	content.add_child(_label("%s %s  vs  %s %s" % [sim.flag_of(a.nation), a.name, sim.flag_of(b.nation), b.name], 30, GOLD))
 	content.add_child(_label("%s • %d rounds x %d min%s%s" % [sim.div_name(int(fight.get("div", a.div))), fight.rounds_total, int(fight.get("round_minutes", 3)),
@@ -1993,15 +2119,17 @@ func _screen_fight() -> void:
 
 ## --- v3.0 Public screens -------------------------------------------------
 func _screen_history() -> void:
-	content.add_child(_label("🏛️ Historical Fights", 34, GOLD))
-	content.add_child(_label("Recreate a classic with the real records and form of that night. Pick a fight, pick your corner, work the tactics round by round.", 23, DIM))
+	_section("🏛 Historical Fights", "Real records and form of that night. Pick your corner.")
 	for h in sim.history_fights():
 		var hh: Dictionary = h
 		var v = _panel()
 		v.add_child(_label("%s (%d)\n%s • %s • %d rounds" % [String(hh.title), int(hh.year), String(hh.venue), Sim.DIVISIONS[int(hh.div)], int(hh.rounds)], 26, GOLD))
 		v.add_child(_label("%s %d-%d-%d (%d KO) vs %s %d-%d-%d (%d KO)\n%s" % [String(hh.a_name), int(hh.a_record[0]), int(hh.a_record[1]), int(hh.a_record[2]), int(hh.a_record[3]), String(hh.b_name), int(hh.b_record[0]), int(hh.b_record[1]), int(hh.b_record[2]), int(hh.b_record[3]), String(hh.blurb)], 22, DIM))
-		v.add_child(_button("Manage %s's corner" % String(hh.a_name), func() -> void: _start_history(hh, "a"), Color(0.35, 0.20, 0.35)))
-		v.add_child(_button("Manage %s's corner" % String(hh.b_name), func() -> void: _start_history(hh, "b"), Color(0.20, 0.30, 0.40)))
+		var hrow = GridContainer.new(); hrow.columns = 2
+		hrow.add_theme_constant_override("h_separation", 8)
+		v.add_child(hrow)
+		hrow.add_child(_button("Corner: %s" % String(hh.a_name), func() -> void: _start_history(hh, "a"), Color(0.35, 0.20, 0.35)))
+		hrow.add_child(_button("Corner: %s" % String(hh.b_name), func() -> void: _start_history(hh, "b"), Color(0.20, 0.30, 0.40)))
 	content.add_child(_button("← Back", func() -> void: screen = "stable" if in_game else "title"; refresh()))
 
 func _start_history(h: Dictionary, side: String) -> void:
@@ -2022,8 +2150,7 @@ func _start_history(h: Dictionary, side: String) -> void:
 	screen = "fight"; refresh()
 
 func _screen_library() -> void:
-	content.add_child(_label("⭐ Import Fighters", 34, GOLD))
-	content.add_child(_label("Bring any real fighter into this career, even a generated one, or import a saved fighter from a previous career. They arrive as free agents to sign.", 23, DIM))
+	_section("⭐ Import Fighters", "Any real fighter into this career, or a saved fighter.")
 	var q = _line_edit("Real fighter name (e.g. Roberto Duran, Katie Taylor)")
 	content.add_child(q)
 	content.add_child(_button("Import with seeded record", func() -> void:
@@ -2047,14 +2174,19 @@ func _screen_library() -> void:
 	content.add_child(_button("← Back to Stable", func() -> void: screen = "stable"; refresh()))
 
 func _screen_gym() -> void:
-	content.add_child(_label("🏋️ Gym & Business", 34, GOLD))
+	_section("🏋 Gym & Business")
 	content.add_child(_label("Gym level %d • Cutman %d • Physio %d • Nutritionist %d • Head coach %d\nBroadcast: %s (£%d/week to %d) • Ticket price £%d" % [sim.gym_level, int(sim.staff.get("cutman", 1)), int(sim.staff.get("physio", 0)), int(sim.staff.get("nutritionist", 0)), int(sim.staff.get("head_coach", 1)), String(sim.broadcast.get("deal", "Local TV")), int(sim.broadcast.get("weekly", 0)), int(sim.broadcast.get("until_year", 0)), sim.ticket_price], 24, DIM))
+	var ugrid = GridContainer.new(); ugrid.columns = 2
+	ugrid.add_theme_constant_override("h_separation", 8); ugrid.add_theme_constant_override("v_separation", 8)
+	content.add_child(ugrid)
 	for what in ["gym", "cutman", "physio", "nutritionist", "head_coach"]:
 		var w: String = what
-		content.add_child(_button("Upgrade %s" % w.replace("_", " "), func() -> void:
+		var ub = _button("⬆ %s" % w.replace("_", " ").capitalize(), func() -> void:
 			var res = sim.upgrade_gym(w)
 			if not bool(res.get("ok", false)): sim.add_news(String(res.get("reason", "Cannot upgrade.")))
-			autosave(); refresh()))
+			autosave(); refresh(), PANEL, "ghost")
+		ub.custom_minimum_size = Vector2(0, 64)
+		ugrid.add_child(ub)
 	content.add_child(_button("📺 Sign best broadcast deal for this era", func() -> void:
 		sim.broadcast_offer(); autosave(); refresh(), Color(0.16, 0.35, 0.20)))
 	_option_row("Ticket price", ["£25 — fill the hall", "£50 — standard", "£100 — premium", "£200 — ringside money"],
@@ -2065,29 +2197,36 @@ func _screen_gym() -> void:
 
 func _v3_boxer_panel(b: Dictionary) -> void:
 	var v = _panel()
-	v.add_child(_label("🥊 Camp, library & career moves", 26, GOLD))
-	v.add_child(_label("Camp: %s • Sparring: %s • Hype %d • Cutman %d" % [String(b.get("camp", "Home gym")), String(b.get("sparring", "Club level")), int(b.get("hype", 0)), int(b.get("cutman", 50))], 23, DIM))
+	v.add_child(_label("🥊 Camp & career moves", 25, GOLD))
+	v.add_child(_label("Hype %d · Cutman %d" % [int(b.get("hype", 0)), int(b.get("cutman", 50))], 22, DIM))
 	if b.mine and not b.retired:
-		for camp in Sim.CAMPS:
-			var c: String = camp
-			v.add_child(_button("Camp: %s" % c, func() -> void:
-				var res = sim.set_camp(sim.by_id(int(b.id)), c, String(b.get("sparring", "Club level")))
+		_option_row("Camp", Sim.CAMPS, maxi(0, Sim.CAMPS.find(String(b.get("camp", "Home gym")))),
+			func(i: int) -> void:
+				var res = sim.set_camp(sim.by_id(int(b.id)), String(Sim.CAMPS[i]), String(b.get("sparring", "Club level")))
 				if not bool(res.get("ok", false)): sim.add_news(String(res.get("reason", "")))
-				autosave(); refresh()))
-		for spar in Sim.SPARRING:
-			var sp: String = spar
-			v.add_child(_button("Sparring: %s" % sp, func() -> void:
-				var res = sim.set_camp(sim.by_id(int(b.id)), String(b.get("camp", "Home gym")), sp)
+				autosave(); refresh(), v)
+		_option_row("Sparring", Sim.SPARRING, maxi(0, Sim.SPARRING.find(String(b.get("sparring", "Club level")))),
+			func(i: int) -> void:
+				var res = sim.set_camp(sim.by_id(int(b.id)), String(b.get("camp", "Home gym")), String(Sim.SPARRING[i]))
 				if not bool(res.get("ok", false)): sim.add_news(String(res.get("reason", "")))
-				autosave(); refresh()))
-	v.add_child(_button("💾 Save to Fighter Library", func() -> void:
-		sim.save_to_library(sim.by_id(int(b.id))); autosave(); refresh()))
+				autosave(); refresh(), v)
+	var row = GridContainer.new(); row.columns = 2
+	row.add_theme_constant_override("h_separation", 8); row.add_theme_constant_override("v_separation", 8)
+	v.add_child(row)
+	var lib_btn = _button("💾 Save to Library", func() -> void:
+		sim.save_to_library(sim.by_id(int(b.id))); autosave(); refresh(), PANEL, "ghost")
+	lib_btn.custom_minimum_size = Vector2(0, 64)
+	row.add_child(lib_btn)
 	if b.retired:
-		v.add_child(_button("🔥 Offer comeback", func() -> void:
-			sim.comeback_offer(sim.by_id(int(b.id))); autosave(); refresh(), Color(0.45, 0.25, 0.10)))
+		var cb_btn = _button("🔥 Offer comeback", func() -> void:
+			sim.comeback_offer(sim.by_id(int(b.id))); autosave(); refresh(), PANEL, "gold")
+		cb_btn.custom_minimum_size = Vector2(0, 64)
+		row.add_child(cb_btn)
 	if b.mine and not b.retired and int(b.get("booked_bout", -1)) == -1:
-		v.add_child(_button("🎭 Exhibition vs a journeyman (no record at stake)", func() -> void:
+		var ex_btn = _button("🎭 Exhibition (no record)", func() -> void:
 			var pool = sim.rankings(int(b.div), "", String(b.get("gender", "M"))).filter(func(x): return x.id != b.id and not x.mine and sim.available(x))
 			if not pool.is_empty():
 				sim.exhibition_fight(sim.by_id(int(b.id)), pool[pool.size() - 1])
-			autosave(); screen = "news"; refresh()))
+			autosave(); screen = "news"; refresh(), PANEL, "ghost")
+		ex_btn.custom_minimum_size = Vector2(0, 64)
+		row.add_child(ex_btn)

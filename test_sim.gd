@@ -1284,10 +1284,13 @@ func _init() -> void:
 	for b in sim30.boxers:
 		if String(b.get("gender", "M")) == "M" and sim30.is_champion(b) and champ30.is_empty(): champ30 = b
 	for b in sim30.rankings(int(champ30.div)):
-		if b.id != champ30.id and sim30.available(b): prospect30 = b; break
+		if b.id != champ30.id and not sim30.is_champion(b) and sim30.available(b): prospect30 = b; break
 	prospect30.wins = 2; prospect30.losses = 0; prospect30.draws = 0
 	prospect30.am_wins = 396; prospect30.am_medal = "Gold"; prospect30.pedigree = 99
 	prospect30.circuit = 3
+	for fx in [prospect30, champ30]:
+		fx.booked_bout = -1; fx.injured_weeks = 0; fx.rest_weeks = 0
+		fx.banned_weeks = 0; fx["unavailable_weeks"] = 0; fx.brother_id = -1; fx.circuit = 3
 	var chk30 = sim30.challenge_check(prospect30, champ30)
 	assert(not bool(chk30.ok) and String(chk30.reason).contains("10 pro"), "v3 no title shot under 10 fights")
 	# slow weight jumping: cooldown blocks second move

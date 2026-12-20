@@ -153,3 +153,19 @@ godot --headless --script test_sim.gd
   next eligible contender below that level, with a news item, and the
   former holder keeps his title history. Existing saves are repaired
   on load.
+
+## v3.2 — UI remaster
+
+- One design system: dark arena palette with gold primary and crimson
+  danger actions, consistent type scale, cards, chips and section
+  headers. Slimmer header with the AUTO bar integrated underneath.
+- Boxer pages split into Overview / Record / Attributes / Career tabs
+  with a chip summary (record, OVR, stars, division) up top.
+- Rankings and signing use division dropdowns and segmented controls
+  instead of button grids; boxer rows are compact cards everywhere.
+- Stable actions are one primary row plus a tidy Club grid. Settings
+  grouped into World / Rules / Career with short captions. Sandbox
+  god-controls grouped into collapsible Belts / Body & career / Edit /
+  Transfers & life sections. Camp and sparring are dropdowns.
+- Checked at 20:9, 19.5:9 and 720x1280 with no cropped text or
+  buttons; touch targets stay at least 60 logical pixels tall.
