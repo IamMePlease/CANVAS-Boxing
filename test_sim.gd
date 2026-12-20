@@ -5,7 +5,7 @@ func _init() -> void:
 	var SimScript = load("res://sim.gd")
 	var sim = SimScript.new(12345)
 	sim.generate_world(40)
-	assert(sim.boxers.size() == 642, "642 boxers across 18 divisions")
+	assert(sim.boxers.filter(func(x): return String(x.get("gender", "M")) == "M").size() == 642, "642 men across 18 divisions")
 	assert(sim.NATIONS.size() >= 30, "30+ nations")
 	var total_names = 0
 	for n in sim.NATIONS:
@@ -46,13 +46,13 @@ func _init() -> void:
 	subject.mine = true
 	subject.diet = "Bulk Up"
 	var w0 = float(subject.weight_kg)
-	for i in 30:
+	for i in 70:
 		sim.advance_week()
 	print("bulk weight ", w0, " -> ", subject.weight_kg, " div=", subject.div)
 	assert(float(subject.weight_kg) > w0 + 3.0, "bulk diet gains weight")
 	subject.diet = "Strict Weight Cut"
 	var w1 = float(subject.weight_kg)
-	for i in 30:
+	for i in 70:
 		sim.advance_week()
 	print("cut weight ", w1, " -> ", subject.weight_kg, " div=", subject.div)
 	assert(float(subject.weight_kg) < w1 - 5.0, "cut diet loses weight")
@@ -563,7 +563,7 @@ func _init() -> void:
 	champ9.booked_bout = -1; champ9.injured_weeks = 0; champ9.rest_weeks = 0; champ9.banned_weeks = 0
 	var fast = sim9.challenge_check(prospect, champ9)
 	print("elite amateur title check: ", fast)
-	assert(bool(fast.ok), "elite amateur can challenge champion by 2nd fight")
+	assert(not bool(fast.ok), "v3.0 elite amateur still needs 10 pro fights for a title shot")
 	# bare knuckle rules
 	var simb = SimScript.new(888)
 	simb.generate_world(40, {"start_year": 2026, "bare_knuckle": true, "ref_sensitivity": "Lenient", "outside_life": false, "ped_testing": "Relaxed"})
@@ -1119,6 +1119,70 @@ func _init() -> void:
 	var pts_b21 = sim21b.boxrec_points(champ21)
 	sim21b._update_boxrec(champ21, journey, int(champ21.id), "KO")
 	assert(sim21b.boxrec_points(champ21) - pts_b21 <= 7.0, "v2.1 beating journeyman pays almost nothing")
+	# --- v3.0 Public ---
+	var sim30 = SimScript.new(777)
+	sim30.generate_world(40, {"women": "Mixed cards", "roster": "Mixed", "era": "2020-2026", "start_year": 2023})
+	var women30 = sim30.boxers.filter(func(x): return String(x.get("gender", "M")) == "F")
+	assert(women30.size() > 80, "v3 women world populated")
+	assert(sim30.rankings(8, "", "F").size() > 5, "v3 women rankings")
+	var wchamp = sim30.by_id(sim30.champion_of(sim30.champ_key(8, "F"), sim30.bodies()[0]))
+	assert(wchamp.is_empty() or sim30.total_fights(wchamp) >= 10, "v3 women champion has 10+ fights")
+	# 10-fight title rule: elite amateur at 2-0 cannot challenge champion
+	var champ30: Dictionary = {}
+	var prospect30: Dictionary = {}
+	for b in sim30.boxers:
+		if String(b.get("gender", "M")) == "M" and sim30.is_champion(b) and champ30.is_empty(): champ30 = b
+	for b in sim30.rankings(int(champ30.div)):
+		if b.id != champ30.id and sim30.available(b): prospect30 = b; break
+	prospect30.wins = 2; prospect30.losses = 0; prospect30.draws = 0
+	prospect30.am_wins = 396; prospect30.am_medal = "Gold"; prospect30.pedigree = 99
+	prospect30.circuit = 3
+	var chk30 = sim30.challenge_check(prospect30, champ30)
+	assert(not bool(chk30.ok) and String(chk30.reason).contains("10 pro"), "v3 no title shot under 10 fights")
+	# slow weight jumping: cooldown blocks second move
+	var mover30: Dictionary = sim30.rankings(10)[15]
+	mover30.booked_bout = -1; mover30["div_move_abs"] = -999
+	assert(sim30.move_division(mover30, int(mover30.div) + 1, "test"), "v3 first weight move")
+	assert(not sim30.move_division(mover30, int(mover30.div) + 1, "test"), "v3 second weight move blocked by cooldown")
+	# import real fighter into generated session + library roundtrip
+	var sim30b = SimScript.new(778)
+	sim30b.generate_world(40, {"women": "Off"})
+	var imp = sim30b.import_real_fighter("Roberto Duran", "0-0")
+	assert(bool(imp.ok) and int(imp.boxer.wins) == 0, "v3 import Duran 0-0 into generated career")
+	sim30b.save_to_library(imp.boxer)
+	var imp2 = sim30b.import_from_library(0)
+	assert(bool(imp2.ok), "v3 library import")
+	# presser / weigh-in / camp / gate / broadcast / gym
+	var bout30 = {"a": int(sim30.rankings(17)[0].id), "b": int(sim30.rankings(17)[1].id), "hype": 0}
+	var pr30 = sim30.press_conference(bout30)
+	assert(int(pr30.hype) > 0, "v3 press conference hype")
+	var wi30 = sim30.weigh_in(bout30)
+	assert(wi30.has("missed"), "v3 weigh-in runs")
+	var camp30 = sim30.set_camp(sim30.rankings(17)[0], "Altitude camp", "Champion level")
+	assert(bool(camp30.ok), "v3 camp set")
+	assert(sim30.gate_for(sim30.rankings(17)[0], sim30.rankings(17)[1], 20000, 50) > 0, "v3 gate")
+	sim30.money = 1000000
+	assert(bool(sim30.upgrade_gym("cutman").ok), "v3 gym staff upgrade")
+	assert(String(sim30.broadcast_offer().deal) != "", "v3 broadcast deal")
+	# history fights data + recreation boxers
+	assert(sim30.history_fights().size() >= 16, "v3 history fights")
+	var h30: Dictionary = sim30.history_fights()[0]
+	var ha30 = sim30.make_history_boxer(h30, "a")
+	assert(int(ha30.wins) == int(h30.a_record[0]), "v3 history record that night")
+	# exhibition does not change record
+	var ex_a: Dictionary = sim30.rankings(12)[5]
+	var ex_b: Dictionary = sim30.rankings(12)[15]
+	ex_a.rest_weeks = 0; ex_b.rest_weeks = 0; ex_a.injured_weeks = 0; ex_b.injured_weeks = 0
+	var ex_w = int(ex_a.wins) + int(ex_b.wins)
+	sim30.exhibition_fight(ex_a, ex_b)
+	assert(int(ex_a.wins) + int(ex_b.wins) == ex_w, "v3 exhibition no record change")
+	# comeback + HOF + olympics functions run
+	var retired30: Dictionary = sim30.rankings(12)[10]
+	retired30.retired = true
+	assert(bool(sim30.comeback_offer(retired30).ok), "v3 comeback")
+	sim30.year = 2024; sim30.olympics()
+	assert(sim30.boxers.any(func(x): return String(x.get("am_medal", "")) != "" and int(x.wins) == 0), "v3 olympics prospects")
+	print("V3.0 PUBLIC TESTS PASSED")
 	print("V2.1 TESTS PASSED")
 	print("V2.0 TESTS PASSED")
 	print("CROSS-DIVISION RETIREMENT TESTS PASSED")

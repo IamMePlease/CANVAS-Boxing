@@ -14,6 +14,8 @@ const ERAS := ["1970-1979", "1980-1989", "1990-1999", "2000-2010", "2011-2020", 
 const ERA_RANGES := {"1970-1979": [1970, 1979], "1980-1989": [1980, 1989], "1990-1999": [1990, 1999],
 	"2000-2010": [2000, 2010], "2011-2020": [2011, 2020], "2020-2026": [2020, 2026]}
 const RealData := preload("res://real_boxers.gd")
+const WomenData := preload("res://women_boxers.gd")
+const HistoryData := preload("res://history_fights.gd")
 # Nations real boxers come from that the generated name pool does not cover.
 const EXTRA_FLAGS := {"Swedish": "🇸🇪", "Danish": "🇩🇰", "Norwegian": "🇳🇴", "Finnish": "🇫🇮",
 	"Romanian": "🇷🇴", "Bulgarian": "🇧🇬", "Serbian": "🇷🇸", "Croatian": "🇭🇷", "Hungarian": "🇭🇺",
@@ -251,9 +253,15 @@ var promoters: Array = []
 var offers: Array = []
 var next_bout_id: int = 1
 var card_venue_override: Dictionary = {}
-var settings: Dictionary = {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional", "roster": "Generated", "era": "2020-2026", "ratings": "CANVAS", "records_start": "Seeded", "mode": "Gym"}
+var settings: Dictionary = {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional", "roster": "Generated", "era": "2020-2026", "ratings": "CANVAS", "records_start": "Seeded", "mode": "Gym", "women": "Mixed cards"}
 var ppv_counter: int = 0
 var regional_champions: Dictionary = {} # "div|region" -> boxer_id (circuit title)
+var gym_level: int = 1
+var staff: Dictionary = {"cutman": 1, "physio": 0, "nutritionist": 0, "head_coach": 1}
+var broadcast: Dictionary = {"deal": "Local TV", "weekly": 0, "until_year": 0}
+var ticket_price: int = 50
+var hof_inducted: Array = []
+var fighter_library: Array = []
 var _id_index: Dictionary = {}
 var _div_index: Dictionary = {}
 var _index_dirty: bool = true
@@ -295,7 +303,7 @@ func _init(seed_val: int = 0) -> void:
 		NAME_POOL[parts[0]] = {"first": parts[2].split(","), "last": parts[3].split(",")}
 
 func default_settings() -> Dictionary:
-	return {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional", "roster": "Generated", "era": "2020-2026", "ratings": "CANVAS", "records_start": "Seeded", "mode": "Gym"}
+	return {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional", "roster": "Generated", "era": "2020-2026", "ratings": "CANVAS", "records_start": "Seeded", "mode": "Gym", "women": "Mixed cards"}
 
 func apply_settings(cfg: Dictionary) -> void:
 	settings = default_settings()
@@ -309,6 +317,7 @@ func apply_settings(cfg: Dictionary) -> void:
 	if not ["CANVAS", "BoxRec"].has(String(settings.get("ratings", "CANVAS"))): settings["ratings"] = "CANVAS"
 	if not ["Seeded", "0-0"].has(String(settings.get("records_start", "Seeded"))): settings["records_start"] = "Seeded"
 	if not ["Gym", "Sandbox"].has(String(settings.get("mode", "Gym"))): settings["mode"] = "Gym"
+	if not ["Off", "Separate world", "Mixed cards"].has(String(settings.get("women", "Mixed cards"))): settings["women"] = "Mixed cards"
 
 func is_bare_knuckle() -> bool:
 	return bool(settings.get("bare_knuckle", false))
@@ -647,7 +656,7 @@ func surname_of(full_name: String) -> String:
 func name_matches_nation(full_name: String, nation: String) -> bool:
 	if not NAME_POOL.has(nation): return false
 	var pool: Dictionary = NAME_POOL[nation]
-	return pool.first.has(first_of(full_name)) and pool.last.has(surname_of(full_name))
+	return (pool.first.has(first_of(full_name)) or FEMALE_FIRST.has(first_of(full_name))) and pool.last.has(surname_of(full_name))
 
 ## Make `c` the brother of `a`: same nation, same surname, and a first
 ## name drawn from that nation's pool (never c's old first name, which
@@ -749,7 +758,7 @@ func make_boxer(div: int, tier: float, age: int, nation_override: String = "") -
 		"damage": 0.0, "training_injuries": 0, "unavailable_weeks": 0, "life_events": 0,
 		"farewell": false, "forced_retirement": "", "investigated": false,
 		"region": region_of(nation), "circuit": 0, "circuit_wins": 0, "boxrec_points": 0.0, "free_agent_since": -1,
-		"pro_since_abs": -1, "debut_year": 0,
+		"pro_since_abs": -1, "debut_year": 0, "gender": "M", "camp": "Home gym", "sparring": "Club level", "cutman": 50, "hype": 0, "div_move_abs": -999, "exhibition": false,
 	}
 	var base_h = 155.0 + float(div) * 2.2
 	b["height_cm"] = base_h + rng.randf_range(-6.0, 9.0)
@@ -971,6 +980,7 @@ func generate_world(per_division: int = 40, career_settings: Dictionary = {}) ->
 				tier = clampf(tier + rng.randf_range(-0.08, 0.08), 0.02, 0.99)
 				var age = rng.randi_range(19, 38) if i > 2 else rng.randi_range(25, 34)
 				boxers.append(make_boxer(d, tier, age))
+	_generate_women(rmode)
 	# brothers: a handful of sibling pairs, same surname and nation (never in Real mode)
 	var pairs = 0
 	if is_real_mode(): pairs = 99
@@ -981,6 +991,7 @@ func generate_world(per_division: int = 40, career_settings: Dictionary = {}) ->
 		var c: Dictionary = boxers[rng.randi() % boxers.size()]
 		if a.id == c.id or int(a.brother_id) != -1 or int(c.brother_id) != -1: continue
 		if bool(a.get("real", false)) or bool(c.get("real", false)): continue
+		if String(a.get("gender", "M")) == "F" or String(c.get("gender", "M")) == "F": continue
 		if absi(int(a.div) - int(c.div)) > 1: continue
 		_make_brother(a, c)
 		c.age = clampi(int(a.age) + rng.randi_range(-4, 4), 18, 40)
@@ -1053,6 +1064,7 @@ func generate_world(per_division: int = 40, career_settings: Dictionary = {}) ->
 				holder.regional_belts.append(REGIONAL_BELTS[ri])
 			_record_title(holder, REGIONAL_BELTS[ri], d)
 		_set_mandatory(d, bodies()[rng.randi() % bodies().size()])
+	_crown_women_champions()
 	# Sign champions and contenders to promoters on contracts. The rest
 	# start as free agents, real names included, signable by anyone.
 	for pr in promoters:
@@ -1109,15 +1121,15 @@ func by_id(id: int) -> Dictionary:
 	_ensure_index()
 	return _id_index.get(id, {})
 
-func rankings(div: int, body: String = "") -> Array:
+func rankings(div: int, body: String = "", gender: String = "M") -> Array:
 	if _rank_cache_week != abs_week():
 		_rank_cache.clear(); _ovr_cache.clear(); _rank_of_cache.clear(); _rank_cache_week = abs_week()
-	var ckey = "%d|%s" % [div, body]
+	var ckey = "%d|%s|%s" % [div, body, gender]
 	if _rank_cache.has(ckey): return (_rank_cache[ckey] as Array).duplicate()
 	_ensure_index()
 	var out: Array = []
 	for b in _div_index.get(div, []):
-		if b.div == div and not b.retired: out.append(b)
+		if b.div == div and not b.retired and String(b.get("gender", "M")) == gender: out.append(b)
 	if boxrec_ratings():
 		out.sort_custom(func(x, y): return boxrec_points(x) > boxrec_points(y) if is_rated(x) == is_rated(y) else is_rated(x))
 	elif body != "" and is_world_belt(body):
@@ -1139,7 +1151,7 @@ func rank_of(b: Dictionary, body: String = "") -> int:
 	var rank = 1
 	_ensure_index()
 	for o in _div_index.get(int(b.div), []):
-		if o.div == b.div and not o.retired and o.id != b.id:
+		if o.div == b.div and not o.retired and o.id != b.id and String(o.get("gender", "M")) == String(b.get("gender", "M")):
 			var pts = boxrec_points(o) if boxrec_ratings() else (float(o.body_points.get(body, o.points)) if body != "" and is_world_belt(body) else float(o.points))
 			if boxrec_ratings() and is_rated(o) and not is_rated(b): rank += 1
 			elif pts > mine_pts and not (boxrec_ratings() and is_rated(b) and not is_rated(o)): rank += 1
@@ -1152,11 +1164,12 @@ func champion_of(div: int, belt: String) -> int:
 		return int(v) if belt == "WCB" else -1
 	return int(v.get(belt, -1))
 
+func champ_key(div: int, gender: String = "M") -> int:
+	return div + 100 if gender == "F" else div
+
 func sync_belt_list(b: Dictionary) -> void:
-	# b.belts mirrors the champions table across every division, so a
-	# cross-division champion never desyncs from the table.
 	var out: Array = []
-	for d in DIVISIONS.size():
+	for d in DIVISIONS.size() + 100:
 		for body in bodies() + (["RING"] if is_real_world() else []):
 			if champion_of(d, body) == int(b.id) and not out.has(body): out.append(body)
 	b.belts = out
@@ -1164,13 +1177,13 @@ func sync_belt_list(b: Dictionary) -> void:
 func belts_of(b: Dictionary) -> Array:
 	var out: Array = []
 	for body in bodies() + (["RING"] if is_real_world() else []):
-		if champion_of(int(b.div), body) == int(b.id): out.append(body)
+		if champion_of(champ_key(int(b.div), String(b.get("gender", "M"))), body) == int(b.id): out.append(body)
 	return out
 
 func major_belts_of(b: Dictionary) -> Array:
 	var out: Array = []
 	for body in bodies():
-		if champion_of(int(b.div), body) == int(b.id): out.append(body)
+		if champion_of(champ_key(int(b.div), String(b.get("gender", "M"))), body) == int(b.id): out.append(body)
 	return out
 
 ## Every title a man holds, as [division, belt] pairs. A cross-division
@@ -1182,8 +1195,8 @@ func held_titles(b: Dictionary) -> Array:
 	var out: Array = []
 	for d in DIVISIONS.size():
 		for belt in all_belt_names(d):
-			if champion_of(d, belt) == int(b.id):
-				out.append([d, belt])
+			if champion_of(champ_key(d, String(b.get("gender", "M"))), belt) == int(b.id):
+				out.append([champ_key(d, String(b.get("gender", "M"))), belt])
 	return out
 
 func is_champion(b: Dictionary) -> bool:
@@ -1210,7 +1223,7 @@ func is_custom_belt(belt: String) -> bool:
 func stakes_for(a: Dictionary, b: Dictionary) -> Array:
 	var out: Array = []
 	for belt in all_belt_names(int(a.div)):
-		var holder = champion_of(int(a.div), belt)
+		var holder = champion_of(champ_key(int(a.div), String(a.get("gender", "M"))), belt)
 		if holder == int(a.id) or holder == int(b.id):
 			out.append(belt)
 	# Circuit title: same region, same division, one man holds the local crown.
@@ -1222,7 +1235,7 @@ func stakes_for(a: Dictionary, b: Dictionary) -> Array:
 	return out
 
 func _record_title(b: Dictionary, belt: String, div: int) -> void:
-	var key = "%s %s" % [belt, DIVISIONS[div]]
+	var key = "%s %s" % [belt, DIVISIONS[div % 100]]
 	if not b.title_history.has(key):
 		b.title_history[key] = {"times": 0, "defences": 0}
 	b.title_history[key]["times"] = int(b.title_history[key]["times"]) + 1
@@ -1243,12 +1256,12 @@ func _award_belt(b: Dictionary, belt: String, div: int, seeded: bool = false) ->
 	_record_title(b, belt, div)
 	sync_belt_list(b)
 	if int(b.age) > int(oldest_champion.get("age", 0)) and is_world_belt(belt):
-		oldest_champion = {"name": b.name, "age": int(b.age), "div": DIVISIONS[div]}
-	if is_undisputed(b) and not b.undisputed_divs.has(DIVISIONS[div]):
-		b.undisputed_divs.append(DIVISIONS[div])
+		oldest_champion = {"name": b.name, "age": int(b.age), "div": DIVISIONS[div % 100]}
+	if is_undisputed(b) and not b.undisputed_divs.has(DIVISIONS[div % 100]):
+		b.undisputed_divs.append(DIVISIONS[div % 100])
 		b.legacy_bonus = float(b.legacy_bonus) + 60.0
 		if not seeded:
-			add_news("👑 %s is UNDISPUTED %s champion, holding every major belt (%s)!" % [b.name, DIVISIONS[div], belt_labels(bodies(), b)])
+			add_news("👑 %s is UNDISPUTED %s champion, holding every major belt (%s)!" % [b.name, DIVISIONS[div % 100], belt_labels(bodies(), b)])
 
 func _remove_belt(b: Dictionary, belt: String, div: int) -> void:
 	if champion_of(div, belt) == int(b.id):
@@ -1386,6 +1399,7 @@ func purse_for(a: Dictionary, b: Dictionary) -> int:
 		base = int(base * 1.2)
 	base = int(base * (0.8 + float(a.appeal + b.appeal) / 500.0))
 	if is_elite_amateur(a) or is_elite_amateur(b): base = int(base * 1.35)
+	base = int(base * (1.0 + float(int(a.get("hype", 0)) + int(b.get("hype", 0))) / 220.0))
 	if is_bare_knuckle(): base = int(base * 0.85) # smaller purses, bigger spectacle
 	if mini(circuit_of(a), circuit_of(b)) == 0 and not stakes.any(func(z): return is_world_belt(z)):
 		base = int(base * 0.35) # local hall money on the regional circuit
@@ -1444,12 +1458,14 @@ func unavailable_reason(b: Dictionary) -> String:
 
 ## Hierarchy: who may challenge whom. Returns ok/reason/rounds/kind/stakes.
 func challenge_check(a: Dictionary, b: Dictionary, superfight: bool = false) -> Dictionary:
+	if String(a.get("gender", "M")) != String(b.get("gender", "M")):
+		return {"ok": false, "reason": "Men and women box in their own divisions.", "rounds": 0, "kind": "", "stakes": []}
 	var stakes = stakes_for(a, b) if int(a.div) == int(b.div) else []
 	if superfight and int(a.div) != int(b.div):
 		# The champion's belts in his division are on the line.
 		var champ_side = b if is_champion(b) else a
 		for belt in all_belt_names(int(champ_side.div)):
-			if champion_of(int(champ_side.div), belt) == int(champ_side.id): stakes.append(belt)
+			if champion_of(champ_key(int(champ_side.div), String(champ_side.get("gender", "M"))), belt) == int(champ_side.id): stakes.append(belt)
 	if int(a.div) != int(b.div) and not superfight:
 		return {"ok": false, "reason": "Different divisions. Only a promoter superfight can cross weights.", "rounds": 0, "kind": "", "stakes": stakes}
 	if brothers_refuse(a, b):
@@ -1465,14 +1481,15 @@ func challenge_check(a: Dictionary, b: Dictionary, superfight: bool = false) -> 
 	# Title eligibility: no journeyman walks straight into a world title shot.
 	for belt in stakes:
 		if is_world_belt(belt):
-			var holder = champion_of(int(b.div), belt)
+			var holder = champion_of(champ_key(int(b.div), String(b.get("gender", "M"))), belt)
 			var challenger = b if holder == int(a.id) else a
+			if total_fights(challenger) < 10:
+				return {"ok": false, "reason": "🏆 %s has only %d pro fights. A world title shot needs at least 10 pro bouts on the record, amateur pedigree or not. Build the record first." % [challenger.name, total_fights(challenger)], "rounds": 0, "kind": "", "stakes": stakes}
 			var body_rank = rank_of(challenger, belt)
 			var eligible = body_rank <= 10 or mandatory_for(int(b.div), belt) == int(challenger.id) \
 				or not challenger.regional_belts.is_empty() or not challenger.custom_belts.is_empty() \
 				or bool(challenger.get("former_champion", false)) or not challenger.undisputed_divs.is_empty() \
-				or (is_undefeated(challenger) and int(challenger.wins) >= 12 and body_rank <= 15) or superfight \
-				or (is_elite_amateur(challenger) and total_fights(challenger) <= 6)
+				or (is_undefeated(challenger) and int(challenger.wins) >= 12 and body_rank <= 15) or superfight
 			if not eligible:
 				return {"ok": false, "reason": "🏆 %s is a %s ranked #%d with the %s. A world title shot needs a top-10 ranking, a regional belt, mandatory status, or an unbeaten run. Earn it first." % [challenger.name, tier_of(challenger), body_rank, belt_label(belt, challenger)], "rounds": 0, "kind": "", "stakes": stakes}
 		elif REGIONAL_BELTS.has(belt) and mini(ra, rb) > 20 and not superfight and mini(circuit_of(a), circuit_of(b)) >= 2:
@@ -1480,7 +1497,7 @@ func challenge_check(a: Dictionary, b: Dictionary, superfight: bool = false) -> 
 	# Step-up limits: you climb the ladder, you do not teleport up it.
 	if not superfight:
 		var limit = 8
-		if is_elite_amateur(a) and total_fights(a) <= 6: limit = 40 # Lomachenko clause: pedigree buys the fast track
+		if is_elite_amateur(a) and total_fights(a) < 10: limit = 14 # pedigree helps matchmaking, never skips the record
 		elif ra <= 5: limit = 40
 		elif ra <= 15: limit = 14
 		elif ra <= 25: limit = 11
@@ -1493,7 +1510,7 @@ func challenge_check(a: Dictionary, b: Dictionary, superfight: bool = false) -> 
 	elif stakes.any(func(x): return is_world_belt(x)): kind = "World Title"
 	elif stakes.any(func(x): return String(x).ends_with(" Title")): kind = "Regional Title"
 	elif not stakes.is_empty(): kind = "Title"
-	elif ra <= 15 and rb <= 15: kind = "Eliminator"
+	elif ra <= 15 and rb <= 15 and total_fights(a) >= 8 and total_fights(b) >= 8: kind = "Eliminator"
 	elif is_undefeated(a) and is_undefeated(b): kind = "Undefeated vs Undefeated"
 	return {"ok": true, "reason": "", "rounds": rounds_for(a, b, stakes, superfight), "kind": kind, "stakes": stakes}
 
@@ -1593,7 +1610,7 @@ func book_bout(a: Dictionary, b: Dictionary, weeks_ahead: int, kind: String = ""
 		"purse_mult": purse_mult, "promoter_id": promoter_id, "superfight": superfight,
 		"venue": String(venue.name), "venue_flag": flag_of(String(venue.nation)), "capacity": int(venue.capacity),
 		"stars": int(venue.stars), "div": int(b.div) if superfight else int(a.div),
-		"bias_id": -1}
+		"bias_id": -1, "hype": 0, "presser_done": false, "weighin_done": false, "exhibition": false, "ticket_price": ticket_price}
 	next_bout_id += 1
 	# Corrupt promoter: his man gets the benefit on close cards.
 	if promoter_id >= 0 and promoter_id < promoters.size():
@@ -1653,11 +1670,16 @@ func _schedule_cpu_bout(weeks_ahead: int) -> bool:
 func move_division(b: Dictionary, target: int, reason: String = "") -> bool:
 	target = clampi(target, 0, DIVISIONS.size() - 1)
 	if target == int(b.div) or int(b.booked_bout) != -1: return false
+	if absi(target - int(b.div)) > 1: target = int(b.div) + (1 if target > int(b.div) else -1) # one division at a time
+	if abs_week() - int(b.get("div_move_abs", -999)) < 39:
+		add_news("⚖️ %s cannot jump weight again yet: bodies need time to settle (39 weeks between division moves)." % b.name)
+		return false
+	b["div_move_abs"] = abs_week()
 	var old = int(b.div)
 	_strip_title_at(old, b)
 	b.div = target
 	_index_dirty = true
-	b.points = maxf(0.0, float(b.points) * (0.6 if target > old else 0.7))
+	b.points = maxf(0.0, float(b.points) * (0.45 if target > old else 0.55)) # new division, ranking earned again
 	for body in bodies():
 		b.body_points[body] = float(b.body_points.get(body, b.points)) * 0.65
 	var wr = div_weight_range(target)
@@ -1666,15 +1688,16 @@ func move_division(b: Dictionary, target: int, reason: String = "") -> bool:
 	return true
 
 func _smart_weight_moves() -> void:
-	if week % 4 != 0: return
+	if week % 13 != 0: return # weight moves are slow, quarterly at most
 	for b in boxers:
 		if b.retired or b.mine or int(b.booked_bout) != -1 or is_champion(b): continue
+		if abs_week() - int(b.get("div_move_abs", -999)) < 52: continue
 		var d = int(b.div)
 		var big = float(b.height_cm) > 160.0 + float(d) * 2.2 + 7.0
 		var struggling = int(b.losses) >= 3 and int(b.age) <= 27
-		if d < DIVISIONS.size() - 1 and big and struggling and rng.randf() < 0.25:
+		if d < DIVISIONS.size() - 1 and big and struggling and rng.randf() < 0.10:
 			move_division(b, d + 1, "too big and drained at the weight")
-		elif d > 0 and int(b.age) >= 32 and rank_of(b) > 18 and rng.randf() < 0.12:
+		elif d > 0 and int(b.age) >= 32 and rank_of(b) > 18 and rng.randf() < 0.05:
 			move_division(b, d - 1, "chasing one last run at a lower weight")
 
 ## --- Fight simulation ---
@@ -1719,7 +1742,7 @@ func new_fight(a: Dictionary, b: Dictionary, rounds_total: int, stakes: Array = 
 		"deductions_a": 0, "deductions_b": 0,
 		"div": int(opts.get("div", a.div)), "purse_mult": float(opts.get("purse_mult", 1.0)),
 		"bias_id": int(opts.get("bias_id", -1)), "superfight": bool(opts.get("superfight", false)),
-		"kind": String(opts.get("kind", "")), "commentary_used": [], "last_count": {},
+		"kind": String(opts.get("kind", "")), "commentary_used": [], "last_count": {}, "exhibition": bool(opts.get("exhibition", false)), "history": bool(opts.get("history", false)),
 		"count_log": [], "kd_round_a": 0, "kd_round_b": 0, "momentum": 0.0,
 		"three_kd_rule": bool(opts.get("three_kd_rule", true)), "count_out": false,
 		"bare_knuckle": is_bare_knuckle(), "round_minutes": 2 if is_bare_knuckle() else 3,
@@ -2179,7 +2202,7 @@ func _recalc_scores(f: Dictionary) -> void:
 
 func judge_totals(f: Dictionary) -> Array:
 	var out: Array = []
-	for j in 3:
+	for j in 3: # judge tendencies: judge 0 hometown-leaning, 1 rewards aggression, 2 strict technician
 		var ta = -int(f.deductions_a)
 		var tb = -int(f.deductions_b)
 		for r in f.judges[j]:
@@ -2241,7 +2264,10 @@ func corner_health(f: Dictionary, side: int) -> Dictionary:
 	var hp = float(f.hp_a) if side == 0 else float(f.hp_b)
 	var stam = float(f.stam_a) if side == 0 else float(f.stam_b)
 	var body = float(f.body_a) if side == 0 else float(f.body_b)
-	return {"consciousness": clampi(int(round(hp)), 0, 100),
+	var cut_bonus = 0
+	var fb = by_id(int(f.get("a", -1)) if side == 0 else int(f.get("b", -1)))
+	if not fb.is_empty(): cut_bonus = int(int(fb.get("cutman", 50)) / 25) + (int(staff.get("cutman", 1)) * 2 if bool(fb.get("mine", false)) else 0)
+	return {"consciousness": clampi(int(round(hp)) + cut_bonus, 0, 100),
 		"core": clampi(int(round(100.0 - body * 1.6 - (100.0 - hp) * 0.25)), 0, 100),
 		"energy": clampi(int(round(stam)), 0, 100)}
 
@@ -2281,7 +2307,7 @@ func _strip_title(b: Dictionary, reason: String) -> void:
 	if held.is_empty(): return
 	var labels: Array = []
 	for title in held:
-		labels.append("%s %s" % [DIVISIONS[int(title[0])], belt_label(String(title[1]), b)])
+		labels.append("%s %s" % [DIVISIONS[int(title[0]) % 100], belt_label(String(title[1]), b)])
 	add_news("%s is stripped of the title(s) %s (%s)." % [b.name, ", ".join(labels), reason])
 	for title in held:
 		_remove_belt(b, String(title[1]), int(title[0]))
@@ -2291,18 +2317,18 @@ func _strip_title(b: Dictionary, reason: String) -> void:
 func _elevate(div: int, belt: String, exclude_id: int) -> void:
 	if champion_of(div, belt) != -1: return
 	var fallback: Dictionary = {}
-	for cand in rankings(div, belt if is_world_belt(belt) else ""):
+	for cand in rankings(div % 100, belt if is_world_belt(belt) else "", "F" if div >= 100 else "M"):
 		if cand.id != exclude_id and int(cand.banned_weeks) == 0 and not cand.retired:
 			if is_world_belt(belt) and not belts_of(cand).is_empty():
 				if fallback.is_empty(): fallback = cand
 				continue
 			_award_belt(cand, belt, div)
-			add_news("%s is elevated to %s %s champion." % [cand.name, belt_label(belt, cand), DIVISIONS[div]])
+			add_news("%s is elevated to %s %s champion." % [cand.name, belt_label(belt, cand), DIVISIONS[div % 100]])
 			if is_world_belt(belt): _set_mandatory(div, belt)
 			return
 	if not fallback.is_empty():
 		_award_belt(fallback, belt, div)
-		add_news("%s is elevated to %s %s champion." % [fallback.name, belt_label(belt, fallback), DIVISIONS[div]])
+		add_news("%s is elevated to %s %s champion." % [fallback.name, belt_label(belt, fallback), DIVISIONS[div % 100]])
 		if is_world_belt(belt): _set_mandatory(div, belt)
 
 func ped_test(b: Dictionary, post_fight: bool) -> bool:
@@ -2499,8 +2525,10 @@ func _update_boxrec(a: Dictionary, b: Dictionary, winner: int, method: String) -
 func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 	var a = by_id(f.a); var b = by_id(f.b)
 	var purse = int(purse_for(a, b) * float(f.get("purse_mult", 1.0)))
-	var fight_div = int(f.get("div", a.div))
+	var fight_div = int(f.get("div", a.div)) % 100
+	var champ_div = champ_key(fight_div, String(a.get("gender", "M")))
 	var stakes: Array = f.get("stakes", stakes_for(a, b))
+	if bool(f.get("exhibition", false)): stakes = []
 	var title = not stakes.is_empty()
 	var winner = int(f.winner)
 	var method = String(f.method)
@@ -2513,7 +2541,9 @@ func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 		add_news("Result overturned to a no contest after the failed test.")
 		winner = -1
 		method = "NC"
-	var res = {"purse": purse, "title": title, "winner": winner, "method": method, "ped_nc": ped_nc, "stakes": stakes}
+	var gate = gate_for(a, b, int(f.get("capacity", 8000)), int(f.get("ticket_price", ticket_price)))
+	if a.mine or b.mine: money += int(gate * 0.25)
+	var res = {"purse": purse, "title": title, "winner": winner, "method": method, "ped_nc": ped_nc, "stakes": stakes, "gate": gate}
 	# Fight-night snapshots for the BoxRec record rows.
 	var snap_a = {"opp_w": int(b.wins), "opp_l": int(b.losses), "opp_d": int(b.draws)}
 	var snap_b = {"opp_w": int(a.wins), "opp_l": int(a.losses), "opp_d": int(a.draws)}
@@ -2535,7 +2565,7 @@ func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 			a.points += 1.0; b.points += 1.0
 			# champion retains on a draw and it counts as a defence
 			for belt in stakes:
-				var holder = by_id(champion_of(fight_div, belt))
+				var holder = by_id(champion_of(champ_div, belt))
 				if not holder.is_empty():
 					var key = "%s %s" % [belt, DIVISIONS[fight_div]]
 					if holder.title_history.has(key):
@@ -2548,7 +2578,8 @@ func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 	else:
 		var w = a if winner == a.id else b
 		var l = b if winner == a.id else a
-		w.wins += 1; l.losses += 1
+		if not bool(f.get("exhibition", false)):
+			w.wins += 1; l.losses += 1
 		w.year_wins = int(w.year_wins) + 1
 		if method in ["KO", "TKO", "RTD"]:
 			w.kos += 1
@@ -2573,19 +2604,19 @@ func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 		var defended: Array = []
 		if int(w.banned_weeks) == 0:
 			for belt in stakes:
-				if champion_of(fight_div, belt) == int(w.id):
+				if champion_of(champ_div, belt) == int(w.id):
 					defended.append(belt)
 					var key = "%s %s" % [belt, DIVISIONS[fight_div]]
 					if w.title_history.has(key):
 						w.title_history[key]["defences"] = int(w.title_history[key]["defences"]) + 1
-				elif champion_of(fight_div, belt) == int(l.id):
-					_remove_belt(l, belt, fight_div)
+				elif champion_of(champ_div, belt) == int(l.id):
+					_remove_belt(l, belt, champ_div)
 					l.former_champion = true
-					_award_belt(w, belt, fight_div)
+					_award_belt(w, belt, champ_div)
 					won_belts.append(belt)
 					w.year_title_wins = int(w.year_title_wins) + 1
 				if is_world_belt(belt):
-					_set_mandatory(fight_div, belt)
+					_set_mandatory(champ_div, belt)
 		if not won_belts.is_empty():
 			add_news("🏆 %s wins the %s %s title(s) from %s by %s!" % [w.name, belt_labels(won_belts, w), DIVISIONS[fight_div], l.name, method])
 			if is_undisputed(w):
@@ -2675,7 +2706,7 @@ func _circuit_progress(x: Dictionary, won: bool, stakes: Array) -> void:
 ## --- Weekly world simulation ---
 func _apply_diet(b: Dictionary) -> int:
 	var info = diet_info(String(b.diet))
-	b.weight_kg = float(b.weight_kg) + float(info.weight) + rng.randf_range(-0.05, 0.05)
+	b.weight_kg = float(b.weight_kg) + float(info.weight) * 0.45 + rng.randf_range(-0.03, 0.03) # slow drift v3.0
 	b.fitness = clampi(b.fitness + int(info.fitness), 0, 100)
 	b.morale = clampi(b.morale + int(info.morale), 0, 100)
 	if int(info.stamina) != 0 and rng.randf() < 0.25:
@@ -2684,31 +2715,28 @@ func _apply_diet(b: Dictionary) -> int:
 	var div = int(b.div)
 	if int(b.get("booked_bout", -1)) != -1:
 		return int(info.cost) if b.mine else 0 # camp weight is managed, no division hop mid-booking
-	if div < DIVISIONS.size() - 1 and float(b.weight_kg) > float(DIV_LIMITS[div]) + 0.6:
-		var was_champ = is_champion(b)
-		b.div = div + 1
-		_index_dirty = true
-		b.points = maxf(0.0, float(b.points) * 0.55)
-		add_news("⚖️ %s outgrows %s at %.1fkg and moves up to %s." % [b.name, DIVISIONS[div], b.weight_kg, DIVISIONS[b.div]])
-		_strip_title_at(div, b)
-	elif div > 0 and float(b.weight_kg) < float(DIV_LIMITS[div - 1]) - 0.6:
-		var was_champ2 = is_champion(b)
-		b.div = div - 1
-		_index_dirty = true
-		b.points = maxf(0.0, float(b.points) * 0.7)
-		add_news("⚖️ %s makes %.1fkg and drops to %s." % [b.name, b.weight_kg, DIVISIONS[b.div]])
-		_strip_title_at(div, b)
+	# Slow weight movement (v3.0): sustained weight beyond the limit,
+	# 39-week cooldown, one division at a time, ranking penalty.
+	b["weight_weeks_over"] = int(b.get("weight_weeks_over", 0)) + 1 if (div < DIVISIONS.size() - 1 and float(b.weight_kg) > float(DIV_LIMITS[div]) + 1.2) or (div > 0 and float(b.weight_kg) < float(DIV_LIMITS[div - 1]) - 1.2) else 0
+	if int(b.get("weight_weeks_over", 0)) >= 10 and abs_week() - int(b.get("div_move_abs", -999)) >= 39:
+		if div < DIVISIONS.size() - 1 and float(b.weight_kg) > float(DIV_LIMITS[div]) + 1.2:
+			b["weight_weeks_over"] = 0
+			move_division(b, div + 1, "outgrew the weight over months")
+		elif div > 0 and float(b.weight_kg) < float(DIV_LIMITS[div - 1]) - 1.2:
+			b["weight_weeks_over"] = 0
+			move_division(b, div - 1, "made the lower weight over months")
 	return int(info.cost) if b.mine else 0
 
 func _strip_title_at(div: int, b: Dictionary) -> void:
+	var key = champ_key(div % 100, String(b.get("gender", "M")))
 	var held: Array = []
-	for belt in all_belt_names(div):
-		if champion_of(div, belt) == int(b.id): held.append(belt)
+	for belt in all_belt_names(div % 100):
+		if champion_of(key, belt) == int(b.id): held.append(belt)
 	for belt in held:
-		_remove_belt(b, belt, div)
-		_elevate(div, belt, b.id)
+		_remove_belt(b, belt, key)
+		_elevate(key, belt, b.id)
 	if not held.is_empty():
-		add_news("%s vacates the %s %s title(s) by changing division." % [b.name, belt_labels(held, b), DIVISIONS[div]])
+		add_news("%s vacates the %s %s title(s) by changing division." % [b.name, belt_labels(held, b), DIVISIONS[div % 100]])
 
 ## --- Auto-advance pause detection (hotfix 1.8h) ---
 ## Snapshot the stable + inbox before a week ticks, then diff after:
@@ -2928,6 +2956,7 @@ func advance_week() -> void:
 	while booked_bouts.size() < 28 and guard < 36:
 		guard += 1
 		if not _schedule_cpu_bout(rng.randi_range(3, 9)): break
+	_v3_week()
 	_outside_life_week()
 	if rng.randf() < 0.06: _promoter_exchange()
 	_promoter_week()
@@ -3266,7 +3295,7 @@ func generate_cpu_offer(force: bool = false) -> Dictionary:
 	stable.shuffle()
 	for mine in stable:
 		var pool: Array = []
-		for opp in rankings(int(mine.div)):
+		for opp in rankings(int(mine.div), "", String(mine.get("gender", "M"))):
 			if opp.mine or opp.id == mine.id: continue
 			if int(opp.booked_bout) != -1 or int(opp.banned_weeks) > 0 or int(opp.injured_weeks) > 0: continue
 			if absi(rank_of(opp) - rank_of(mine)) > 18: continue
@@ -3294,8 +3323,8 @@ func generate_cpu_offer(force: bool = false) -> Dictionary:
 		var short_notice = rng.randf() < 0.18 and stakes.is_empty()
 		var kind = "Keep-Busy"
 		var mult = rng.randf_range(0.85, 1.15)
-		if is_elite_amateur(mine) and total_fights(mine) <= 6 and is_champion(opp):
-			kind = "World Title Shot" # pedigree fast-track, Lomachenko style
+		if is_elite_amateur(mine) and total_fights(mine) >= 10 and is_champion(opp):
+			kind = "World Title Shot"
 			mult = rng.randf_range(1.5, 2.2)
 		if stakes.any(func(z): return is_world_belt(z)) and kind != "World Title Shot":
 			kind = "World Title Shot" if is_champion(opp) else "Title Defence"
@@ -3663,7 +3692,7 @@ func sandbox_strip(b: Dictionary, belt: String = "", elevate: bool = false) -> D
 	if held.is_empty(): return {"ok": false, "msg": "%s holds no such belt." % b.name}
 	var labels: Array = []
 	for title in held:
-		labels.append("%s %s" % [DIVISIONS[int(title[0])], belt_label(String(title[1]), b)])
+		labels.append("%s %s" % [DIVISIONS[int(title[0]) % 100], belt_label(String(title[1]), b)])
 		_remove_belt(b, String(title[1]), int(title[0]))
 		if elevate: _elevate(int(title[0]), String(title[1]), b.id)
 	sync_belt_list(b)
@@ -3792,7 +3821,7 @@ func save_game(path: String = "user://canvas_slot1.json") -> bool:
 		"oldest_champion": oldest_champion, "regional_champions": regional_champions,
 		"booked_bouts": booked_bouts, "custom_belts": custom_belts,
 		"custom_venues": custom_venues, "promoters": promoters, "offers": offers,
-		"next_bout_id": next_bout_id, "settings": settings, "ppv_counter": ppv_counter, "version": "2.0"}
+		"next_bout_id": next_bout_id, "settings": settings, "ppv_counter": ppv_counter, "version": "3.0 Public", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library}
 	# Binary variant encoding is far faster than JSON.stringify on a
 	# 642-boxer world and roughly half the size; load detects the magic.
 	var raw_bytes = var_to_bytes(data)
@@ -3891,6 +3920,9 @@ func load_game(path: String = "user://canvas_slot1.json") -> bool:
 	next_bout_id = int(data.get("next_bout_id", 1))
 	apply_settings(data.get("settings", {}))
 	ppv_counter = int(data.get("ppv_counter", 0))
+	gym_level = int(data.get("gym_level", 1)); staff = data.get("staff", staff)
+	broadcast = data.get("broadcast", broadcast); ticket_price = int(data.get("ticket_price", 50))
+	hof_inducted = data.get("hof_inducted", []); fighter_library = data.get("fighter_library", [])
 	if is_real_mode():
 		# v1.9 ALL real: older Real saves carried generated fill. It goes.
 		# Your own stable (signed/created men) is the only exception.
@@ -3943,11 +3975,11 @@ func load_game(path: String = "user://canvas_slot1.json") -> bool:
 		sync_belt_list(b)
 		b.regional_belts = []
 		for belt in REGIONAL_BELTS:
-			if champion_of(int(b.div), belt) == int(b.id):
+			if champion_of(champ_key(int(b.div), String(b.get("gender", "M"))), belt) == int(b.id):
 				b.regional_belts.append(belt)
 		b.custom_belts = []
 		for cb in custom_belts:
-			if champion_of(int(b.div), String(cb.name)) == int(b.id):
+			if champion_of(champ_key(int(b.div), String(b.get("gender", "M"))), String(cb.name)) == int(b.id):
 				b.custom_belts.append(String(cb.name))
 		for belt in b.belts + b.regional_belts + b.custom_belts:
 			var key = "%s %s" % [belt, DIVISIONS[int(b.div)]]
@@ -3969,9 +4001,11 @@ func load_game(path: String = "user://canvas_slot1.json") -> bool:
 
 ## Crown any vacant belt (purge, migration, new body) from the rankings.
 func _ensure_champions() -> void:
-	for d in DIVISIONS.size():
+	for d0 in DIVISIONS.size() * 2:
+		var d = d0 if d0 < DIVISIONS.size() else d0 - DIVISIONS.size() + 100
+		if d >= 100 and String(settings.get("women", "Mixed cards")) == "Off": continue
 		if not champions.has(d) or typeof(champions[d]) != TYPE_DICTIONARY: champions[d] = {}
-		var ranked = rankings(d)
+		var ranked = rankings(d % 100, "", "F" if d >= 100 else "M")
 		if ranked.is_empty(): continue
 		for belt in bodies() + (["RING"] if is_real_world() else []) + REGIONAL_BELTS:
 			var holder = by_id(champion_of(d, belt))
@@ -3993,7 +4027,7 @@ func _ensure_champions() -> void:
 ## and circuit levels are assigned by standing. Your stable keeps its
 ## level; nobody in it is demoted to the regional circuit.
 func _migrate_to_17(data: Dictionary) -> bool:
-	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0"]:
+	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public"]:
 		return false
 	for b in boxers:
 		b.div = div_for_weight(float(b.weight_kg))
@@ -4044,7 +4078,7 @@ func _migrate_to_17(data: Dictionary) -> bool:
 ## name Long gave them. Brothers are forced to one nation + surname.
 func _fix_name_nations() -> void:
 	for b in boxers:
-		if bool(b.get("mine", false)) or bool(b.get("real", false)): continue
+		if bool(b.get("mine", false)) or bool(b.get("real", false)) or String(b.get("gender", "M")) == "F": continue
 		if not NAME_POOL.has(String(b.nation)):
 			b.nation = String(NATIONS[rng.randi() % NATIONS.size()])
 		var pool: Dictionary = NAME_POOL[String(b.nation)]
@@ -4087,7 +4121,7 @@ func _normalise_boxer(b: Dictionary) -> void:
 		"am_wins": 0, "am_losses": 0, "am_medal": "", "am_titles": 0, "pedigree": 0,
 		"damage": 0.0, "training_injuries": 0, "unavailable_weeks": 0, "life_events": 0,
 		"farewell": false, "forced_retirement": "", "investigated": false,
-		"region": "", "circuit": 3, "circuit_wins": 0, "real": false, "real_name": "", "boxrec_points": -1.0, "free_agent_since": -1, "pro_since_abs": -1, "debut_year": 0}
+		"gender": "M", "camp": "Home gym", "sparring": "Club level", "cutman": 50, "hype": 0, "div_move_abs": -999, "weight_weeks_over": 0, "region": "", "circuit": 3, "circuit_wins": 0, "real": false, "real_name": "", "boxrec_points": -1.0, "free_agent_since": -1, "pro_since_abs": -1, "debut_year": 0}
 	for k in defaults.keys():
 		if not b.has(k): b[k] = defaults[k]
 	if not b.has("personality"):
@@ -4143,3 +4177,315 @@ func _normalise_boxer(b: Dictionary) -> void:
 		if not h.has("scores"): h["scores"] = ""
 		if not h.has("referee"): h["referee"] = ""
 		h["stars"] = int(h.get("stars", 0))
+
+## --- v3.0 Public -------------------------------------------------------
+const FEMALE_FIRST := ["Katie","Amanda","Claressa","Mikaela","Alycia","Savannah","Delfine","Cecilia","Seniesa","Chantelle","Jessica","Natasha","Ebanie","Shadasia","Franchon","Mary","Holly","Layla","Ann","Christy","Lucia","Mia","Regina","Susi","Yessica","Kenia","Naoko","Momo","Etsuko","Tomoko"]
+const CAMPS := ["Home gym","Altitude camp","Closed camp","Overseas camp","Luxury camp"]
+const SPARRING := ["Club level","Prospect level","Contender level","Champion level"]
+const BROADCAST_DEALS := [["Local TV",0],["Regional TV",4000],["National TV",15000],["Streaming platform",45000],["Global streamer",120000],["Saudi mega-deal",300000]]
+
+func women_mode() -> String: return String(settings.get("women", "Mixed cards"))
+
+static func women_rows() -> Array:
+	var out: Array = []
+	for row in WomenData.ROWS:
+		var r = parse_real_row(String(row))
+		if not r.is_empty(): out.append(r)
+	return out
+
+func _generate_women(rmode: String) -> void:
+	if women_mode() == "Off": return
+	var by_div: Dictionary = {}
+	if rmode != "Generated":
+		for r in women_rows():
+			var age = year - int(r.birth)
+			if int(r.debut) <= year + 2 and int(r.last) >= year - 1 and age >= 16 and age <= 46:
+				var d = clampi(int(r.div), 0, 17)
+				if not by_div.has(d): by_div[d] = []
+				by_div[d].append(r)
+	for d in DIVISIONS.size():
+		var pool = 14 if d <= 13 else 8
+		var reals: Array = by_div.get(d, [])
+		reals.sort_custom(func(x, y): return int(x.rating) > int(y.rating))
+		var take = 0
+		if rmode == "Real": take = reals.size()
+		elif rmode == "Mixed": take = mini(reals.size(), pool)
+		for i in take:
+			var wb = make_real_boxer(reals[i], year)
+			wb["gender"] = "F"
+			boxers.append(wb)
+		if rmode != "Real":
+			for i in maxi(0, pool - take):
+				var tier = clampf(0.9 - float(i) / float(pool) + rng.randf_range(-0.08, 0.08), 0.02, 0.97)
+				var wb2 = make_boxer(d, tier, rng.randi_range(19, 36))
+				wb2["gender"] = "F"
+				wb2["name"] = FEMALE_FIRST[rng.randi() % FEMALE_FIRST.size()] + " " + surname_of(String(wb2.name))
+				wb2["height_cm"] = float(wb2.height_cm) - 8.0
+				boxers.append(wb2)
+	_index_dirty = true
+	add_news("♀️ Women's boxing is %s: own divisions, own belts, %s." % ["on separate cards" if women_mode() == "Separate world" else "on mixed cards", "real champions and journeymen included" if rmode != "Generated" else "a full generated world"])
+
+func _crown_women_champions() -> void:
+	if women_mode() == "Off": return
+	for d in DIVISIONS.size():
+		var ranked = rankings(d, "", "F")
+		if ranked.is_empty(): continue
+		for i in ranked.size():
+			var frac = float(i) / float(maxi(1, ranked.size()))
+			ranked[i].circuit = 3 if frac < 0.4 else (2 if frac < 0.65 else 1)
+		var key = champ_key(d, "F")
+		champions[key] = {}
+		# World title needs 10+ fights: crown only eligible women, else vacant.
+		var eligible = ranked.filter(func(x): return total_fights(x) >= 10)
+		for bi in bodies().size():
+			if eligible.is_empty(): break
+			var pick: Dictionary = eligible[mini(bi, eligible.size() - 1)]
+			if bi > 0 and rng.randf() < 0.3: pick = eligible[0]
+			champions[key][bodies()[bi]] = pick.id
+			_award_belt(pick, bodies()[bi], key, true)
+		if is_real_world() and not eligible.is_empty():
+			champions[key]["RING"] = eligible[0].id
+			_award_belt(eligible[0], "RING", key, true)
+		for ri in REGIONAL_BELTS.size():
+			var holder: Dictionary = ranked[mini(3 + ri * 2, ranked.size() - 1)]
+			champions[key][REGIONAL_BELTS[ri]] = holder.id
+			if not holder.regional_belts.has(REGIONAL_BELTS[ri]): holder.regional_belts.append(REGIONAL_BELTS[ri])
+			_record_title(holder, REGIONAL_BELTS[ri], key)
+
+func press_conference(bout: Dictionary) -> Dictionary:
+	var a = by_id(int(bout.a)); var b = by_id(int(bout.b))
+	if a.is_empty() or b.is_empty(): return {}
+	var heat = int(a.personality.temper) + int(b.personality.temper) + int(a.personality.confidence) / 2
+	var hype_gain = clampi(heat / 6 + rng.randi_range(0, 12), 2, 45)
+	bout["hype"] = int(bout.get("hype", 0)) + hype_gain
+	bout["presser_done"] = true
+	a["hype"] = clampi(int(a.get("hype", 0)) + hype_gain / 2, 0, 100)
+	b["hype"] = clampi(int(b.get("hype", 0)) + hype_gain / 2, 0, 100)
+	var lines = ["%s promised to retire %s in front of the cameras.", "%s called %s a manufactured hype job. %s smiled for the photographers.", "Security stepped between %s and %s at the face-off.", "%s turned up in sunglasses and refused every question about %s."]
+	var tmpl: String = lines[rng.randi() % lines.size()]
+	var line = tmpl % ([a.name, b.name, b.name] if tmpl.count("%s") == 3 else [a.name, b.name])
+	if heat > 150 and rng.randf() < 0.25:
+		var shoved = b if rng.randf() < 0.5 else a
+		shoved.injured_weeks = maxi(int(shoved.injured_weeks), 1)
+		line += " A shove in the staredown left %s with a cut brow, one week to heal." % shoved.name
+	add_news("🎤 PRESS CONFERENCE: %s Hype +%d, purses and gate rise." % [line, hype_gain])
+	return {"hype": hype_gain, "line": line}
+
+func weigh_in(bout: Dictionary) -> Dictionary:
+	var out = {"missed": [], "fines": 0}
+	bout["weighin_done"] = true
+	for x in [by_id(int(bout.a)), by_id(int(bout.b))]:
+		if x.is_empty(): continue
+		var limit = float(DIV_LIMITS[int(x.div)])
+		var over = float(x.weight_kg) - limit
+		var miss_chance = 0.03 + maxf(0.0, over) * 0.25 + (0.06 if String(x.diet) == "Cheap & Cheerful" else 0.0) - (0.03 if int(staff.get("nutritionist", 0)) > 0 and bool(x.mine) else 0.0)
+		if int(x.div) < 17 and rng.randf() < miss_chance:
+			var lbs = rng.randf_range(0.4, 3.5)
+			var fine = int(purse_for(by_id(int(bout.a)), by_id(int(bout.b))) * 0.2)
+			out.missed.append(x.name); out.fines += fine
+			if x.mine: money -= fine
+			x.morale = clampi(int(x.morale) - 6, 0, 100)
+			var stripped = ""
+			if is_champion(x):
+				_strip_title(x, "missed weight by %.1f lb" % lbs)
+				stripped = " The belt is gone: a champion who misses weight is stripped."
+			add_news("⚖️ WEIGH-IN: %s misses by %.1f lb. Fined £%d, fight goes ahead at catchweight.%s" % [x.name, lbs, fine, stripped])
+	if out.missed.is_empty():
+		add_news("⚖️ Weigh-in clean: both men on the limit, face-off tense but professional.")
+	return out
+
+func set_camp(b: Dictionary, camp: String, sparring: String) -> Dictionary:
+	var costs = {"Home gym": 0, "Altitude camp": 25000, "Closed camp": 12000, "Overseas camp": 40000, "Luxury camp": 80000}
+	var spar_costs = {"Club level": 0, "Prospect level": 6000, "Contender level": 18000, "Champion level": 45000}
+	var cost = int(costs.get(camp, 0)) + int(spar_costs.get(sparring, 0))
+	if b.mine and money < cost: return {"ok": false, "reason": "Not enough money for that camp."}
+	if b.mine: money -= cost
+	b["camp"] = camp; b["sparring"] = sparring
+	return {"ok": true, "cost": cost}
+
+func _camp_week(b: Dictionary) -> void:
+	if int(b.booked_bout) == -1 or b.retired: return
+	var spar = String(b.get("sparring", "Club level"))
+	var lvl = SPARRING.find(spar)
+	if lvl > 0 and rng.randf() < 0.012 * float(lvl):
+		b.injured_weeks = maxi(int(b.injured_weeks), rng.randi_range(1, 3))
+		b.training_injuries = int(b.get("training_injuries", 0)) + 1
+		add_news("🥊 Sparring cut: %s was opened up by %s sparring and needs %d week(s)." % [b.name, spar.to_lower(), int(b.injured_weeks)])
+	if String(b.get("camp", "")) == "Altitude camp" and rng.randf() < 0.3:
+		b.attrs["stamina"] = clampi(int(b.attrs.stamina) + 1, 15, 99)
+	if String(b.get("camp", "")) == "Closed camp":
+		b.morale = clampi(int(b.morale) + 1, 0, 100)
+
+func gate_for(a: Dictionary, b: Dictionary, capacity: int, price: int) -> int:
+	var demand = 0.25 + float(bout_stars(a, b)) * 0.13 + float(int(a.get("hype", 0)) + int(b.get("hype", 0))) / 300.0
+	demand *= clampf(60.0 / float(maxi(10, price)), 0.35, 1.6)
+	return int(float(capacity) * clampf(demand, 0.05, 1.0) * float(price))
+
+func upgrade_gym(what: String) -> Dictionary:
+	var costs = {"gym": 150000, "cutman": 60000, "physio": 70000, "nutritionist": 50000, "head_coach": 90000}
+	var cost = int(costs.get(what, 0)) * (gym_level if what == "gym" else int(staff.get(what, 0)) + 1)
+	if cost == 0 or money < cost: return {"ok": false, "reason": "Not enough money."}
+	money -= cost
+	if what == "gym": gym_level += 1
+	else: staff[what] = int(staff.get(what, 0)) + 1
+	add_news("🏋️ Gym investment: %s upgraded. Fighters feel it in camp, cuts and recovery." % what.replace("_", " "))
+	return {"ok": true, "cost": cost}
+
+func broadcast_offer() -> Dictionary:
+	var idx = 0
+	for i in BROADCAST_DEALS.size():
+		if year >= 1970 + i * 11: idx = i
+	if year >= 2020: idx = 5
+	var deal: Array = BROADCAST_DEALS[idx]
+	broadcast = {"deal": String(deal[0]), "weekly": int(deal[1]), "until_year": year + 3}
+	add_news("📺 Broadcast deal signed: %s, £%d a week until %d." % [String(deal[0]), int(deal[1]), year + 3])
+	return broadcast
+
+func exhibition_fight(a: Dictionary, b: Dictionary) -> Dictionary:
+	var f = new_fight(a, b, 8, [], {"exhibition": true, "kind": "Exhibition"})
+	while not f.done:
+		fight_round(f, "Balanced", "Balanced")
+	var res = apply_result(f, false)
+	add_news("🎭 EXHIBITION: %s vs %s, no record at stake, crowd entertained, gate shared." % [a.name, b.name])
+	return res
+
+func comeback_offer(b: Dictionary) -> Dictionary:
+	if not b.retired: return {"ok": false, "reason": "Not retired."}
+	var purse = 100000 + int(b.appeal) * 4000
+	b.retired = false; b.farewell = false; b.morale = clampi(int(b.morale) + 15, 0, 100)
+	b.earnings += purse
+	if b.mine: money += purse
+	add_news("🔥 COMEBACK: %s returns from retirement for £%d. One more run, or one fight too many?" % [b.name, purse])
+	return {"ok": true, "purse": purse}
+
+func hof_vote() -> Array:
+	var inducted: Array = []
+	for b in hall_of_fame():
+		if hof_inducted.has(b.name): continue
+		if legacy_score(b) > 700.0 and rng.randf() < 0.8:
+			hof_inducted.append(b.name); inducted.append(b.name)
+			b.accolades.append("Hall of Fame inductee (%d)" % year)
+	if not inducted.is_empty():
+		add_news("🏛️ HALL OF FAME ceremony: %s voted in by the writers. Speeches, tears, old rivals embracing." % ", ".join(inducted))
+	return inducted
+
+func olympics() -> void:
+	if year % 4 != 0: return
+	var medals = ["Gold", "Silver", "Bronze"]
+	for i in 6:
+		var d = rng.randi() % 14
+		var gender = "F" if women_mode() != "Off" and i >= 4 else "M"
+		var nb = make_boxer(d, rng.randf_range(0.72, 0.96), rng.randi_range(19, 24))
+		nb["gender"] = gender
+		if gender == "F": nb["name"] = FEMALE_FIRST[rng.randi() % FEMALE_FIRST.size()] + " " + surname_of(String(nb.name))
+		nb.wins = 0; nb.losses = 0; nb.kos = 0; nb.history = []
+		nb.am_wins = rng.randi_range(80, 220); nb.am_losses = rng.randi_range(2, 18)
+		nb.am_medal = medals[i % 3]; nb.pedigree = rng.randi_range(84, 98)
+		nb["pro_since_abs"] = abs_week(); nb["free_agent_since"] = abs_week()
+		boxers.append(nb)
+		add_news("🏅 OLYMPICS %d: %s medallist %s %s turns pro at %s. Signable now, promoters circling." % [year, String(nb.am_medal), flag_of(nb.nation), nb.name, DIVISIONS[d]])
+	_index_dirty = true
+
+func import_real_fighter(name_query: String, mode: String = "Seeded") -> Dictionary:
+	var q = name_query.strip_edges().to_lower()
+	var found: Dictionary = {}
+	var gender = "M"
+	for r in real_rows():
+		if String(r.name).to_lower() == q or String(r.name).to_lower().contains(q):
+			found = r; break
+	if found.is_empty():
+		for r in women_rows():
+			if String(r.name).to_lower() == q or String(r.name).to_lower().contains(q):
+				found = r; gender = "F"; break
+	if found.is_empty(): return {"ok": false, "reason": "No real fighter matching '%s' in the database." % name_query}
+	for b in boxers:
+		if String(b.name) == String(found.name) and not b.retired:
+			return {"ok": false, "reason": "%s is already in this career." % found.name}
+	var nb = make_real_boxer(found, year)
+	nb["gender"] = gender
+	if mode == "0-0":
+		nb.wins = 0; nb.losses = 0; nb.draws = 0; nb.kos = 0; nb.history = []; nb.earnings = 0
+	nb["free_agent_since"] = abs_week(); nb["pro_since_abs"] = abs_week()
+	for body in bodies() + ["RING"]: nb.body_points[body] = float(nb.points)
+	boxers.append(nb); _index_dirty = true; _invalidate_caches()
+	add_news("⭐ %s %s has been brought into this career at %s, %s. Free agent, signable now." % [flag_of(nb.nation), nb.name, DIVISIONS[int(nb.div)], "0-0" if mode == "0-0" else "record seeded to %d" % year])
+	return {"ok": true, "boxer": nb}
+
+func save_to_library(b: Dictionary) -> Dictionary:
+	var copy = b.duplicate(true)
+	copy.erase("booked_bout"); copy["mine"] = false; copy["promoter_id"] = -1
+	fighter_library.append({"name": b.name, "from": save_name, "year": year, "boxer": copy})
+	add_news("💾 %s saved to your fighter library. Import him into any career." % b.name)
+	return {"ok": true, "size": fighter_library.size()}
+
+func import_from_library(index: int) -> Dictionary:
+	if index < 0 or index >= fighter_library.size(): return {"ok": false, "reason": "No such library fighter."}
+	var entry: Dictionary = fighter_library[index]
+	var nb: Dictionary = (entry.boxer as Dictionary).duplicate(true)
+	nb["id"] = next_id; next_id += 1
+	nb["mine"] = false; nb["promoter_id"] = -1; nb["retired"] = false
+	nb["booked_bout"] = -1; nb["booked_opp"] = -1; nb["free_agent_since"] = abs_week()
+	_normalise_boxer(nb)
+	boxers.append(nb); _index_dirty = true; _invalidate_caches()
+	add_news("💾 %s imported from your fighter library (saved from %s). Free agent, signable now." % [nb.name, String(entry.get("from", "a previous career"))])
+	return {"ok": true, "boxer": nb}
+
+func history_fights() -> Array: return HistoryData.FIGHTS
+
+func make_history_boxer(h: Dictionary, side: String) -> Dictionary:
+	var div = int(h.div)
+	var tier = clampf(float(int(h[side + "_rating"]) - 38) / 48.0, 0.05, 0.99)
+	var b = make_boxer(div, tier, 28, String(h[side + "_nation"]) if NATIONS.has(String(h[side + "_nation"])) else "")
+	b["name"] = String(h[side + "_name"]); b["nation"] = String(h[side + "_nation"])
+	b["region"] = region_of(String(h[side + "_nation"]))
+	var rec: Array = h[side + "_record"]
+	b.wins = int(rec[0]); b.losses = int(rec[1]); b.draws = int(rec[2]); b.kos = int(rec[3])
+	b.history = []
+	b.attrs["power"] = int(h[side + "_power"]); b.attrs["speed"] = int(h[side + "_speed"]); b.attrs["chin"] = int(h[side + "_chin"])
+	b["history_style"] = String(h[side + "_style"])
+	b["gender"] = "F" if String(h.id).contains("taylor") else "M"
+	return b
+
+func _v3_week() -> void:
+	# pressers/weigh-ins for booked bouts, fight-week injuries, camps,
+	# broadcast money, Olympics, comeback whispers, HOF yearly.
+	if int(broadcast.get("weekly", 0)) > 0 and year <= int(broadcast.get("until_year", 0)):
+		money += int(broadcast.weekly)
+	for bout in booked_bouts.duplicate():
+		var weeks_out = int(bout.week_abs) - abs_week()
+		if weeks_out == 3 and not bool(bout.get("presser_done", false)):
+			press_conference(bout)
+		if weeks_out == 1 and not bool(bout.get("weighin_done", false)):
+			weigh_in(bout)
+		if weeks_out == 1 and rng.randf() < 0.05:
+			var x = by_id(int(bout.a)) if rng.randf() < 0.5 else by_id(int(bout.b))
+			if not x.is_empty() and not x.mine:
+				x.injured_weeks = maxi(int(x.injured_weeks), rng.randi_range(2, 6))
+				add_news("🚑 FIGHT WEEK: %s is injured in camp. The bout is in danger, replacements are being called." % x.name)
+				cancel_booking(bout, "%s injured in fight week." % x.name)
+	for b in boxers:
+		if b.mine: _camp_week(b)
+		if int(b.get("hype", 0)) > 0 and week % 4 == 0: b["hype"] = maxi(0, int(b.hype) - 3)
+	if week == 30: olympics()
+	if week == 50: hof_vote()
+	if rng.randf() < 0.02:
+		var legends = boxers.filter(func(x): return bool(x.retired) and int(x.appeal) > 70 and int(x.age) < 48)
+		if not legends.is_empty():
+			var leg: Dictionary = legends[rng.randi() % legends.size()]
+			add_news("👀 Comeback whispers: %s is back in the gym. A big enough offer could bring the legend back." % leg.name)
+	# women CPU bouts keep their world moving (mixed cards share the card,
+	# separate world runs its own dates in the same weekly sim).
+	if women_mode() != "Off":
+		var divs: Array = range(DIVISIONS.size()); divs.shuffle()
+		var made = 0
+		for d in divs:
+			if made >= 3: break
+			var pool: Array = []
+			for b in rankings(d, "", "F"):
+				if not b.mine and available(b) and int(b.fights_year) < 5: pool.append(b)
+			if pool.size() < 2: continue
+			var x: Dictionary = pool[rng.randi() % mini(12, pool.size())]
+			var y = _pick_opponent(x, pool)
+			if y.is_empty() or x.id == y.id: continue
+			if book_bout(x, y, rng.randi_range(2, 7)).is_empty(): continue
+			made += 1

@@ -104,3 +104,27 @@ Headless simulation suite (seasons, titles, offers, knockdowns, saves):
 ```bash
 godot --headless --script test_sim.gd
 ```
+
+## v3.0 Public — the version everyone should download
+
+- Press conferences, face-offs and weigh-ins: trash talk by personality,
+  hype raises purses and gate, staredown shoves can cut a man, missed
+  weight means fines, catchweight, and a stripped champion.
+- Training camps and sparring partners: altitude, closed, overseas and
+  luxury camps; club-to-champion sparring that sharpens you or cuts you.
+- Women's boxing: real women (Taylor, Serrano, Shields, Mayer,
+  Baumgardner, Marshall and 180+ more) plus generated worlds, own
+  divisions and belts, Mixed cards / Separate world / Off setting.
+- Historical recreation: 17 classics (Ali-Frazier I & III, Rumble in the
+  Jungle, Hagler-Hearns, Gatti-Ward I, Tyson-Douglas, Taylor-Serrano...)
+  with the real records of that night. Pick your corner.
+- Judges with tendencies, cutman quality, fight-week injuries and
+  replacements, ticket pricing and gate money, gym upgrades and staff
+  (cutman, physio, nutritionist, head coach), era broadcast deals,
+  Olympic cycles feeding medalist prospects, comeback offers for retired
+  legends, exhibition fights, Hall of Fame voting ceremonies.
+- Import any real fighter into any session (seeded record or 0-0), and a
+  fighter library: save any boxer and import him into another career.
+- Slower, honest weight jumping: one division at a time, months to
+  settle, ranking earned again. World title shots require at least 10
+  pro fights for everyone, elite amateurs included. Eliminators need 8+.

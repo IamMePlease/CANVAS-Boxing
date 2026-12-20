@@ -2,7 +2,7 @@ extends Control
 ## CANVAS - Boxing Management. Portrait mobile UI, all built in code.
 
 const SimScript := preload("res://sim.gd")
-const VERSION := "2.1" # keep synced with export_presets.cfg version/name
+const VERSION := "3.0 Public" # keep synced with export_presets.cfg version/name
 const DIV_SHORT := ["Minimum", "Lt Fly", "Fly", "Sup Fly", "Bantam", "Sup Bantam",
 	"Feather", "Sup Feather", "Light", "Sup Light", "Welter", "Sup Welter",
 	"Middle", "Sup Middle", "Lt Heavy", "Cruiser", "Bridger", "Heavy"]
@@ -21,11 +21,14 @@ var opp_tactic: String = "Balanced"
 var fight_mine_id: int = -1
 var pending_new_slot: int = -1
 var sel_body: String = ""
+var sel_gender: String = "M"
+var hist_fight: Dictionary = {}
+var import_query: String = ""
 var count_step: int = 99 # knockdown count reveal (99 = fully shown)
 var count_timer: float = 0.0
 var count_round_seen: int = -1
 var pending_career_name: String = ""
-var career_cfg: Dictionary = {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional", "roster": "Generated", "era": "2020-2026", "ratings": "CANVAS", "records_start": "Seeded", "mode": "Gym"}
+var career_cfg: Dictionary = {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional", "roster": "Generated", "era": "2020-2026", "ratings": "CANVAS", "records_start": "Seeded", "mode": "Gym", "women": "Mixed cards"}
 var sb_a: int = -1 # sandbox matchmaker corner A
 var sb_b: int = -1
 var sb_rounds: int = 12
@@ -544,6 +547,9 @@ func refresh() -> void:
 		"boxer": _screen_boxer()
 		"fight": _screen_fight()
 		"sandbox": _screen_sandbox()
+		"history": _screen_history()
+		"library": _screen_library()
+		"gym": _screen_gym()
 	_make_scroll_friendly(content)
 
 # --- Greeting / title screen and save slots ---
@@ -579,6 +585,7 @@ func _screen_title() -> void:
 	content.add_child(_button("💾  Load Career", func() -> void:
 		pending_new_slot = -2
 		screen = "slots"; refresh()))
+	content.add_child(_button("🏛️  Historical Fights — manage a classic corner", func() -> void: screen = "history"; refresh(), Color(0.30, 0.20, 0.35)))
 	content.add_child(_button("❓  How to Play", func() -> void: screen = "howto"; refresh()))
 	var ver = _label("CANVAS Boxing v" + VERSION, 24, GOLD)
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -668,6 +675,10 @@ func _screen_settings() -> void:
 		["Gym", "Sandbox"].find(String(career_cfg.get("mode", "Gym"))),
 		func(i: int) -> void: career_cfg.mode = ["Gym", "Sandbox"][i])
 	content.add_child(_label("Sandbox: book any fight, strip or award belts (demotion craters morale and can end careers), injure, heal, retire, transfer, edit fighters. The CPU still runs the sport around you.", 22, DIM))
+	_option_row("Women's boxing", ["♀️ Mixed cards — women on the same shows", "♀️ Separate world — own cards", "Off — men's boxing only"],
+		["Mixed cards", "Separate world", "Off"].find(String(career_cfg.get("women", "Mixed cards"))),
+		func(i: int) -> void: career_cfg.women = ["Mixed cards", "Separate world", "Off"][i])
+	content.add_child(_label("Women have their own divisions and belts either way, real champions and journeymen included in Real/Mixed. World title shots need at least 10 pro fights for everyone, and weight jumps are slow: one division at a time, months to settle.", 22, DIM))
 	content.add_child(_label("CANVAS Boxing v" + VERSION, 22, DIM))
 	content.add_child(_button("🔔 Start Career — %d%s" % [int(career_cfg.start_year), " • BARE KNUCKLE" if bool(career_cfg.bare_knuckle) else ""],
 		func() -> void: _new_career(pending_new_slot, pending_career_name), Color(0.16, 0.35, 0.20)))
@@ -714,7 +725,7 @@ func _screen_howto() -> void:
 		"🥊 Knockdowns bring the referee's count. Flash knockdowns rise quick, heavy ones beat it wobbly at eight or nine, and some men do not beat it at all. Three knockdowns in a round ends it.",
 		"🌍 Forty-one nationalities now, from Panama and Puerto Rico to Angola and the Congo, every name matched to its flag.",
 		"💾 Three save slots, autosaved. Continue from the title screen.",
-		"🎓 Amateur pedigree matters. A Lomachenko-style amateur (hundreds of wins, a medal) gets fast-tracked: big fights and even title shots by his second pro bout. Check the amateur record on every profile.",
+		"🎓 Amateur pedigree matters. A Lomachenko-style amateur (hundreds of wins, a medal) gets bigger fights sooner, but a world title shot still needs 10 pro bouts. Check the amateur record on every profile.",
 		"⚙️ New careers choose a start year (1950-2026), gloved or bare-knuckle rules, referee sensitivity, outside-life events on or off, and PED testing strictness.",
 		"👊 Bare knuckle means five two-minute rounds, no gloves, legal clinch work, more cuts, more knockouts, more injuries.",
 		"🧑‍⚖️ Every fight has a named referee. Strict refs stop fights early, deduct points fast and count hurt men out sooner. Lenient refs let them fight.",
@@ -770,6 +781,12 @@ func _screen_stable() -> void:
 		screen = "promoters"; refresh()))
 	content.add_child(_button("🏅 Custom Belts & Stadiums", func() -> void:
 		screen = "editor"; refresh()))
+	content.add_child(_button("⭐ Import Real Fighter / Fighter Library", func() -> void:
+		screen = "library"; refresh(), Color(0.30, 0.25, 0.10)))
+	content.add_child(_button("🏋️ Gym, Staff, Tickets & Broadcast", func() -> void:
+		screen = "gym"; refresh()))
+	content.add_child(_button("🏛️ Historical Fights", func() -> void:
+		screen = "history"; refresh()))
 	if sim.is_sandbox():
 		content.add_child(_button("🧪 SANDBOX — Matchmaker & God Controls", func() -> void:
 			screen = "sandbox"; refresh(), Color(0.35, 0.20, 0.40)))
@@ -793,6 +810,13 @@ func _screen_ranks() -> void:
 			Color(0.35, 0.28, 0.10) if d == sel_div else PANEL)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(b)
+	if sim.women_mode() != "Off":
+		var ggrid = GridContainer.new(); ggrid.columns = 2
+		ggrid.add_theme_constant_override("h_separation", 6); content.add_child(ggrid)
+		for g in ["M", "F"]:
+			var gg: String = g
+			var gb = _button("♂️ Men" if gg == "M" else "♀️ Women", func() -> void: sel_gender = gg; refresh(), Color(0.35, 0.28, 0.10) if sel_gender == gg else PANEL)
+			gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; ggrid.add_child(gb)
 	var limit = "no limit" if sel_div == Sim.DIVISIONS.size() - 1 else "limit %dlb / %.1fkg" % [int(Sim.DIV_LIMITS_LB[sel_div]), float(Sim.DIV_LIMITS[sel_div])]
 	content.add_child(_label("%s (%s)" % [Sim.DIVISIONS[sel_div], limit], 30, GOLD))
 	var sgrid = GridContainer.new()
@@ -852,13 +876,13 @@ func _screen_ranks() -> void:
 	var cv = _panel()
 	cv.add_child(_label("Champions", 26, GOLD))
 	for belt in sim.bodies() + (["RING"] if sim.is_real_world() else []) + Sim.REGIONAL_BELTS:
-		var holder = sim.by_id(sim.champion_of(sel_div, belt))
+		var holder = sim.by_id(sim.champion_of(sim.champ_key(sel_div, sel_gender), belt))
 		if holder.is_empty():
 			cv.add_child(_label("%s: vacant" % sim.belt_label(belt), 23, DIM))
 		else:
 			var mand_text = ""
 			if sim.is_world_belt(belt):
-				var mand = sim.by_id(sim.mandatory_for(sel_div, belt))
+				var mand = sim.by_id(sim.mandatory_for(sim.champ_key(sel_div, sel_gender), belt))
 				if not mand.is_empty(): mand_text = "  •  Mandatory: %s" % mand.name
 			cv.add_child(_label("%s: %s %s%s%s" % [sim.belt_label(belt, holder), sim.flag_of(holder.nation), holder.name,
 				" 👑" if sim.is_undisputed(holder) else "", mand_text], 23, GOLD))
@@ -866,7 +890,7 @@ func _screen_ranks() -> void:
 		content.add_child(_label("%s rankings — %s" % [sim.belt_label(sel_body), sim.body_full_name(sel_body)], 24, DIM))
 	elif sim.boxrec_ratings():
 		content.add_child(_label("📊 BoxRec ratings — record quality decides: journeymen and 0-0 men are unrated, stars run 1 (rare) to 5.", 24, DIM))
-	var r = sim.rankings(sel_div, sel_body)
+	var r = sim.rankings(sel_div, sel_body, sel_gender)
 	for i in mini(20, r.size()):
 		var b: Dictionary = r[i]
 		var v = _panel()
@@ -1031,7 +1055,7 @@ func _screen_create() -> void:
 	_slider_row("Amateur losses", 0, 60, int(create_state.get("am_losses", 5)), func(v: float) -> void: create_state.am_losses = int(v))
 	_option_row("Amateur medal", ["None", "Bronze", "Silver", "Gold"], int(create_state.get("am_medal", 0)),
 		func(i: int) -> void: create_state.am_medal = i)
-	content.add_child(_label("🎓 A huge amateur record with a medal fast-tracks him to big fights by his second pro bout.", 22, DIM))
+	content.add_child(_label("🎓 A huge amateur record with a medal brings bigger fights sooner, title shots still need 10 pro bouts.", 22, DIM))
 	var spent = 0
 	for k in Sim.ATTRS: spent += int(create_state.attrs[k])
 	var budget_label = _label("Points: %d / 560" % spent, 28, GREEN if spent <= 560 else RED)
@@ -1182,7 +1206,7 @@ func _screen_boxer() -> void:
 	amv.add_child(_label("%s • %d amateur title(s) • Pedigree %d/100%s
 Damage load: %d • Training injuries: %d%s%s" % [
 		sim.amateur_label(b), int(b.get("am_titles", 0)), int(b.get("pedigree", 0)),
-		" • ⭐ ELITE AMATEUR — fast-tracked to big fights" if sim.is_elite_amateur(b) else "",
+		" • ⭐ ELITE AMATEUR — bigger fights sooner, 10-bout title rule still applies" if sim.is_elite_amateur(b) else "",
 		int(b.get("damage", 0.0)), int(b.get("training_injuries", 0)),
 		" • 👋 Farewell fight agreed" if bool(b.get("farewell", false)) else "",
 		" • 🏥 " + String(b.get("forced_retirement", "")) if String(b.get("forced_retirement", "")) != "" else ""], 23,
@@ -1486,6 +1510,7 @@ Damage load: %d • Training injuries: %d%s%s" % [
 				Color(0.16, 0.35, 0.20)))
 		else:
 			content.add_child(_label("Under a promoter contract and too highly ranked to buy out. Wait for his deal to expire, or beat him to take his place.", 24, DIM))
+	_v3_boxer_panel(b)
 	if sim.is_sandbox():
 		_sandbox_boxer_panel(b)
 
@@ -1863,7 +1888,11 @@ func _screen_fight() -> void:
 		content.add_child(_label("Post-fight drug testing applies. A failed test overturns the result.", 22, DIM))
 		content.add_child(_button("PROCEED — collect purse", func() -> void:
 			var res = sim.apply_result(fight)
-			sim.add_news("Purse paid: %s." % money_str(res.purse))
+			sim.add_news("Purse paid: %s. Gate: %s." % [money_str(res.purse), money_str(int(res.get("gate", 0)))])
+			if bool(fight.get("history", false)):
+				sim.boxers = sim.boxers.filter(func(x): return not bool(x.get("history_temp", false)))
+				sim._index_dirty = true
+				sim.add_news("🏛️ Historical recreation complete. The record books keep the real night; you keep the corner story.")
 			fight = {}
 			autosave_now()
 			screen = "stable"; refresh(), Color(0.16, 0.35, 0.20)))
@@ -1897,3 +1926,104 @@ func _screen_fight() -> void:
 				sim.fight_round(fight, my_tactic, opp_tactic)
 			count_step = 99
 			refresh()))
+
+## --- v3.0 Public screens -------------------------------------------------
+func _screen_history() -> void:
+	content.add_child(_label("🏛️ Historical Fights", 34, GOLD))
+	content.add_child(_label("Recreate a classic with the real records and form of that night. Pick a fight, pick your corner, work the tactics round by round.", 23, DIM))
+	for h in sim.history_fights():
+		var hh: Dictionary = h
+		var v = _panel()
+		v.add_child(_label("%s (%d)\n%s • %s • %d rounds" % [String(hh.title), int(hh.year), String(hh.venue), Sim.DIVISIONS[int(hh.div)], int(hh.rounds)], 26, GOLD))
+		v.add_child(_label("%s %d-%d-%d (%d KO) vs %s %d-%d-%d (%d KO)\n%s" % [String(hh.a_name), int(hh.a_record[0]), int(hh.a_record[1]), int(hh.a_record[2]), int(hh.a_record[3]), String(hh.b_name), int(hh.b_record[0]), int(hh.b_record[1]), int(hh.b_record[2]), int(hh.b_record[3]), String(hh.blurb)], 22, DIM))
+		v.add_child(_button("Manage %s's corner" % String(hh.a_name), func() -> void: _start_history(hh, "a"), Color(0.35, 0.20, 0.35)))
+		v.add_child(_button("Manage %s's corner" % String(hh.b_name), func() -> void: _start_history(hh, "b"), Color(0.20, 0.30, 0.40)))
+	content.add_child(_button("← Back", func() -> void: screen = "stable" if in_game else "title"; refresh()))
+
+func _start_history(h: Dictionary, side: String) -> void:
+	_stop_auto()
+	if not in_game:
+		sim.generate_world(40, career_cfg)
+		in_game = true
+	var a = sim.make_history_boxer(h, "a")
+	var b = sim.make_history_boxer(h, "b")
+	a["mine"] = side == "a"; b["mine"] = side == "b"
+	a["history_temp"] = true; b["history_temp"] = true
+	sim.boxers.append(a); sim.boxers.append(b); sim._index_dirty = true
+	fight = sim.new_fight(a, b, int(h.rounds), [], {"div": int(h.div), "venue": String(h.venue), "kind": "Historical", "history": true})
+	fight_mine_id = int(a.id) if side == "a" else int(b.id)
+	hist_fight = h
+	my_tactic = "Balanced"; opp_tactic = "Balanced"
+	count_step = 99; count_round_seen = -1
+	screen = "fight"; refresh()
+
+func _screen_library() -> void:
+	content.add_child(_label("⭐ Import Fighters", 34, GOLD))
+	content.add_child(_label("Bring any real fighter into this career, even a generated one, or import a saved fighter from a previous career. They arrive as free agents to sign.", 23, DIM))
+	var q = _line_edit("Real fighter name (e.g. Roberto Duran, Katie Taylor)")
+	content.add_child(q)
+	content.add_child(_button("Import with seeded record", func() -> void:
+		var res = sim.import_real_fighter(q.text, "Seeded")
+		sim.add_news(String(res.get("reason", "Imported.")) if not bool(res.get("ok", false)) else "⭐ Imported into this career.")
+		autosave(); screen = "news"; refresh(), Color(0.16, 0.35, 0.20)))
+	content.add_child(_button("Import at 0-0 (just turned pro)", func() -> void:
+		var res = sim.import_real_fighter(q.text, "0-0")
+		sim.add_news(String(res.get("reason", "Imported.")) if not bool(res.get("ok", false)) else "⭐ Imported at 0-0.")
+		autosave(); screen = "news"; refresh()))
+	content.add_child(_label("💾 Fighter library (%d saved)" % sim.fighter_library.size(), 28, GOLD))
+	if sim.fighter_library.is_empty():
+		content.add_child(_label("Empty. Open any boxer's page and tap Save to Library.", 23, DIM))
+	for i in sim.fighter_library.size():
+		var entry: Dictionary = sim.fighter_library[i]
+		var v = _panel()
+		v.add_child(_label("%s — saved from %s (%d)" % [String(entry.name), String(entry.get("from", "?")), int(entry.get("year", 0))], 24))
+		var idx = i
+		v.add_child(_button("Import into this career", func() -> void:
+			sim.import_from_library(idx); autosave(); screen = "news"; refresh(), Color(0.16, 0.35, 0.20)))
+	content.add_child(_button("← Back to Stable", func() -> void: screen = "stable"; refresh()))
+
+func _screen_gym() -> void:
+	content.add_child(_label("🏋️ Gym & Business", 34, GOLD))
+	content.add_child(_label("Gym level %d • Cutman %d • Physio %d • Nutritionist %d • Head coach %d\nBroadcast: %s (£%d/week to %d) • Ticket price £%d" % [sim.gym_level, int(sim.staff.get("cutman", 1)), int(sim.staff.get("physio", 0)), int(sim.staff.get("nutritionist", 0)), int(sim.staff.get("head_coach", 1)), String(sim.broadcast.get("deal", "Local TV")), int(sim.broadcast.get("weekly", 0)), int(sim.broadcast.get("until_year", 0)), sim.ticket_price], 24, DIM))
+	for what in ["gym", "cutman", "physio", "nutritionist", "head_coach"]:
+		var w: String = what
+		content.add_child(_button("Upgrade %s" % w.replace("_", " "), func() -> void:
+			var res = sim.upgrade_gym(w)
+			if not bool(res.get("ok", false)): sim.add_news(String(res.get("reason", "Cannot upgrade.")))
+			autosave(); refresh()))
+	content.add_child(_button("📺 Sign best broadcast deal for this era", func() -> void:
+		sim.broadcast_offer(); autosave(); refresh(), Color(0.16, 0.35, 0.20)))
+	_option_row("Ticket price", ["£25 — fill the hall", "£50 — standard", "£100 — premium", "£200 — ringside money"],
+		[25, 50, 100, 200].find(sim.ticket_price),
+		func(i: int) -> void: sim.ticket_price = [25, 50, 100, 200][i]; autosave())
+	content.add_child(_label("Gate money follows hype, bout stars and price: too greedy and the hall empties. Press conferences raise hype, weigh-ins can cost fines and belts.", 22, DIM))
+	content.add_child(_button("← Back to Stable", func() -> void: screen = "stable"; refresh()))
+
+func _v3_boxer_panel(b: Dictionary) -> void:
+	var v = _panel()
+	v.add_child(_label("🥊 Camp, library & career moves", 26, GOLD))
+	v.add_child(_label("Camp: %s • Sparring: %s • Hype %d • Cutman %d" % [String(b.get("camp", "Home gym")), String(b.get("sparring", "Club level")), int(b.get("hype", 0)), int(b.get("cutman", 50))], 23, DIM))
+	if b.mine and not b.retired:
+		for camp in Sim.CAMPS:
+			var c: String = camp
+			v.add_child(_button("Camp: %s" % c, func() -> void:
+				var res = sim.set_camp(sim.by_id(int(b.id)), c, String(b.get("sparring", "Club level")))
+				if not bool(res.get("ok", false)): sim.add_news(String(res.get("reason", "")))
+				autosave(); refresh()))
+		for spar in Sim.SPARRING:
+			var sp: String = spar
+			v.add_child(_button("Sparring: %s" % sp, func() -> void:
+				var res = sim.set_camp(sim.by_id(int(b.id)), String(b.get("camp", "Home gym")), sp)
+				if not bool(res.get("ok", false)): sim.add_news(String(res.get("reason", "")))
+				autosave(); refresh()))
+	v.add_child(_button("💾 Save to Fighter Library", func() -> void:
+		sim.save_to_library(sim.by_id(int(b.id))); autosave(); refresh()))
+	if b.retired:
+		v.add_child(_button("🔥 Offer comeback", func() -> void:
+			sim.comeback_offer(sim.by_id(int(b.id))); autosave(); refresh(), Color(0.45, 0.25, 0.10)))
+	if b.mine and not b.retired and int(b.get("booked_bout", -1)) == -1:
+		v.add_child(_button("🎭 Exhibition vs a journeyman (no record at stake)", func() -> void:
+			var pool = sim.rankings(int(b.div), "", String(b.get("gender", "M"))).filter(func(x): return x.id != b.id and not x.mine and sim.available(x))
+			if not pool.is_empty():
+				sim.exhibition_fight(sim.by_id(int(b.id)), pool[pool.size() - 1])
+			autosave(); screen = "news"; refresh()))
