@@ -2,7 +2,7 @@ extends Control
 ## CANVAS - Boxing Management. Portrait mobile UI, all built in code.
 
 const SimScript := preload("res://sim.gd")
-const VERSION := "1.9h2" # keep synced with export_presets.cfg version/name
+const VERSION := "1.9h3" # keep synced with export_presets.cfg version/name
 const DIV_SHORT := ["Minimum", "Lt Fly", "Fly", "Sup Fly", "Bantam", "Sup Bantam",
 	"Feather", "Sup Feather", "Light", "Sup Light", "Welter", "Sup Welter",
 	"Middle", "Sup Middle", "Lt Heavy", "Cruiser", "Bridger", "Heavy"]
@@ -46,6 +46,7 @@ var content: VBoxContainer
 var scroll: ScrollContainer
 var nav: HBoxContainer
 var nav_buttons: Dictionary = {}
+var safe_margin: MarginContainer
 
 # Finger drag scrolling (hotfix 1.3h). ScrollContainer does not drag-scroll
 # over Button/Panel children (MOUSE_FILTER_STOP eats the gesture), so the
@@ -84,36 +85,42 @@ func _ready() -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	# Safe margins: keep clear of punch-hole camera, rounded corners, gesture bar.
-	var margin = MarginContainer.new()
+	safe_margin = MarginContainer.new()
+	var margin = safe_margin
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 20)
 	margin.add_theme_constant_override("margin_right", 20)
 	margin.add_theme_constant_override("margin_top", 30)
 	margin.add_theme_constant_override("margin_bottom", 18)
 	add_child(margin)
+	_apply_safe_area()
+	get_tree().root.size_changed.connect(_apply_safe_area)
 	var root = VBoxContainer.new()
 	root.add_theme_constant_override("separation", 12)
 	margin.add_child(root)
 	header = _label("", 30, GOLD)
 	header.add_theme_font_size_override("font_size", 32)
 	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root.add_child(header)
 	# Persistent auto-advance bar, visible in game on every screen.
 	auto_bar = HBoxContainer.new()
 	auto_bar.add_theme_constant_override("separation", 8)
 	root.add_child(auto_bar)
 	auto_btn = _button("AUTO ▶", func() -> void: _toggle_auto(), Color(0.16, 0.35, 0.20))
-	auto_btn.custom_minimum_size = Vector2(210, 76)
+	auto_btn.custom_minimum_size = Vector2(176, 76)
 	auto_btn.add_theme_font_size_override("font_size", 30)
 	auto_bar.add_child(auto_btn)
 	auto_speed_btn = _button("1x", func() -> void:
 		auto_speed = (auto_speed + 1) % AUTO_INTERVALS.size()
 		auto_timer = minf(auto_timer, float(AUTO_INTERVALS[auto_speed]))
 		_update_auto_bar())
-	auto_speed_btn.custom_minimum_size = Vector2(110, 76)
+	auto_speed_btn.custom_minimum_size = Vector2(84, 76)
 	auto_bar.add_child(auto_speed_btn)
 	auto_status = _label("", 21, DIM)
 	auto_status.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	auto_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	auto_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	auto_bar.add_child(auto_status)
 	scroll = ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -145,8 +152,10 @@ func _ready() -> void:
 			refresh())
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size = Vector2(0, 118)
-		b.add_theme_font_size_override("font_size", 22)
+		b.add_theme_font_size_override("font_size", 20)
 		b.autowrap_mode = TextServer.AUTOWRAP_OFF
+		b.clip_text = true
+		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		for st in ["normal", "hover", "pressed"]:
 			var nsb = b.get_theme_stylebox(st).duplicate() as StyleBoxFlat
 			nsb.content_margin_left = 2; nsb.content_margin_right = 2
@@ -154,6 +163,31 @@ func _ready() -> void:
 		nav.add_child(b)
 		nav_buttons[scr] = b
 	refresh()
+
+func _apply_safe_area() -> void:
+	# Keep UI clear of punch-hole cameras, rounded corners, gesture bar.
+	# Base margins always apply; a real display cutout adds to them.
+	if safe_margin == null:
+		return
+	var win := Vector2(DisplayServer.window_get_size())
+	var view := get_viewport_rect().size
+	var scale := 1.0
+	if win.x > 0.0 and view.x > 0.0:
+		scale = view.x / win.x
+	var safe := DisplayServer.get_display_safe_area()
+	var left := 20
+	var right := 20
+	var top := 34
+	var bottom := 22
+	if safe.size.x > 0 and win.x > 0.0:
+		left = maxi(left, int(round(float(safe.position.x) * scale)) + 8)
+		right = maxi(right, int(round((win.x - float(safe.position.x + safe.size.x)) * scale)) + 8)
+		top = maxi(top, int(round(float(safe.position.y) * scale)) + 8)
+		bottom = maxi(bottom, int(round((win.y - float(safe.position.y + safe.size.y)) * scale)) + 8)
+	safe_margin.add_theme_constant_override("margin_left", left)
+	safe_margin.add_theme_constant_override("margin_right", right)
+	safe_margin.add_theme_constant_override("margin_top", top)
+	safe_margin.add_theme_constant_override("margin_bottom", bottom)
 
 func _label(t: String, size: int = 24, col: Color = TXT) -> Label:
 	var l = Label.new()
@@ -173,7 +207,8 @@ func _button(t: String, cb: Callable, col: Color = PANEL) -> Button:
 	b.custom_minimum_size = Vector2(0, 92)
 	b.add_theme_font_size_override("font_size", 30)
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	b.clip_text = false
+	b.clip_text = true
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var sb = StyleBoxFlat.new()
 	sb.bg_color = col.lightened(0.07)
 	sb.border_color = col.lightened(0.35)
@@ -229,8 +264,11 @@ func _line_edit(placeholder: String, initial: String = "") -> LineEdit:
 
 func _cell(t: String, size: int = 26, col: Color = TXT, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_CENTER) -> Label:
 	var l = _label(t, size, col)
+	l.add_theme_font_size_override("font_size", maxi(20, size))
 	l.horizontal_alignment = align
 	l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	l.clip_text = true
+	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return l
 
@@ -476,7 +514,7 @@ func refresh() -> void:
 		nb.modulate = Color(1.25, 1.12, 0.75) if active else Color(1, 1, 1)
 	if nav_buttons.has("news"):
 		var nb2: Button = nav_buttons["news"]
-		nb2.text = "📰\nNews" + (" (%d)" % sim.offers.size() if in_game and not sim.offers.is_empty() else "")
+		nb2.text = "📰\nNews" + ("•%d" % sim.offers.size() if in_game and not sim.offers.is_empty() else "")
 	if in_game:
 		header.text = "CANVAS v%s%s  •  %s\nWeek %d, %d   •   %s%s" % [VERSION, " BK" if sim.is_bare_knuckle() else "", sim.gym_name, sim.week, sim.year, money_str(sim.money),
 			"   •   📨 %d offer(s)" % sim.offers.size() if not sim.offers.is_empty() else ""]
@@ -505,7 +543,7 @@ func refresh() -> void:
 func _screen_title() -> void:
 	var icon = TextureRect.new()
 	icon.texture = load("res://icon_512.png")
-	icon.custom_minimum_size = Vector2(400, 400)
+	icon.custom_minimum_size = Vector2(340, 340)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	content.add_child(icon)
@@ -572,7 +610,7 @@ func _screen_settings() -> void:
 	content.add_child(_label("Career Settings", 36, GOLD))
 	content.add_child(_label("Set the era and the rules before the first bell. These lock in for this career.", 23, DIM))
 	var roster_names = ["Generated", "Real", "Mixed"]
-	_option_row("Roster", ["🎲 Generated fighters", "⭐ Real boxers (history's men, era form)", "🎭 Mixed — real stars + generated fill"],
+	_option_row("Roster", ["🎲 Generated fighters", "⭐ Real boxers (era form)", "🎭 Mixed — real + generated"],
 		roster_names.find(String(career_cfg.get("roster", "Generated"))),
 		func(i: int) -> void:
 			career_cfg.roster = roster_names[i]
@@ -594,7 +632,7 @@ func _screen_settings() -> void:
 	else:
 		_slider_row("Start year", 1950, 2026, int(career_cfg.start_year), func(v: float) -> void: career_cfg.start_year = int(v))
 		content.add_child(_label("Start in 1956 for smoke-filled halls, or 2026 for the streaming era. Ages, news and records all run from your year.", 22, DIM))
-	_option_row("Ratings", ["🏆 CANVAS rankings — sanctioning-body points", "📊 BoxRec ratings — points for opponent quality, star-rated bouts"],
+	_option_row("Ratings", ["🏆 CANVAS rankings", "📊 BoxRec ratings (opponent quality)"],
 		["CANVAS", "BoxRec"].find(String(career_cfg.get("ratings", "CANVAS"))),
 		func(i: int) -> void: career_cfg.ratings = ["CANVAS", "BoxRec"][i])
 	content.add_child(_label("BoxRec ratings: beating a high-points man pays far more than beating a journeyman, inactivity bleeds points, and every bout carries a star rating for fight quality.", 22, DIM))
@@ -602,16 +640,16 @@ func _screen_settings() -> void:
 		1 if bool(career_cfg.bare_knuckle) else 0,
 		func(i: int) -> void: career_cfg.bare_knuckle = i == 1)
 	content.add_child(_label("Bare knuckle: clinch fighting legal, far more cuts and knockouts, higher injury risk, smaller purses, BK belts.", 22, DIM))
-	_option_row("Referee sensitivity", ["Lenient — lets them fight", "Standard", "Strict — early stoppages, quick deductions"],
+	_option_row("Referee sensitivity", ["Lenient — lets them fight", "Standard", "Strict — early stoppages"],
 		["Lenient", "Standard", "Strict"].find(String(career_cfg.ref_sensitivity)),
 		func(i: int) -> void: career_cfg.ref_sensitivity = ["Lenient", "Standard", "Strict"][i])
-	_option_row("Outside life", ["On — accidents, law, fame, investigations", "Off — ring only"],
+	_option_row("Outside life", ["On — accidents, law, fame", "Off — ring only"],
 		0 if bool(career_cfg.outside_life) else 1,
 		func(i: int) -> void: career_cfg.outside_life = i == 0)
 	_option_row("PED testing", ["Relaxed", "Standard", "Strict"],
 		["Relaxed", "Standard", "Strict"].find(String(career_cfg.ped_testing)),
 		func(i: int) -> void: career_cfg.ped_testing = ["Relaxed", "Standard", "Strict"][i])
-	_option_row("Start level", ["🗺️ Regional — fight around home first", "National — wider map", "Continental", "🌍 World — anywhere from day one"],
+	_option_row("Start level", ["🗺️ Regional — around home first", "National — wider map", "Continental", "🌍 World — anywhere"],
 		Sim.CIRCUITS.find(String(career_cfg.get("start_level", "Regional"))),
 		func(i: int) -> void: career_cfg.start_level = Sim.CIRCUITS[i])
 	content.add_child(_label("Regional start: your fighters begin on their home circuit (a Greek fights Greeks, Albanians and Turks around the Balkans) for local money in local halls. Win to graduate National, then Continental, then World.", 22, DIM))
@@ -1049,6 +1087,9 @@ func _option_row(title: String, options: Array, selected: int, cb: Callable) -> 
 	var ob = OptionButton.new()
 	ob.custom_minimum_size = Vector2(0, 88)
 	ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ob.clip_text = true
+	ob.fit_to_longest_item = false
+	ob.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	ob.add_theme_font_size_override("font_size", 29)
 	ob.get_popup().add_theme_font_size_override("font_size", 29)
 	var osb = StyleBoxFlat.new()
@@ -1220,7 +1261,7 @@ Damage load: %d • Training injuries: %d%s%s" % [
 	else:
 		var head = HBoxContainer.new()
 		head.add_theme_constant_override("separation", 5)
-		for col in [["date", 108], ["opponent", 205], ["w-l-d", 96], ["result", 104], ["rounds", 62]]:
+		for col in [["date", 88], ["opponent", 150], ["w-l-d", 78], ["result", 92], ["rounds", 54]]:
 			var hl = _label(String(col[0]), 21, DIM)
 			hl.custom_minimum_size.x = int(col[1])
 			head.add_child(hl)
@@ -1232,16 +1273,17 @@ Damage load: %d • Training injuries: %d%s%s" % [
 		row.add_theme_constant_override("separation", 5)
 		var date_l = _label("%d-w%02d" % [int(h.year), int(h.week)], 21, TXT)
 		date_l.autowrap_mode = TextServer.AUTOWRAP_OFF
-		date_l.custom_minimum_size.x = 108
+		date_l.custom_minimum_size.x = 88
 		row.add_child(date_l)
 		var opp_flag = (sim.flag_of(String(h.opp_nation)) + " ") if h.has("opp_nation") else ""
 		var opp_l = _label(opp_flag + String(h.opp_name) + (" ★" if bool(h.get("title", false)) else ""), 23, TXT)
-		opp_l.custom_minimum_size.x = 205
+		opp_l.custom_minimum_size.x = 150
+		opp_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		opp_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.add_child(opp_l)
 		var wld = HBoxContainer.new()
 		wld.add_theme_constant_override("separation", 4)
-		wld.custom_minimum_size.x = 96
+		wld.custom_minimum_size.x = 78
 		wld.add_child(_label(str(int(h.get("opp_w", 0))), 23, GREEN))
 		wld.add_child(_label(str(int(h.get("opp_l", 0))), 23, RED))
 		wld.add_child(_label(str(int(h.get("opp_d", 0))), 23, Color(0.45, 0.65, 1.0)))
@@ -1250,17 +1292,18 @@ Damage load: %d • Training injuries: %d%s%s" % [
 			expanded_bout = "" if expanded_bout == row_key else row_key
 			refresh(),
 			Color(0.10, 0.45, 0.16) if String(h.result) == "W" else (Color(0.55, 0.12, 0.12) if String(h.result) == "L" else Color(0.30, 0.30, 0.34)))
-		badge_btn.custom_minimum_size = Vector2(104, 52)
-		badge_btn.add_theme_font_size_override("font_size", 23)
+		badge_btn.custom_minimum_size = Vector2(92, 52)
+		badge_btn.add_theme_font_size_override("font_size", 21)
+		badge_btn.autowrap_mode = TextServer.AUTOWRAP_OFF
 		row.add_child(badge_btn)
 		var rounds_l = _label("%d/%d" % [int(h.round), int(h.get("rounds_total", h.round))], 22, TXT)
 		rounds_l.autowrap_mode = TextServer.AUTOWRAP_OFF
-		rounds_l.custom_minimum_size.x = 62
+		rounds_l.custom_minimum_size.x = 54
 		row.add_child(rounds_l)
 		var chev = _button("+" if expanded_bout != row_key else "–", func() -> void:
 			expanded_bout = "" if expanded_bout == row_key else row_key
 			refresh())
-		chev.custom_minimum_size = Vector2(44, 52)
+		chev.custom_minimum_size = Vector2(40, 52)
 		row.add_child(chev)
 		rv.add_child(row)
 		if expanded_bout == row_key:
@@ -1577,8 +1620,10 @@ func _screen_fight() -> void:
 	var names = GridContainer.new(); names.columns = 2
 	names.add_theme_constant_override("h_separation", 12)
 	hv.add_child(names)
-	names.add_child(_cell("%s\nOVR %d • %s" % [a.name, sim.overall(a), sim.style_of(a)], 23, TXT))
-	names.add_child(_cell("%s\nOVR %d • %s" % [b.name, sim.overall(b), sim.style_of(b)], 23, TXT))
+	for nm in [a, b]:
+		var nc = _cell("%s\nOVR %d • %s" % [nm.name, sim.overall(nm), sim.style_of(nm)], 23, TXT)
+		nc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		names.add_child(nc)
 	for row in [["CONSCIOUSNESS", ha.consciousness, hb.consciousness], ["CORE", ha.core, hb.core], ["ENERGY", ha.energy, hb.energy]]:
 		var g = GridContainer.new(); g.columns = 3
 		g.add_theme_constant_override("h_separation", 8)
