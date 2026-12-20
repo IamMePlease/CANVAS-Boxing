@@ -26,6 +26,19 @@ var count_round_seen: int = -1
 var pending_career_name: String = ""
 var career_cfg: Dictionary = {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional", "roster": "Generated", "era": "2020-2026"}
 var _save_timer: float = -1.0 # debounced autosave countdown (v1.8)
+# Auto-advance week (hotfix 1.8h): timer ticks weeks until toggled off
+# or something important lands (offer, fight night, injury, retirement).
+const AUTO_INTERVALS := [1.2, 0.6, 0.3] # seconds per week at 1x / 2x / 4x
+const AUTO_LABELS := ["1x", "2x", "4x"]
+var auto_on: bool = false
+var auto_speed: int = 0
+var auto_timer: float = 0.0
+var auto_msg: String = ""
+var _auto_weeks_since_save: int = 0
+var auto_bar: HBoxContainer
+var auto_btn: Button
+var auto_speed_btn: Button
+var auto_status: Label
 
 var header: Label
 var content: VBoxContainer
@@ -84,6 +97,23 @@ func _ready() -> void:
 	header.add_theme_font_size_override("font_size", 32)
 	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(header)
+	# Persistent auto-advance bar, visible in game on every screen.
+	auto_bar = HBoxContainer.new()
+	auto_bar.add_theme_constant_override("separation", 8)
+	root.add_child(auto_bar)
+	auto_btn = _button("AUTO ▶", func() -> void: _toggle_auto(), Color(0.16, 0.35, 0.20))
+	auto_btn.custom_minimum_size = Vector2(210, 76)
+	auto_btn.add_theme_font_size_override("font_size", 30)
+	auto_bar.add_child(auto_btn)
+	auto_speed_btn = _button("1x", func() -> void:
+		auto_speed = (auto_speed + 1) % AUTO_INTERVALS.size()
+		auto_timer = minf(auto_timer, float(AUTO_INTERVALS[auto_speed]))
+		_update_auto_bar())
+	auto_speed_btn.custom_minimum_size = Vector2(110, 76)
+	auto_bar.add_child(auto_speed_btn)
+	auto_status = _label("", 21, DIM)
+	auto_status.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	auto_bar.add_child(auto_status)
 	scroll = ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -108,6 +138,7 @@ func _ready() -> void:
 	for item in [["🥊", "Stable", "stable"], ["🎟️", "Cards", "cards"], ["🏆", "Ranks", "ranks"], ["✍️", "Sign", "recruit"], ["🛠️", "Create", "create"], ["👑", "Legacy", "legacy"], ["📰", "News", "news"], ["☰", "Menu", "title"]]:
 		var scr: String = item[2]
 		var b = _button("%s\n%s" % [item[0], item[1]], func() -> void:
+			if scr == "title": _stop_auto()
 			screen = scr
 			if scr == "title": in_game = false
 			refresh())
@@ -260,7 +291,77 @@ func autosave_now() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_stop_auto()
 		autosave_now()
+
+# --- Auto-advance week (hotfix 1.8h) ---
+func _update_auto_bar() -> void:
+	if auto_bar == null: return
+	auto_bar.visible = in_game
+	auto_btn.text = "AUTO ⏸" if auto_on else "AUTO ▶"
+	auto_speed_btn.text = AUTO_LABELS[auto_speed]
+	if auto_on:
+		auto_status.text = "Advancing weeks at %s. Pauses for offers, fight night, injuries." % AUTO_LABELS[auto_speed]
+	elif auto_msg != "":
+		auto_status.text = auto_msg
+	else:
+		auto_status.text = "Tap AUTO to let weeks roll by themselves."
+
+func _stop_auto(msg: String = "") -> void:
+	if auto_on:
+		auto_on = false
+		autosave_now() # never lose auto-advanced weeks
+	if msg != "":
+		auto_msg = msg
+	_update_auto_bar()
+
+func _toggle_auto() -> void:
+	if auto_on:
+		_stop_auto("Auto off. Week %d, %d." % [sim.week, sim.year])
+		refresh()
+		return
+	if not in_game or screen == "fight":
+		return
+	var due = sim.player_fight_due()
+	if not due.is_empty():
+		auto_msg = "🔔 Fight night: %s vs %s is due. Fight first, then AUTO." % [String(due.mine_name), String(due.opp_name)]
+		sel_boxer = int(due.mine_id); screen = "boxer"; refresh()
+		return
+	auto_on = true
+	auto_msg = ""
+	auto_timer = float(AUTO_INTERVALS[auto_speed])
+	_auto_weeks_since_save = 0
+	_update_auto_bar()
+	refresh()
+
+func _auto_step() -> void:
+	var before = sim.auto_snapshot()
+	sim.advance_week()
+	_auto_weeks_since_save += 1
+	var reason = sim.auto_pause_reason(before)
+	if reason != "":
+		auto_on = false
+		auto_msg = reason
+		autosave_now()
+		# Land the player where the action is.
+		if reason.contains("offer"):
+			screen = "promoters"
+		elif reason.contains("Fight night"):
+			var due = sim.player_fight_due()
+			if not due.is_empty():
+				sel_boxer = int(due.mine_id); screen = "boxer"
+		else:
+			screen = "news"
+		refresh()
+		return
+	# Save every four auto weeks; stopping or pausing saves at once.
+	# No per-week save: that was the old tap-delay all over again.
+	if _auto_weeks_since_save >= 4:
+		_auto_weeks_since_save = 0
+		autosave_now()
+	var keep_scroll = scroll.scroll_vertical
+	refresh()
+	scroll.scroll_vertical = keep_scroll
 
 
 ## Buttons/panels inside the list must not eat the drag gesture: PASS lets
@@ -334,6 +435,14 @@ func _input(event: InputEvent) -> void:
 			_touch_vel = lerpf(_touch_vel, d.relative.y / dt, 0.35)
 
 func _process(delta: float) -> void:
+	if auto_on:
+		if not in_game or screen == "fight" or screen == "title":
+			_stop_auto()
+		else:
+			auto_timer -= delta
+			if auto_timer <= 0.0:
+				auto_timer = float(AUTO_INTERVALS[auto_speed])
+				_auto_step()
 	if _save_timer > 0.0:
 		_save_timer -= delta
 		if _save_timer <= 0.0:
@@ -359,6 +468,7 @@ func _process(delta: float) -> void:
 
 func refresh() -> void:
 	nav.visible = in_game
+	_update_auto_bar()
 	for scr in nav_buttons.keys():
 		var nb: Button = nav_buttons[scr]
 		var active = scr == screen or (scr == "stable" and screen == "boxer") or (scr == "stable" and screen == "fight")
@@ -505,6 +615,7 @@ func _screen_settings() -> void:
 	content.add_child(_button("← Back", func() -> void: screen = "slots"; refresh()))
 
 func _new_career(slot: int, career_name: String) -> void:
+	auto_on = false; auto_msg = ""
 	sim = SimScript.new()
 	sim.generate_world(40, career_cfg)
 	sim.save_name = career_name.strip_edges() if career_name.strip_edges() != "" else "Career %d" % (slot + 1)
@@ -515,6 +626,7 @@ func _new_career(slot: int, career_name: String) -> void:
 	refresh()
 
 func _load_slot(slot: int) -> void:
+	auto_on = false; auto_msg = ""
 	sim = SimScript.new()
 	if sim.load_game(SLOT_PATHS[slot]):
 		current_slot = slot
@@ -549,6 +661,7 @@ func _screen_howto() -> void:
 		"⚖️ All eighteen weight classes, minimumweight to heavyweight, bridgerweight (224lb) included between cruiserweight and heavyweight. Diet moves men between neighbouring divisions.",
 		"🗺️ Regional circuits: every fighter has a home region. On a Regional start your men fight around home for small purses in local halls, chase the circuit title, and graduate National → Continental → World as they win. Check the Regional tab in Rankings.",
 		"🌃 Outside life can wreck or inspire a career: accidents, arrests, investigations, overturned results, fame and family. Promoters even trade fighters between stables, and superfights headline numbered PPVs.",
+		"⏩ AUTO button (top of the screen): weeks roll by themselves at 1x, 2x or 4x. It pauses itself for a new fight offer, a title shot, fight night for one of your men, an injury, outside-life trouble or a retirement. Tap AUTO again to stop it.",
 	]
 	for l in lines:
 		var v = _panel()
@@ -592,8 +705,10 @@ func _screen_stable() -> void:
 		screen = "promoters"; refresh()))
 	content.add_child(_button("🏅 Custom Belts & Stadiums", func() -> void:
 		screen = "editor"; refresh()))
+	content.add_child(_button("⏩  AUTO Advance Weeks (%s)" % ("ON — tap AUTO ⏸ above to stop" if auto_on else "off"), func() -> void:
+		_toggle_auto(), Color(0.35, 0.28, 0.10)))
 	content.add_child(_button("▶  Advance Week", func() -> void:
-		sim.advance_week(); autosave_now(); screen = "cards"; refresh(), Color(0.16, 0.35, 0.20)))
+		_stop_auto(); sim.advance_week(); autosave_now(); screen = "cards"; refresh(), Color(0.16, 0.35, 0.20)))
 	content.add_child(_button("💾  Save (Slot %d: %s)" % [current_slot + 1, sim.save_name], func() -> void:
 		autosave_now(); sim.add_news("Game saved to slot %d." % (current_slot + 1)); refresh()))
 
@@ -1335,6 +1450,7 @@ func _screen_editor() -> void:
 	content.add_child(_button("← Back to Stable", func() -> void: screen = "stable"; refresh()))
 
 func _start_booked_fight(mine_id: int, opp_id: int) -> void:
+	_stop_auto()
 	var a = sim.by_id(mine_id); var b = sim.by_id(opp_id)
 	var bout = sim.booked_bout_of(a)
 	if bout.is_empty():
@@ -1352,6 +1468,7 @@ func _start_booked_fight(mine_id: int, opp_id: int) -> void:
 	refresh()
 
 func _start_fight(mine_id: int, opp_id: int) -> void:
+	_stop_auto()
 	var a = sim.by_id(mine_id); var b = sim.by_id(opp_id)
 	var rounds = sim.rounds_for(a, b, sim.stakes_for(a, b))
 	fight = sim.new_fight(a, b, rounds)

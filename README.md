@@ -56,6 +56,14 @@ ask you to allow installing from your browser/files app.
   rankings, leaner CPU bouts, debounced autosaves and compact compressed
   save files. Old saves still load.
 
+- v1.8h (hotfix): auto-advance week. An AUTO bar sits at the top of the
+  screen in game: tap AUTO and weeks roll by themselves at 1x, 2x or 4x
+  (about 1.2s, 0.6s or 0.3s per week). It pauses itself the moment
+  something needs you: a new fight offer or title shot in the inbox,
+  fight night for one of your men, a stable injury, outside-life trouble,
+  a ban, or a retirement/farewell agreement, and takes you to the right
+  screen. Saves every four auto weeks and whenever it stops or pauses.
+
 ## Building
 
 Requires Godot 4.8 with export templates, JDK 17 and the Android SDK

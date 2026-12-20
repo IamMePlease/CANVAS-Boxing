@@ -46,6 +46,15 @@ func _init() -> void:
 	for i in 6:
 		scene.sim.advance_week()
 	await go(scene, "stable", "stable")
+	# hotfix 1.8h: auto-advance bar running at 2x
+	scene.auto_speed = 1
+	scene.auto_on = true
+	scene.auto_msg = ""
+	await go(scene, "stable", "auto")
+	scene.auto_on = false
+	scene.auto_msg = "📨 New eliminator offer for your man. Auto paused."
+	await go(scene, "stable", "auto-paused")
+	scene.auto_msg = ""
 	await go(scene, "cards", "cards")
 	scene.sel_div = 17
 	await go(scene, "ranks", "ranks")

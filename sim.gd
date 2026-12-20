@@ -2197,6 +2197,86 @@ func _strip_title_at(div: int, b: Dictionary) -> void:
 	if not held.is_empty():
 		add_news("%s vacates the %s %s title(s) by changing division." % [b.name, ", ".join(held), DIVISIONS[div]])
 
+## --- Auto-advance pause detection (hotfix 1.8h) ---
+## Snapshot the stable + inbox before a week ticks, then diff after:
+## auto-advance pauses the moment something needs the player's eyes.
+func auto_snapshot() -> Dictionary:
+	var offer_ids: Array = []
+	for o in offers: offer_ids.append(int(o.get("id", -1)))
+	var men: Dictionary = {}
+	for b in boxers:
+		if not bool(b.get("mine", false)): continue
+		men[int(b.id)] = {
+			"name": String(b.name), "retired": bool(b.retired),
+			"injured": int(b.injured_weeks), "training_injuries": int(b.get("training_injuries", 0)),
+			"unavailable": int(b.get("unavailable_weeks", 0)), "banned": int(b.banned_weeks),
+			"life_events": int(b.get("life_events", 0)), "farewell": bool(b.get("farewell", false)),
+			"forced": String(b.get("forced_retirement", "")),
+			"investigated": bool(b.get("investigated", false))}
+	return {"offers": offer_ids, "men": men, "abs": abs_week()}
+
+## The booked bout involving one of your men that is due now, or {}.
+func player_fight_due() -> Dictionary:
+	for bout in booked_bouts:
+		if int(bout.week_abs) > abs_week(): continue
+		var ba = by_id(int(bout.a)); var bb = by_id(int(bout.b))
+		if ba.is_empty() or bb.is_empty() or ba.retired or bb.retired: continue
+		if bool(ba.mine) or bool(bb.mine):
+			var mine = ba if bool(ba.mine) else bb
+			var opp = bb if bool(ba.mine) else ba
+			return {"bout": bout, "mine_id": int(mine.id), "mine_name": String(mine.name),
+				"opp_name": String(opp.name), "kind": String(bout.get("kind", ""))}
+	return {}
+
+## "" = keep auto-advancing. Otherwise a human reason to pause, most
+## important first: fight night, title offer, any offer, retirement,
+## injury / outside-life trouble in the stable.
+func auto_pause_reason(before: Dictionary) -> String:
+	var due = player_fight_due()
+	if not due.is_empty():
+		return "🔔 Fight night: %s vs %s is due. Auto paused." % [String(due.mine_name), String(due.opp_name)]
+	var seen: Array = before.get("offers", [])
+	var fresh: Array = []
+	for o in offers:
+		if not seen.has(int(o.get("id", -1))): fresh.append(o)
+	for o in fresh:
+		var kind = String(o.get("kind", ""))
+		var stakes: Array = o.get("stakes", [])
+		if kind.contains("Title") or stakes.any(func(z): return BODIES.has(z)):
+			var mine = by_id(int(o.get("mine_id", -1)))
+			return "🏆 %s offer for %s in your inbox. Auto paused." % [kind if kind != "" else "Title",
+				String(mine.name) if not mine.is_empty() else "your man"]
+	if not fresh.is_empty():
+		var o0: Dictionary = fresh[0]
+		var mine0 = by_id(int(o0.get("mine_id", -1)))
+		return "📨 New %s offer for %s. Auto paused." % [String(o0.get("kind", "fight")).to_lower(),
+			String(mine0.name) if not mine0.is_empty() else "your man"]
+	var men: Dictionary = before.get("men", {})
+	for b in boxers:
+		if not bool(b.get("mine", false)): continue
+		var was: Dictionary = men.get(int(b.id), {})
+		if was.is_empty(): continue
+		if bool(b.retired) and not bool(was.retired):
+			if String(b.get("forced_retirement", "")) != "":
+				return "🏥 %s has been forced to retire. Auto paused." % String(b.name)
+			return "👋 %s has retired. Auto paused." % String(b.name)
+		if bool(b.get("farewell", false)) and not bool(was.get("farewell", false)):
+			return "👋 %s agreed to a farewell fight. Auto paused." % String(b.name)
+	for b in boxers:
+		if not bool(b.get("mine", false)) or bool(b.retired): continue
+		var was2: Dictionary = men.get(int(b.id), {})
+		if was2.is_empty(): continue
+		if int(b.get("training_injuries", 0)) > int(was2.get("training_injuries", 0)) \
+				or int(b.injured_weeks) > int(was2.get("injured", 0)):
+			return "🤕 %s is injured (%d weeks out). Auto paused." % [String(b.name), int(b.injured_weeks)]
+		if int(b.get("life_events", 0)) > int(was2.get("life_events", 0)) \
+				or int(b.get("unavailable_weeks", 0)) > int(was2.get("unavailable", 0)) \
+				or (bool(b.get("investigated", false)) and not bool(was2.get("investigated", false))):
+			return "🌃 Outside-life trouble hits %s. Auto paused." % String(b.name)
+		if int(b.banned_weeks) > int(was2.get("banned", 0)):
+			return "💉 %s is banned (%d weeks). Auto paused." % [String(b.name), int(b.banned_weeks)]
+	return ""
+
 func advance_week() -> void:
 	_invalidate_caches()
 	week += 1

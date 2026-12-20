@@ -792,5 +792,77 @@ func _init() -> void:
 	var sim_leg = SimScript.new()
 	assert(sim_leg.load_game("user://canvas_legacy.json"), "legacy JSON save loads")
 	print("V1.8 TESTS PASSED")
+
+	# ---- hotfix 1.8h: auto-advance pause conditions ----
+	var sim_a = SimScript.new(818)
+	sim_a.generate_world(40, {"start_year": 2026, "start_level": "World"})
+	var auto_man = sim_a.rankings(17)[20]
+	auto_man.mine = true
+	auto_man.injured_weeks = 0; auto_man.unavailable_weeks = 0; auto_man.banned_weeks = 0
+	sim_a.offers.clear()
+	# quiet week: nothing new, keep rolling
+	var snap0 = sim_a.auto_snapshot()
+	assert(sim_a.auto_pause_reason(snap0) == "", "auto: no change, no pause")
+	# new ordinary offer pauses
+	sim_a.offers.append({"id": 900001, "mine_id": int(auto_man.id), "opp_id": int(sim_a.rankings(17)[0].id),
+		"kind": "Keep-Busy", "stakes": [], "expires_abs": sim_a.abs_week() + 3})
+	var r_offer = sim_a.auto_pause_reason(snap0)
+	assert(r_offer.contains("offer"), "auto: new offer pauses (%s)" % r_offer)
+	# title offer outranks and is named as such
+	sim_a.offers.append({"id": 900002, "mine_id": int(auto_man.id), "opp_id": int(sim_a.rankings(17)[1].id),
+		"kind": "World Title Shot", "stakes": ["WCB"], "expires_abs": sim_a.abs_week() + 3})
+	var r_title = sim_a.auto_pause_reason(snap0)
+	assert(r_title.contains("Title"), "auto: title offer pauses first (%s)" % r_title)
+	sim_a.offers.clear()
+	# injury in the stable pauses
+	var snap1 = sim_a.auto_snapshot()
+	auto_man.training_injuries = int(auto_man.training_injuries) + 1
+	auto_man.injured_weeks = 4
+	assert(sim_a.auto_pause_reason(snap1).contains("injured"), "auto: stable injury pauses")
+	auto_man.injured_weeks = 0
+	# outside-life trouble pauses
+	var snap2 = sim_a.auto_snapshot()
+	auto_man.life_events = int(auto_man.life_events) + 1
+	auto_man.unavailable_weeks = 3
+	assert(sim_a.auto_pause_reason(snap2).contains("Outside-life"), "auto: life event pauses")
+	auto_man.unavailable_weeks = 0
+	# ban pauses
+	var snap3 = sim_a.auto_snapshot()
+	auto_man.banned_weeks = 26
+	assert(sim_a.auto_pause_reason(snap3).contains("banned"), "auto: ban pauses")
+	auto_man.banned_weeks = 0
+	# farewell agreement (retirement recommendation accepted) pauses
+	var snap4 = sim_a.auto_snapshot()
+	auto_man.farewell = true
+	assert(sim_a.auto_pause_reason(snap4).contains("farewell"), "auto: farewell agreement pauses")
+	auto_man.farewell = false
+	# forced retirement pauses
+	var snap5 = sim_a.auto_snapshot()
+	auto_man.retired = true
+	auto_man.forced_retirement = "life-changing injury"
+	assert(sim_a.auto_pause_reason(snap5).contains("forced to retire"), "auto: forced retirement pauses")
+	auto_man.retired = false; auto_man.forced_retirement = ""
+	# fight night due pauses, and outranks an offer
+	var opp_a = sim_a.rankings(17)[0]
+	if int(opp_a.id) == int(auto_man.id): opp_a = sim_a.rankings(17)[1]
+	auto_man.booked_bout = 900003; auto_man.booked_opp = int(opp_a.id); auto_man.booked_abs = sim_a.abs_week()
+	opp_a.booked_bout = 900003; opp_a.booked_opp = int(auto_man.id); opp_a.booked_abs = sim_a.abs_week()
+	sim_a.booked_bouts.append({"id": 900003, "a": int(auto_man.id), "b": int(opp_a.id),
+		"week_abs": sim_a.abs_week(), "div": 17, "rounds": 12, "stakes": ["WCB"],
+		"kind": "World Title", "venue": "Test Hall", "purse_mult": 1.0, "bias_id": -1, "superfight": false})
+	var due_a = sim_a.player_fight_due()
+	assert(not due_a.is_empty() and int(due_a.mine_id) == int(auto_man.id), "auto: player fight due found")
+	var snap6 = sim_a.auto_snapshot()
+	sim_a.offers.append({"id": 900004, "mine_id": int(auto_man.id), "opp_id": int(opp_a.id),
+		"kind": "Keep-Busy", "stakes": [], "expires_abs": sim_a.abs_week() + 3})
+	assert(sim_a.auto_pause_reason(snap6).contains("Fight night"), "auto: fight night pauses first")
+	# a real quiet advance with an empty stable does not pause
+	var sim_q = SimScript.new(819)
+	sim_q.generate_world(40, {"start_year": 2026, "start_level": "World"})
+	sim_q.offers.clear()
+	var snap_q = sim_q.auto_snapshot()
+	sim_q.advance_week()
+	assert(sim_q.auto_pause_reason(snap_q) == "", "auto: quiet real week keeps rolling")
+	print("V1.8h TESTS PASSED")
 	print("ALL TESTS PASSED")
 	quit()
