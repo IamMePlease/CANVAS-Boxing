@@ -698,6 +698,10 @@ func overall(b: Dictionary) -> int:
 
 func style_of(b: Dictionary) -> String:
 	var a: Dictionary = b.attrs
+	# Decision merchants first: low power, elite skill/defence/volume.
+	# They win rounds, not shootouts, and the engine treats them so.
+	if a.power <= 58 and a.defence >= 74 and a.jab >= 72 and a.footwork >= 70: return "Slick Boxer"
+	if a.power <= 64 and a.aggression >= 74 and a.stamina >= 74 and int(a.get("hand_speed", a.speed)) >= 72: return "Volume Puncher"
 	if a.aggression >= 72 and a.stamina >= 65: return "Swarmer"
 	if a.power >= 75 and a.defence < 62: return "Slugger"
 	if a.footwork >= 70 and a.jab >= 68: return "Outboxer"
@@ -802,7 +806,7 @@ func make_boxer(div: int, tier: float, age: int, nation_override: String = "") -
 		# Protected prospects and elite talents often reach the top unbeaten.
 		if (tier > 0.72 and rng.randf() < 0.45) or (age <= 24 and tier > 0.5 and rng.randf() < 0.35):
 			b.wins = fights; b.losses = 0
-		b.kos = int(round(b.wins * clampf(float(attrs.power) / 130.0, 0.05, 0.8)))
+		b.kos = int(round(b.wins * clampf((float(attrs.power) - 34.0) / 92.0, 0.02, 0.72))) # decision merchants keep low KO counts
 		b.points = seed_canvas_points(b)
 		b["boxrec_points"] = seed_boxrec(b)
 		# seeded bout history so the record page is full from day one
@@ -1917,12 +1921,12 @@ func _smart_weight_moves() -> void:
 ## --- Fight simulation ---
 func style_edge(a: Dictionary, b: Dictionary) -> float:
 	var sa = style_of(a); var sb = style_of(b)
-	if sa == "Outboxer" and sb == "Slugger": return 4.0
-	if sa == "Slugger" and sb == "Swarmer": return 4.0
-	if sa == "Swarmer" and sb == "Outboxer": return 4.0
-	if sb == "Outboxer" and sa == "Slugger": return -4.0
-	if sb == "Slugger" and sa == "Swarmer": return -4.0
-	if sb == "Swarmer" and sa == "Outboxer": return -4.0
+	var beats = {"Outboxer": "Slugger", "Slugger": "Swarmer", "Swarmer": "Outboxer",
+		"Slick Boxer": "Slugger", "Volume Puncher": "Counterpuncher", "Counterpuncher": "Swarmer"}
+	if String(beats.get(sa, "")) == sb: return 3.5
+	if String(beats.get(sb, "")) == sa: return -3.5
+	if sa == "Slick Boxer" and sb == "Swarmer": return -2.5 # pressure is the slick man's problem
+	if sb == "Slick Boxer" and sa == "Swarmer": return 2.5
 	return 0.0
 
 func tactic_mods(t: String) -> Dictionary:
@@ -1934,6 +1938,70 @@ func tactic_mods(t: String) -> Dictionary:
 		"All-Out Pace": return {"atk": 8.0, "def": -5.0, "drain": 2.0, "body": 0.2, "ko": 1.3}
 		"Cover Up": return {"atk": -6.0, "def": 8.0, "drain": 0.5, "body": 0.0, "ko": 0.3}
 		_: return {"atk": 0.0, "def": 0.0, "drain": 1.0, "body": 0.1, "ko": 1.0}
+
+## --- v3.4 fight engine ---------------------------------------------------
+## Endings are decided by every stat, not power alone. Offence (punch
+## skills, speed, accuracy, IQ, volume) vs defence (guarding, reflexes,
+## footwork, IQ) decides who lands; power vs chin/toughness decides how
+## much it hurts; stamina, age, experience and accumulated damage decide
+## who fades. Absolute tier no longer kills: two elite men mostly go
+## rounds, two club men mostly go rounds, mismatches end early.
+func _at(b: Dictionary, k: String, fb: float = 60.0) -> float:
+	return float(b.attrs.get(k, fb))
+
+func _experience(b: Dictionary) -> float:
+	return clampf(float(total_fights(b)) * 0.12, 0.0, 3.0) + clampf(float(b.get("pedigree", 0)) * 0.02, 0.0, 1.6)
+
+func _offence(b: Dictionary, stam: float) -> float:
+	var punch = (_at(b, "jab") + _at(b, "cross") + _at(b, "hook") + _at(b, "uppercut")) / 4.0
+	var v = punch * 0.34 + _at(b, "hand_speed", _at(b, "speed")) * 0.16 + _at(b, "dexterity") * 0.14 \
+		+ _at(b, "ring_iq") * 0.12 + _at(b, "cunning") * 0.08 + _at(b, "aggression") * 0.08 \
+		+ _at(b, "footwork") * 0.08
+	v += _experience(b)
+	if int(b.age) > 34: v -= float(int(b.age) - 34) * 0.55
+	if int(b.age) < 21: v -= float(21 - int(b.age)) * 0.4
+	var fit = 0.94 + float(b.fitness) / 600.0 + float(b.morale) / 2500.0
+	if bool(b.ped_using): fit *= 1.05
+	return v * fit * (0.74 + 0.26 * stam / 100.0)
+
+func _defence_score(b: Dictionary, stam: float) -> float:
+	var v = _at(b, "defence") * 0.30 + _at(b, "guarding") * 0.24 + _at(b, "reflexes") * 0.15 \
+		+ _at(b, "footwork") * 0.16 + _at(b, "ring_iq") * 0.15
+	v += _experience(b) * 0.7
+	if int(b.age) > 34: v -= float(int(b.age) - 34) * 0.7 # reflexes go first
+	return v * (0.78 + 0.22 * stam / 100.0)
+
+func _durability(b: Dictionary) -> float:
+	var v = 64.0 + _at(b, "chin") * 0.20 + _at(b, "toughness") * 0.15 + _at(b, "stamina") * 0.07
+	v -= maxf(0.0, float(int(b.age) - 33)) * 1.1
+	v -= clampf(float(b.get("damage", 0.0)) * 0.10, 0.0, 12.0) # a career of wars
+	return clampf(v, 60.0, 110.0)
+
+func _round_damage(att: Dictionary, def: Dictionary, qual: float, hp_def: float, stam_def: float, mods: Dictionary, mult: float) -> float:
+	# Base attrition both men take, scaled by how cleanly he is being hit,
+	# puncher's power/strength against chin/toughness, and late-fight fade.
+	var base = 5.60 + qual * 0.26 + maxf(0.0, qual - 12.0) * 0.20
+	var power_f = 0.55 + _at(att, "power") / 170.0 + _at(att, "strength") / 1100.0
+	var chin_f = 1.28 - _at(def, "chin") / 190.0 - _at(def, "toughness") / 800.0
+	var fade = 1.0 + maxf(0.0, 42.0 - stam_def) / 135.0 + maxf(0.0, 42.0 - hp_def) / 175.0
+	var body_f = 1.0 + float(mods.body) * 0.10
+	var style_f = 0.76 if style_of(att) in ["Slick Boxer", "Volume Puncher"] else (1.10 if style_of(att) == "Slugger" else 1.0)
+	return clampf(base, 0.25, 10.5) * power_f * chin_f * fade * body_f * style_f * mult
+
+func _kd_chance(att: Dictionary, def: Dictionary, qual: float, dmg: float, hp_def: float, stam_def: float, mods: Dictionary) -> float:
+	# Single-shot knockdowns are rare events: power over chin, a clean
+	# counter, tired legs, accumulated damage. Not a per-round lottery.
+	var p = 0.002
+	p += maxf(0.0, _at(att, "power") - _at(def, "chin")) * 0.0007
+	p += maxf(0.0, qual - 9.0) * 0.016
+	p += maxf(0.0, dmg - 6.5) * 0.006
+	p += maxf(0.0, 38.0 - stam_def) * 0.00045
+	p += maxf(0.0, 38.0 - hp_def) * 0.00055
+	p *= float(mods.ko)
+	if style_of(att) in ["Slick Boxer", "Volume Puncher"]: p *= 0.45 # decision merchants drop men rarely
+	if style_of(att) == "Slugger": p *= 1.15
+	if qual < 20.0: p *= 0.42 # routine knockdowns stay rare; mismatches still drop men
+	return clampf(p, 0.0, 0.17)
 
 func _empty_stats() -> Dictionary:
 	var s = {}
@@ -1947,7 +2015,7 @@ func new_fight(a: Dictionary, b: Dictionary, rounds_total: int, stakes: Array = 
 		opts["referee"] = ref.name
 		opts["ref_sensitivity"] = ref.sensitivity
 	return {"a": a.id, "b": b.id, "rounds_total": rounds_total, "round": 0,
-		"hp_a": 100.0, "hp_b": 100.0, "stam_a": 100.0, "stam_b": 100.0,
+		"hp_a": _durability(a), "hp_b": _durability(b), "stam_a": 100.0, "stam_b": 100.0,
 		"score_a": 0, "score_b": 0, "kd_a": 0, "kd_b": 0, "log": [],
 		"done": false, "winner": -1, "method": "", "body_a": 0.0, "body_b": 0.0,
 		"fouls_a": 0, "fouls_b": 0, "cuts_a": false, "cuts_b": false,
@@ -2049,10 +2117,10 @@ func _fmt_line(t: String, a: Dictionary, b: Dictionary, w: Dictionary, l: Dictio
 func _knockdown_count(f: Dictionary, down: Dictionary, dmg: float, hp: float, stam: float, prior_kd: int) -> Dictionary:
 	var heart = float(down.attrs.chin) * 0.35 + float(down.attrs.toughness) * 0.35 \
 		+ float(down.personality.confidence) * 0.15 + float(down.commitment) * 0.15
-	var flash = dmg < 11.0 and hp > 25.0 and prior_kd == 0
-	var severity = dmg + maxf(0.0, 40.0 - hp) * 0.12 + float(prior_kd) * 2.6 + maxf(0.0, 30.0 - stam) * 0.04
-	var rise_prob = clampf(0.99 - maxf(0.0, severity - 9.0) * 0.030 + (heart - 60.0) * 0.004 \
-		- maxf(0.0, 30.0 - hp) * 0.005, 0.22, 0.995)
+	var flash = dmg < 5.5 and hp > 38.0 and prior_kd == 0
+	var severity = dmg * 1.85 + maxf(0.0, 42.0 - hp) * 0.16 + float(prior_kd) * 3.2 + maxf(0.0, 30.0 - stam) * 0.05
+	var rise_prob = clampf(0.995 - maxf(0.0, severity - 10.0) * 0.026 + (heart - 60.0) * 0.004 \
+		- maxf(0.0, 30.0 - hp) * 0.006, 0.20, 0.997)
 	if flash: rise_prob = maxf(rise_prob, 0.97)
 	# A strict referee counts a hurt man out sooner and waves off wobbly rises.
 	rise_prob = clampf(rise_prob - (ref_factor(String(f.get("ref_sensitivity", ""))) - 1.0) * 0.06, 0.15, 0.995)
@@ -2225,24 +2293,43 @@ func fight_round(f: Dictionary, tactic_a: String, tactic_b: String) -> String:
 	f["kd_round_a"] = 0; f["kd_round_b"] = 0
 	var ma = tactic_mods(tactic_a); var mb = tactic_mods(tactic_b)
 	var edge = style_edge(a, b)
-	var atk_a = _eff(a, f.stam_a) + ma.atk + edge + rng.randf_range(-9.0, 9.0)
-	var atk_b = _eff(b, f.stam_b) + mb.atk - edge + rng.randf_range(-9.0, 9.0)
-	var def_a = float(a.attrs.defence) * 0.35 + ma.def
-	var def_b = float(b.attrs.defence) * 0.35 + mb.def
+	# Landed quality: offence vs defence, every stat in the mix.
+	var qual_a = _offence(a, f.stam_a) - _defence_score(b, f.stam_b) + ma.atk - mb.def * 0.7 + edge + rng.randf_range(-6.5, 6.5)
+	var qual_b = _offence(b, f.stam_b) - _defence_score(a, f.stam_a) + mb.atk - ma.def * 0.7 - edge + rng.randf_range(-6.5, 6.5)
+	# Judging metric: clean work, volume, jab control, defence. A slick
+	# decision merchant banks rounds without hurting anyone.
+	var work_a = qual_a * 1.15 + _at(a, "aggression") * 0.045 + _at(a, "jab") * 0.05 + _at(a, "hand_speed", _at(a, "speed")) * 0.03
+	var work_b = qual_b * 1.15 + _at(b, "aggression") * 0.045 + _at(b, "jab") * 0.05 + _at(b, "hand_speed", _at(b, "speed")) * 0.03
 	var bk_mult = 1.38 if bool(f.get("bare_knuckle", false)) else 1.0 # no gloves: every shot cuts and concusses more
-	var dmg_to_b = maxf(0.0, (atk_a - def_b * 0.55) * 0.16) * (0.7 + float(a.attrs.power) / 160.0) * bk_mult
-	var dmg_to_a = maxf(0.0, (atk_b - def_a * 0.55) * 0.16) * (0.7 + float(b.attrs.power) / 160.0) * bk_mult
+	var div_mult = 0.95 + float(int(f.get("div", a.div))) * 0.005 # heavyweights hit harder, flyweights go rounds
+	if String(a.get("gender", "M")) == "F": div_mult *= 0.80
+	var dmg_to_b = _round_damage(a, b, qual_a, f.hp_b, f.stam_b, ma, div_mult * bk_mult)
+	var dmg_to_a = _round_damage(b, a, qual_b, f.hp_a, f.stam_a, mb, div_mult * bk_mult)
+	# Points fighting late: a man ahead on the cards with ring IQ boxes
+	# safe, dealing and taking less. Survival: a hurt, clever defender
+	# clinches and spoils instead of trading.
+	if int(f.round) >= int(f.rounds_total) - 2 and int(f.rounds_total) >= 8:
+		if int(f.score_a) > int(f.score_b) + 2 and _at(a, "ring_iq") >= 68: dmg_to_b *= 0.72; dmg_to_a *= 0.78
+		if int(f.score_b) > int(f.score_a) + 2 and _at(b, "ring_iq") >= 68: dmg_to_a *= 0.72; dmg_to_b *= 0.78
+	if f.hp_b < 34.0 and _defence_score(b, f.stam_b) > 66.0: dmg_to_b *= 0.80
+	if f.hp_a < 34.0 and _defence_score(a, f.stam_a) > 66.0: dmg_to_a *= 0.80
+	f["work_a"] = work_a; f["work_b"] = work_b
 	f.body_b += dmg_to_b * ma.body; f.body_a += dmg_to_a * mb.body
 	f.hp_b -= dmg_to_b; f.hp_a -= dmg_to_a
-	f.stam_a = clampf(f.stam_a - (7.0 * ma.drain + f.body_a * 0.05) + float(a.attrs.stamina) * 0.035, 0.0, 100.0)
-	f.stam_b = clampf(f.stam_b - (7.0 * mb.drain + f.body_b * 0.05) + float(b.attrs.stamina) * 0.035, 0.0, 100.0)
+	var drain_a = 5.2 * ma.drain + _at(a, "aggression") * 0.022 + f.body_a * 0.045 + dmg_to_a * 0.16
+	var drain_b = 5.2 * mb.drain + _at(b, "aggression") * 0.022 + f.body_b * 0.045 + dmg_to_b * 0.16
+	f.stam_a = clampf(f.stam_a - drain_a + _at(a, "stamina") * 0.052, 0.0, 100.0)
+	f.stam_b = clampf(f.stam_b - drain_b + _at(b, "stamina") * 0.052, 0.0, 100.0)
+	# Corner work between rounds: a man not badly hurt recovers a little.
+	if f.hp_a > 30.0: f.hp_a = minf(_durability(a), f.hp_a + 0.3)
+	if f.hp_b > 30.0: f.hp_b = minf(_durability(b), f.hp_b + 0.3)
 	var fast = bool(f.get("fast", false))
 	var pre_tot_a = [0, 0] if fast else punch_totals(f.stats_a)
 	var pre_tot_b = [0, 0] if fast else punch_totals(f.stats_b)
 	var pre_jab_a = 0 if fast else int(f.stats_a.jab_l[0]) + int(f.stats_a.jab_r[0])
 	var pre_jab_b = 0 if fast else int(f.stats_b.jab_l[0]) + int(f.stats_b.jab_r[0])
-	var kd_b = dmg_to_b > 7.5 and rng.randf() < (dmg_to_b - 6.0) * 0.06 * ma.ko * (110.0 - float(b.attrs.chin)) / 60.0
-	var kd_a = dmg_to_a > 7.5 and rng.randf() < (dmg_to_a - 6.0) * 0.06 * mb.ko * (110.0 - float(a.attrs.chin)) / 60.0
+	var kd_b = rng.randf() < _kd_chance(a, b, qual_a, dmg_to_b, f.hp_b, f.stam_b, ma)
+	var kd_a = rng.randf() < _kd_chance(b, a, qual_b, dmg_to_a, f.hp_a, f.stam_a, mb)
 	var kd_texts: Array = []
 	# knockdowns with the referee's count (both men can go down)
 	for ev in [[kd_b, a, b, dmg_to_b, "b"], [kd_a, b, a, dmg_to_a, "a"]]:
@@ -2272,11 +2359,11 @@ func fight_round(f: Dictionary, tactic_a: String, tactic_b: String) -> String:
 			kd_texts.append("%s hears his %s count of the fight in round %d: %s." % [down.name, kd_no, int(f.round), "... ".join(count.sequence)])
 			kd_texts.append(String(count.verdict))
 		if bool(count.flash):
-			if side == "b": f.hp_b -= 4.0
-			else: f.hp_a -= 4.0
+			if side == "b": f.hp_b -= 2.0
+			else: f.hp_a -= 2.0
 		else:
-			if side == "b": f.hp_b -= 9.0
-			else: f.hp_a -= 9.0
+			if side == "b": f.hp_b -= 5.0
+			else: f.hp_a -= 5.0
 		if bool(count.wobbly):
 			if side == "b": f.stam_b = clampf(f.stam_b - 12.0, 0.0, 100.0)
 			else: f.stam_a = clampf(f.stam_a - 12.0, 0.0, 100.0)
@@ -2325,9 +2412,9 @@ func fight_round(f: Dictionary, tactic_a: String, tactic_b: String) -> String:
 	if kd_b and not kd_a: base_a = 10; base_b = 8
 	elif kd_a and not kd_b: base_b = 10; base_a = 8
 	elif kd_a and kd_b: base_a = 9; base_b = 9
-	elif dmg_to_b > dmg_to_a + 0.8: base_a = 10; base_b = 9
-	elif dmg_to_a > dmg_to_b + 0.8: base_b = 10; base_a = 9
-	var close = absf(dmg_to_b - dmg_to_a) <= 2.6 and not kd_a and not kd_b
+	elif work_a > work_b + 1.1: base_a = 10; base_b = 9
+	elif work_b > work_a + 1.1: base_b = 10; base_a = 9
+	var close = absf(work_a - work_b) <= 4.2 and not kd_a and not kd_b
 	for j in 3:
 		var ja = base_a
 		var jb = base_b
@@ -2379,14 +2466,24 @@ func fight_round(f: Dictionary, tactic_a: String, tactic_b: String) -> String:
 			f.winner = a.id if dec > 0 else (b.id if dec < 0 else -1)
 			f.method = "Technical Decision" if f.winner != -1 else "Technical Draw"
 			text += " A cut from an accidental clash ends it early. We go to the cards."
-	if not f.done and f.round >= 3 and f.round < f.rounds_total:
-		var stop_hp = 14.0 if String(f.get("ref_sensitivity", "Standard")) == "Strict" else (4.0 if String(f.get("ref_sensitivity", "Standard")) == "Lenient" else 8.0)
-		var rtd_b = f.hp_b < stop_hp or (f.hp_b < stop_hp + 8.0 and f.stam_b < 8.0)
-		var rtd_a = f.hp_a < stop_hp or (f.hp_a < stop_hp + 8.0 and f.stam_a < 8.0)
-		if rtd_b and rng.randf() < 0.15 * ref_factor(String(f.get("ref_sensitivity", ""))):
+	# Referee stoppage: badly hurt, taking clean shots, offering little back.
+	if not f.done and f.round >= 2:
+		var stop_hp = 28.0 if String(f.get("ref_sensitivity", "Standard")) == "Strict" else (15.0 if String(f.get("ref_sensitivity", "Standard")) == "Lenient" else 26.0)
+		if f.hp_b < stop_hp and dmg_to_b > 4.6 and work_b < work_a - 6.0 and rng.randf() < 0.38 * ref_factor(String(f.get("ref_sensitivity", ""))):
+			f.done = true; f.winner = a.id; f.method = "TKO"
+			text += " The referee steps in! %s was taking clean shots and offering nothing back. %s wins by stoppage." % [b.name, a.name]
+		elif f.hp_a < stop_hp and dmg_to_a > 4.6 and work_a < work_b - 6.0 and rng.randf() < 0.38 * ref_factor(String(f.get("ref_sensitivity", ""))):
+			f.done = true; f.winner = b.id; f.method = "TKO"
+			text += " The referee steps in! %s was taking clean shots and offering nothing back. %s wins by stoppage." % [a.name, b.name]
+	# RTD is rare in real boxing: a beaten, exhausted man whose corner
+	# has seen enough, not a routine ending.
+	if not f.done and f.round >= 4 and f.round < f.rounds_total:
+		var rtd_b = f.hp_b < 9.0 or (f.hp_b < 15.0 and f.stam_b < 6.0)
+		var rtd_a = f.hp_a < 9.0 or (f.hp_a < 15.0 and f.stam_a < 6.0)
+		if rtd_b and rng.randf() < 0.07 * ref_factor(String(f.get("ref_sensitivity", ""))):
 			f.done = true; f.winner = a.id; f.method = "RTD"
 			text += " %s's corner waves it off on the stool after round %d. He protested, but his corner had seen enough." % [b.name, f.round]
-		elif rtd_a and rng.randf() < 0.15 * ref_factor(String(f.get("ref_sensitivity", ""))):
+		elif rtd_a and rng.randf() < 0.07 * ref_factor(String(f.get("ref_sensitivity", ""))):
 			f.done = true; f.winner = b.id; f.method = "RTD"
 			text += " %s's corner waves it off on the stool after round %d. He protested, but his corner had seen enough." % [a.name, f.round]
 	var line = "R%d: %s" % [f.round, text]
@@ -2463,9 +2560,9 @@ func _update_fight_injuries(f: Dictionary, dmg_to_a: float, dmg_to_b: float) -> 
 	for side in 2:
 		var dmg = dmg_to_a if side == 0 else dmg_to_b
 		var list: Array = f.injuries_a if side == 0 else f.injuries_b
-		if dmg > 5.5 and rng.randf() < 0.30:
+		if dmg > 4.4 and rng.randf() < 0.26:
 			var spot = spots[rng.randi() % spots.size()]
-			var sev = "significant" if dmg > 8.0 or rng.randf() < 0.3 else "minor"
+			var sev = "significant" if dmg > 6.5 or rng.randf() < 0.3 else "minor"
 			var entry = "%s (%s swelling)" % [spot, sev]
 			var replaced = false
 			for i in list.size():
@@ -4143,7 +4240,7 @@ func save_game(path: String = "user://canvas_slot1.json") -> bool:
 		"oldest_champion": oldest_champion, "regional_champions": regional_champions,
 		"booked_bouts": booked_bouts, "custom_belts": custom_belts,
 		"custom_venues": custom_venues, "promoters": promoters, "offers": offers,
-		"next_bout_id": next_bout_id, "settings": settings, "ppv_counter": ppv_counter, "version": "3.3", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library}
+		"next_bout_id": next_bout_id, "settings": settings, "ppv_counter": ppv_counter, "version": "3.4", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library}
 	# Binary variant encoding is far faster than JSON.stringify on a
 	# 642-boxer world and roughly half the size; load detects the magic.
 	var raw_bytes = var_to_bytes(data)
@@ -4369,7 +4466,7 @@ func _ensure_champions() -> void:
 ## and circuit levels are assigned by standing. Your stable keeps its
 ## level; nobody in it is demoted to the regional circuit.
 func _migrate_to_17(data: Dictionary) -> bool:
-	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3"]:
+	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4"]:
 		return false
 	for b in boxers:
 		b.div = div_for_weight(float(b.weight_kg))

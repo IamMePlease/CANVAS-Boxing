@@ -1570,6 +1570,46 @@ func _init() -> void:
 	assert(sim33.form_before(hist_man, 0).size() == 6, "v3.3 last six form")
 	assert(String(hist_man.history[0].get("notes", "")).contains("debut"), "v3.3 debut note")
 	sim33 = null
+	# v3.4 fight engine: endings by every stat, decision merchants exist.
+	var sim34 = SimScript.new(4242)
+	var stop34 = 0; var dec34 = 0; var rtd34 = 0; var kd34 = 0
+	for i in 300:
+		var ea = sim34.make_boxer(10, 0.95, 29); ea.wins = 25; ea.losses = 2; ea.fitness = 90
+		var eb = sim34.make_boxer(10, 0.92, 29); eb.wins = 25; eb.losses = 2; eb.fitness = 90
+		sim34.boxers.append(ea); sim34.boxers.append(eb); sim34._id_index.clear(); sim34._invalidate_caches()
+		var ff = sim34.new_fight(ea, eb, 12, [], {"fast": true, "ref_sensitivity": "Standard"})
+		while not ff.done:
+			sim34.fight_round(ff, sim34.TACTICS[sim34.rng.randi() % sim34.TACTICS.size()], sim34.TACTICS[sim34.rng.randi() % sim34.TACTICS.size()])
+		if String(ff.method) in ["KO", "TKO", "RTD"]: stop34 += 1
+		if String(ff.method).ends_with("Decision"): dec34 += 1
+		if String(ff.method) == "RTD": rtd34 += 1
+		kd34 += int(ff.kd_a) + int(ff.kd_b)
+		sim34.boxers.erase(ea); sim34.boxers.erase(eb); sim34._id_index.clear(); sim34._invalidate_caches()
+	print("v3.4 elite12 stoppages=", stop34, "/300 decisions=", dec34, " rtd=", rtd34, " kd=", kd34)
+	assert(stop34 >= 60 and stop34 <= 180, "v3.4 elite stoppage rate sane (20-60%)")
+	assert(dec34 >= 120, "v3.4 elite fights mostly reach cards")
+	assert(rtd34 <= 15, "v3.4 RTD rare")
+	# decision merchant: low power, elite skill wins on points, rarely stops
+	var merch_wins = 0; var merch_stops = 0
+	for i in 200:
+		var ma2 = sim34.make_boxer(10, 0.9, 28); ma2.wins = 22; ma2.losses = 2; ma2.fitness = 90
+		var mb2 = sim34.make_boxer(10, 0.9, 28); mb2.wins = 22; mb2.losses = 2; mb2.fitness = 90
+		ma2.attrs.power = 45; ma2.attrs.defence = 92; ma2.attrs.jab = 94; ma2.attrs.footwork = 92; ma2.attrs.ring_iq = 94; ma2.attrs.speed = 90; ma2.attrs.chin = 80; ma2.attrs.guarding = 92; ma2.attrs.cunning = 92; ma2.attrs.aggression = 45
+		mb2.attrs.power = 94; mb2.attrs.defence = 62; mb2.attrs.jab = 60; mb2.attrs.footwork = 58; mb2.attrs.ring_iq = 62; mb2.attrs.chin = 78; mb2.attrs.aggression = 85
+		assert(sim34.style_of(ma2) == "Slick Boxer", "v3.4 decision merchant style")
+		sim34.boxers.append(ma2); sim34.boxers.append(mb2); sim34._id_index.clear(); sim34._invalidate_caches()
+		var mf = sim34.new_fight(ma2, mb2, 12, [], {"fast": true, "ref_sensitivity": "Standard"})
+		while not mf.done:
+			sim34.fight_round(mf, "Outside", "Pressure")
+		if int(mf.winner) == int(ma2.id):
+			merch_wins += 1
+			if String(mf.method) in ["KO", "TKO", "RTD"]: merch_stops += 1
+		sim34.boxers.erase(ma2); sim34.boxers.erase(mb2); sim34._id_index.clear(); sim34._invalidate_caches()
+	print("v3.4 merchant wins=", merch_wins, "/200 by stoppage=", merch_stops)
+	assert(merch_wins >= 110, "v3.4 decision merchant beats slugger on skill")
+	assert(merch_stops <= 25, "v3.4 decision merchant wins on points, not power")
+	sim34 = null
+	print("V3.4 TESTS PASSED")
 	print("V3.3 TESTS PASSED")
 	print("V3.1H TESTS PASSED")
 	print("V3.1 TESTS PASSED")

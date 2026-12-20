@@ -189,3 +189,19 @@ godot --headless --script test_sim.gd
 - Record rows show the date, both men's weights in kg, opponent
   w-l-d, last-six form dots, result badge, rounds, venue and stars,
   expanding to referee, judges' scores, belts and notes.
+
+## v3.4 — fight engine rebalance
+
+- Fight endings are decided by every stat, not power alone: punch skills,
+  speed, accuracy, ring IQ and volume against defence, guarding, reflexes
+  and footwork decide who lands; power against chin and toughness decides
+  how much it hurts; stamina, age, experience and accumulated damage
+  decide who fades.
+- Decision merchants exist: slick boxers and volume punchers with low
+  power win rounds and decisions. Judges score clean work, volume and jab
+  control, not just damage.
+- Stoppage rates measured over thousands of simulated fights: elite
+  12-rounders about 35-45% stoppages, contender 10-rounders about 29%,
+  club 8-rounders about 21%, early mismatches end sooner, RTD is rare.
+  Hurt fighters clinch and spoil, leaders box safe late, knockdowns are
+  rarer and recovery matters.
