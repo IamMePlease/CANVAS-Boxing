@@ -918,9 +918,9 @@ func _init() -> void:
 	for i in ranked19.size() - 1:
 		assert(sim19.boxrec_points(ranked19[i]) >= sim19.boxrec_points(ranked19[i + 1]), "v1.9 boxrec ranking order")
 	var journeyman19 = ranked19[ranked19.size() - 1]
-	var pts_before = sim19.boxrec_points(journeyman19)
+	var pts_before21 = sim19.boxrec_points(journeyman19)
 	sim19._update_boxrec(journeyman19, ranked19[0], int(journeyman19.id), "KO")
-	assert(sim19.boxrec_points(journeyman19) > pts_before + 40.0, "v1.9 beating quality pays big points")
+	assert(sim19.boxrec_points(journeyman19) > pts_before21 + 40.0, "v1.9 beating quality pays big points")
 	assert(sim19.bout_stars(ranked19[0], ranked19[1]) >= 4, "v1.9 star rating top bout")
 	assert(sim19.bout_stars(journeyman19, ranked19[ranked19.size() - 2]) <= 2, "v1.9 star rating low bout")
 	# record rows carry BoxRec fields and badges
@@ -1079,6 +1079,47 @@ func _init() -> void:
 	var sim20b = SimScript.new()
 	assert(sim20b.load_game("user://canvas_v20.json"), "v2.0 save loads")
 	assert(sim20b.is_sandbox() and sim20b.zero_records_start(), "v2.0 sandbox/0-0 persist")
+
+	# --- v2.1 record-based ratings ---
+	var sim21 = SimScript.new(4242)
+	sim21.generate_world(40, {"roster": "Real", "era": "1970-1979", "start_year": 1974, "records_start": "0-0", "ratings": "BoxRec"})
+	var duran21 = {}
+	for b in sim21.boxers:
+		if String(b.name) == "Roberto Duran": duran21 = b
+	assert(not duran21.is_empty(), "v2.1 Duran present")
+	assert(sim21.boxer_stars(duran21) <= 1, "v2.1 0-0 Duran is not five stars")
+	assert(sim21.boxrec_points(duran21) <= 25.0, "v2.1 0-0 Duran holds no real points")
+	assert(sim21.bout_stars(duran21, sim21.boxers[0]) <= 1, "v2.1 0-0 name does not make a star bout")
+	# journeyman: busy losing record, unrated, no points, below rated men
+	var sim21b = SimScript.new(99)
+	sim21b.generate_world(40, {"ratings": "BoxRec"})
+	var journey = {}
+	var rated_man = {}
+	for b in sim21b.boxers:
+		if journey.is_empty() and int(b.losses) > int(b.wins) and int(b.wins) + int(b.losses) >= 12: journey = b
+		if rated_man.is_empty() and sim21b.boxer_stars(b) >= 3 and int(b.div) == int(journey.get("div", -1)): rated_man = b
+	assert(not journey.is_empty(), "v2.1 journeyman exists")
+	assert(sim21b.boxer_stars(journey) == 0 and sim21b.boxrec_points(journey) == 0.0, "v2.1 journeyman unrated, no points")
+	if not rated_man.is_empty():
+		assert(sim21b.rank_of(rated_man) < sim21b.rank_of(journey), "v2.1 rated above unrated")
+	# established undefeated vs champion = five-star preview; blowout re-rated down, war up
+	var champ21 = {}
+	var undef21 = {}
+	for b in sim21b.boxers:
+		if sim21b.boxer_stars(b) >= 4 and int(b.losses) == 0 and int(b.wins) >= 15 and undef21.is_empty(): undef21 = b
+		elif sim21b.boxer_stars(b) >= 4 and champ21.is_empty() and b.id != undef21.get("id", -1): champ21 = b
+	assert(not champ21.is_empty() and not undef21.is_empty(), "v2.1 elite pair exists")
+	sim21b._award_belt(champ21, "WCB", int(champ21.div))
+	assert(sim21b.bout_stars(champ21, undef21) == 5, "v2.1 established undefeated vs champion previews five stars")
+	var blow = {"method": "KO", "round": 1, "rounds_total": 12, "kd_a": 0, "kd_b": 1, "scores": []}
+	assert(sim21b.bout_stars_final(champ21, undef21, blow) == 4, "v2.1 blowout downgraded after the fight")
+	var war21 = {"method": "Split Decision", "round": 12, "rounds_total": 12, "kd_a": 2, "kd_b": 1, "scores": []}
+	assert(sim21b.bout_stars_final(champ21, undef21, war21) == 5, "v2.1 war holds five stars")
+	# beating a journeyman pays almost nothing in both systems
+	var pts_b21 = sim21b.boxrec_points(champ21)
+	sim21b._update_boxrec(champ21, journey, int(champ21.id), "KO")
+	assert(sim21b.boxrec_points(champ21) - pts_b21 <= 7.0, "v2.1 beating journeyman pays almost nothing")
+	print("V2.1 TESTS PASSED")
 	print("V2.0 TESTS PASSED")
 	print("CROSS-DIVISION RETIREMENT TESTS PASSED")
 	print("V1.9 TESTS PASSED")

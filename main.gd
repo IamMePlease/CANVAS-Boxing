@@ -2,7 +2,7 @@ extends Control
 ## CANVAS - Boxing Management. Portrait mobile UI, all built in code.
 
 const SimScript := preload("res://sim.gd")
-const VERSION := "2.0" # keep synced with export_presets.cfg version/name
+const VERSION := "2.1" # keep synced with export_presets.cfg version/name
 const DIV_SHORT := ["Minimum", "Lt Fly", "Fly", "Sup Fly", "Bantam", "Sup Bantam",
 	"Feather", "Sup Feather", "Light", "Sup Light", "Welter", "Sup Welter",
 	"Middle", "Sup Middle", "Lt Heavy", "Cruiser", "Bridger", "Heavy"]
@@ -642,7 +642,7 @@ func _screen_settings() -> void:
 	_option_row("Ratings", ["🏆 CANVAS rankings", "📊 BoxRec ratings (opponent quality)"],
 		["CANVAS", "BoxRec"].find(String(career_cfg.get("ratings", "CANVAS"))),
 		func(i: int) -> void: career_cfg.ratings = ["CANVAS", "BoxRec"][i])
-	content.add_child(_label("BoxRec ratings: beating a high-points man pays far more than beating a journeyman, inactivity bleeds points, and every bout carries a star rating for fight quality.", 22, DIM))
+	content.add_child(_label("Ratings run on record quality in both systems: who a man beat decides, name value alone earns nothing. Journeymen and 0-0 men are unrated with no points, stars run 1 (rare) to 5, five-star fights need two established elite records, and bouts are re-rated after the fight if they were not as fair as billed.", 22, DIM))
 	_option_row("Ruleset", ["🥊 Gloved boxing (12-round titles)", "👊 Bare knuckle (5 x 2-min rounds, no gloves)"],
 		1 if bool(career_cfg.bare_knuckle) else 0,
 		func(i: int) -> void: career_cfg.bare_knuckle = i == 1)
@@ -735,15 +735,17 @@ func boxer_line(b: Dictionary) -> String:
 	if sim.is_undisputed(b): champ = " 👑UNDISPUTED"
 	elif not belts.is_empty(): champ = " ★" + sim.belt_labels(belts, b).replace(", ", "/") + " CHAMPION"
 	elif not b.regional_belts.is_empty(): champ = " ☆" + sim.belt_labels(b.regional_belts, b).replace(", ", "/")
-	var pts = " • %d pts" % int(round(sim.boxrec_points(b))) if sim.boxrec_ratings() else ""
+	var stars_n = sim.boxer_stars(b)
+	var star_txt = " • " + ("★".repeat(stars_n) if stars_n > 0 else "unrated")
+	var pts = (" • %d pts" % int(round(sim.boxrec_points(b))) if stars_n > 0 else " • no pts") if sim.boxrec_ratings() else ""
 	var fa = " 🆓FREE AGENT" if sim.is_free_agent(b) else ""
 	var nick = " \"%s\"" % b.nick if b.nick != "" else ""
 	var banned = " 🚫BANNED %dw" % int(b.banned_weeks) if int(b.banned_weeks) > 0 else ""
 	var undef = " 🔥UNDEFEATED" if sim.is_undefeated(b) and int(b.wins) >= 8 else ""
 	var booked = " 📅BOOKED" if int(b.get("booked_bout", -1)) != -1 else ""
-	return "#%d %s %s%s%s%s%s%s%s\n%s, %d, %s • %s • %s • OVR %d%s • %d-%d-%d (%d KO)\n🗺️ %s circuit • %s" % [
+	return "#%d %s %s%s%s%s%s%s%s\n%s, %d, %s • %s • %s • OVR %d%s%s • %d-%d-%d (%d KO)\n🗺️ %s circuit • %s" % [
 		sim.rank_of(b), sim.flag_of(b.nation), b.name, nick, champ, banned, undef, booked, fa,
-		b.nation, b.age, b.stance, sim.style_of(b), sim.tier_of(b), sim.overall(b), pts,
+		b.nation, b.age, b.stance, sim.style_of(b), sim.tier_of(b), sim.overall(b), star_txt, pts,
 		b.wins, b.losses, b.draws, b.kos,
 		sim.circuit_label(b), String(b.get("region", sim.region_of(String(b.nation))))]
 
@@ -863,7 +865,7 @@ func _screen_ranks() -> void:
 	if sel_body != "":
 		content.add_child(_label("%s rankings — %s" % [sim.belt_label(sel_body), sim.body_full_name(sel_body)], 24, DIM))
 	elif sim.boxrec_ratings():
-		content.add_child(_label("📊 BoxRec ratings — points reward opponent quality; inactivity bleeds them.", 24, DIM))
+		content.add_child(_label("📊 BoxRec ratings — record quality decides: journeymen and 0-0 men are unrated, stars run 1 (rare) to 5.", 24, DIM))
 	var r = sim.rankings(sel_div, sel_body)
 	for i in mini(20, r.size()):
 		var b: Dictionary = r[i]
@@ -1083,7 +1085,7 @@ func _screen_create() -> void:
 		b.am_losses = int(create_state.get("am_losses", 5))
 		b.am_medal = ["", "Bronze", "Silver", "Gold"][int(create_state.get("am_medal", 0))]
 		b.pedigree = clampi(int(round(float(b.am_wins) * 0.28 - float(b.am_losses) * 1.2 + float(int(create_state.get("am_medal", 0))) * 12.0)), 0, 99)
-		b.points = float(b.pedigree) * 0.55
+		b.points = sim.seed_canvas_points(b)
 		for body in sim.bodies() + ["RING"]:
 			b.body_points[body] = b.points
 		b.boxrec_points = sim.seed_boxrec(b)
@@ -1271,7 +1273,7 @@ Damage load: %d • Training injuries: %d%s%s" % [
 	var rv = _panel()
 	rv.add_child(_label("Box-Pro %d Bouts — %dW-%dL-%dD-%dNC (%d KO)%s" % [
 		int(b.wins) + int(b.losses) + int(b.draws) + int(b.ncs), b.wins, b.losses, b.draws, int(b.ncs), b.kos,
-		" • 📊 %d BoxRec pts" % int(round(sim.boxrec_points(b))) if sim.boxrec_ratings() else ""], 27, GOLD))
+		" • 📊 %s" % (("%d BoxRec pts" % int(round(sim.boxrec_points(b)))) if sim.is_rated(b) else "unrated") if sim.boxrec_ratings() else ""], 27, GOLD))
 	var hist: Array = b.history.duplicate()
 	hist.reverse()
 	if hist.is_empty():
@@ -1332,7 +1334,10 @@ Damage load: %d • Training injuries: %d%s%s" % [
 			if String(h.get("scores", "")) != "": detail += "\n🧑‍⚖️ Judges: %s" % String(h.scores)
 			if String(h.get("referee", "")) != "": detail += " • Referee %s" % String(h.referee)
 			if int(h.get("purse", 0)) > 0: detail += "\n💰 Purse %s" % money_str(int(h.purse))
-			if int(h.get("stars", 0)) > 0: detail += "\n%s bout (fight quality)" % sim.stars_text(int(h.stars))
+			if int(h.get("stars", 0)) > 0:
+				detail += "\n%s bout" % sim.stars_text(int(h.stars))
+				var prev = int(h.get("stars_preview", h.get("stars", 0)))
+				if prev != int(h.stars): detail += " (billed %s, re-rated after the fight)" % sim.stars_text(prev)
 			detail += "\nOpponent record on the night: %d-%d-%d" % [int(h.get("opp_w", 0)), int(h.get("opp_l", 0)), int(h.get("opp_d", 0))]
 			rv.add_child(_label(detail, 22, DIM))
 	if b.mine:
@@ -1398,7 +1403,7 @@ Damage load: %d • Training injuries: %d%s%s" % [
 				if not stakes.is_empty():
 					stake_label = "%d rounds for the %s %s title(s)" % [sim.rounds_for(b, opp, stakes), sim.belt_labels(stakes, opp), Sim.DIVISIONS[b.div]]
 				ov.add_child(_label("%sPurse %s • %s • %s bout%s" % [op_text, money_str(sim.purse_for(b, opp)), stake_label, sim.stars_text(sim.bout_stars(b, opp)),
-					" • opp %d pts" % int(round(sim.boxrec_points(opp))) if sim.boxrec_ratings() else ""], 22, DIM))
+					" • opp %s" % (("%d pts" % int(round(sim.boxrec_points(opp)))) if sim.is_rated(opp) else "unrated") if sim.boxrec_ratings() else ""], 22, DIM))
 				if bool(check.ok):
 					var oid: int = opp.id
 					var weeks_ahead = 6 if not stakes.is_empty() else 4

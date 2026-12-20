@@ -1,29 +1,56 @@
 #!/usr/bin/env python3
-"""Generate launcher icons (PNG) - binary assets are not committed, CI runs this."""
-from PIL import Image, ImageDraw
+"""Generate launcher icons from the remastered CANVAS icon art.
 
-def draw(size, bg=True):
-    img = Image.new("RGBA", (size, size), (18, 18, 24, 255) if bg else (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    s = size / 512.0
-    # gold championship belt strap
-    d.rounded_rectangle([40*s, 300*s, 472*s, 420*s], radius=30*s, fill=(140, 20, 30, 255))
-    d.rounded_rectangle([40*s, 300*s, 472*s, 420*s], radius=30*s, outline=(217, 166, 46, 255), width=max(2, int(10*s)))
-    # centre plate
-    d.ellipse([176*s, 270*s, 336*s, 450*s], fill=(217, 166, 46, 255), outline=(120, 85, 10, 255), width=max(2, int(8*s)))
-    d.ellipse([216*s, 310*s, 296*s, 410*s], fill=(32, 48, 64, 255))
-    # side plates
-    for x in (80, 380):
-        d.ellipse([x*s, 320*s, (x+60)*s, 400*s], fill=(217, 166, 46, 255))
-    # red glove
-    d.rounded_rectangle([156*s, 60*s, 356*s, 300*s], radius=90*s, fill=(190, 30, 40, 255))
-    d.rounded_rectangle([300*s, 170*s, 400*s, 300*s], radius=50*s, fill=(170, 25, 35, 255))
-    d.rectangle([156*s, 260*s, 356*s, 310*s], fill=(240, 240, 240, 255))
+Binary assets are not committed, so the master art travels as base64 text
+(tools/icon_master.b64, red glove over gold championship belt) and CI
+runs this to produce the PNGs. Adaptive foreground keeps the subject
+inside the safe zone; background is a blurred, darkened full-bleed of
+the same art so masked icons still read as one picture.
+"""
+import base64
+import io
+import os
+
+from PIL import Image, ImageEnhance, ImageFilter
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(HERE, "icon_master.b64"), "rb") as fh:
+    master = Image.open(io.BytesIO(base64.b64decode(fh.read()))).convert("RGB")
+
+
+def square(size):
+    return master.resize((size, size), Image.LANCZOS)
+
+
+def foreground(size):
+    # Subject inside the adaptive-icon safe zone (~66% centre circle).
+    inner = int(size * 0.64)
+    art = master.resize((inner, inner), Image.LANCZOS).convert("RGBA")
+    # Feather the art's edges so no square seam shows over the background.
+    feather = max(6, inner // 14)
+    alpha = Image.new("L", (inner, inner), 255)
+    px = alpha.load()
+    for y in range(inner):
+        for x in range(inner):
+            edge = min(x, y, inner - 1 - x, inner - 1 - y)
+            if edge < feather:
+                px[x, y] = int(255 * edge / feather)
+    art.putalpha(alpha)
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    img.paste(art, ((size - inner) // 2, (size - inner) // 2))
     return img
 
-draw(512).save("icon.png")
-draw(512).save("icon_512.png")
-draw(192).save("icon_192.png")
-draw(432, bg=False).save("icon_fg.png")
-Image.new("RGBA", (432, 432), (18, 18, 24, 255)).save("icon_bg.png")
+
+def background(size):
+    bg = master.resize((size, size), Image.LANCZOS)
+    bg = bg.filter(ImageFilter.GaussianBlur(radius=size / 28.0))
+    bg = ImageEnhance.Brightness(bg).enhance(0.55)
+    return bg.convert("RGBA")
+
+
+square(512).save("icon.png")
+square(512).save("icon_512.png")
+square(192).save("icon_192.png")
+foreground(432).save("icon_fg.png")
+background(432).save("icon_bg.png")
 print("icons written")

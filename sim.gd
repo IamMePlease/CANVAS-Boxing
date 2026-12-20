@@ -260,6 +260,7 @@ var _index_dirty: bool = true
 var _rank_cache: Dictionary = {}
 var _rank_cache_week: int = -1
 var _ovr_cache: Dictionary = {}
+var _score_cache: Dictionary = {}
 var _rank_of_cache: Dictionary = {}
 
 func _rebuild_index() -> void:
@@ -362,32 +363,154 @@ func body_full_name(belt: String) -> String:
 func is_free_agent(b: Dictionary) -> bool:
 	return not bool(b.get("mine", false)) and int(b.get("promoter_id", -1)) == -1 and not bool(b.get("retired", false))
 
-## BoxRec-style points: quality of opposition moves you, not just wins.
+## --- v2.1 record-based ratings (BOTH systems) ---------------------------
+## Name value and attributes do not rate a man: his record does, and
+## specifically WHO he beat. A 0-0 Duran is unrated (an elite amateur
+## pedigree earns one star at most). Journeymen are unrated: no stars,
+## no BoxRec points shown, below every rated man in BoxRec rankings.
+## Stars then run 1 (rare) to 5 (elite, established against quality).
+
+## Quality of an opponent from his record alone, 0..~1.4.
+func opp_record_quality(w: int, l: int, d: int) -> float:
+	var fights = w + l + d
+	if fights <= 0: return 0.0
+	var net = float(w) - float(l) * 0.85
+	var volume = clampf(float(fights) / 14.0, 0.2, 1.0)
+	return clampf(net / 24.0, 0.0, 1.1) * volume
+
+## Record score: quality wins pay, losses to quality men are cheap,
+## losses to journeymen are expensive. No record, no score.
+func record_score(b: Dictionary) -> float:
+	var fights = int(b.wins) + int(b.losses) + int(b.draws)
+	if fights <= 0: return 0.0
+	# Cached: sort comparators ask for stars constantly.
+	var ckey = "%d-%d-%d-%d" % [int(b.wins), int(b.losses), int(b.draws), b.history.size()]
+	var cid = int(b.get("id", -1))
+	if cid >= 0 and _score_cache.has(cid) and String(_score_cache[cid][0]) == ckey:
+		return float(_score_cache[cid][1])
+	var win_vals: Array = []
+	var loss_vals: Array = []
+	var seen_w = 0
+	var seen_l = 0
+	for h in b.history:
+		var q = opp_record_quality(int(h.get("opp_w", 0)), int(h.get("opp_l", 0)), int(h.get("opp_d", 0)))
+		var res = String(h.get("result", ""))
+		if res == "W":
+			seen_w += 1
+			var v = 14.0 + 95.0 * q
+			if String(h.get("method", "")) in ["KO", "TKO", "RTD"]: v += 5.0
+			if bool(h.get("title", false)): v += 25.0
+			win_vals.append(v)
+		elif res == "L":
+			seen_l += 1
+			loss_vals.append(maxf(3.0, 30.0 - 34.0 * q))
+		elif res == "D":
+			win_vals.append(6.0 + 45.0 * q)
+	var miss_w = maxi(0, int(b.wins) - seen_w)
+	var miss_l = maxi(0, int(b.losses) - seen_l)
+	if miss_w + miss_l > 0:
+		var implied_q = opp_record_quality(int(b.wins), int(b.losses), int(b.draws))
+		for i in miss_w: win_vals.append(10.0 + 70.0 * implied_q)
+		for i in miss_l: loss_vals.append(maxf(3.0, 24.0 - 26.0 * implied_q))
+	# Diminishing returns: the best wins define a man, the 60th win over
+	# a nobody adds almost nothing. Same for losses.
+	win_vals.sort_custom(func(x, y): return x > y)
+	loss_vals.sort_custom(func(x, y): return x > y)
+	var score = 0.0
+	for i in win_vals.size(): score += float(win_vals[i]) / (1.0 + float(i) * 0.20)
+	for i in loss_vals.size(): score -= float(loss_vals[i]) / (1.0 + float(i) * 0.25)
+	# Established and undefeated is worth real money in the ratings.
+	if int(b.losses) == 0 and int(b.wins) >= 10:
+		score += float(int(b.wins) - 9) * 7.0
+	score = maxf(0.0, score)
+	if cid >= 0: _score_cache[cid] = [ckey, score]
+	return score
+
+func boxer_stars(b: Dictionary) -> int:
+	var fights = int(b.wins) + int(b.losses) + int(b.draws)
+	if fights <= 0:
+		# Just left the amateurs: pedigree alone, one star at most.
+		return 1 if int(b.get("pedigree", 0)) >= 84 and int(b.get("am_wins", 0)) >= 80 else 0
+	var score = record_score(b)
+	var stars = 0
+	if score >= 1150.0: stars = 5
+	elif score >= 900.0: stars = 4
+	elif score >= 600.0: stars = 3
+	elif score >= 450.0: stars = 2
+	elif score >= 300.0: stars = 1
+	# Established gates: stars must be earned over a real record.
+	if stars >= 3 and int(b.wins) < 10: stars = 2
+	if stars >= 4 and int(b.wins) < 15: stars = 3
+	if stars >= 5 and int(b.wins) < 18 and not is_champion(b): stars = 4
+	if stars == 4 and is_champion(b) and score >= 1000.0: stars = 5
+	# A losing record is a journeyman record, however busy he has been.
+	if int(b.losses) > int(b.wins): stars = 0
+	return stars
+
+func is_rated(b: Dictionary) -> bool:
+	# A huge upset win banks real points before the record alone rates him.
+	return boxer_stars(b) > 0 or float(b.get("boxrec_points", 0.0)) >= 300.0
+
+## BoxRec points are record score. Unrated men hold no points.
 func seed_boxrec(b: Dictionary) -> float:
-	var ovr = float(overall(b))
-	var pts = maxf(0.0, ovr - 40.0) * maxf(0.0, ovr - 40.0) * 0.55
-	pts += float(b.wins) * 3.0 - float(b.losses) * 5.0 + float(b.kos) * 1.5
-	pts += float(b.get("pedigree", 0)) * 0.8
-	return clampf(pts, 1.0, 2400.0)
+	if int(b.wins) + int(b.losses) + int(b.draws) <= 0:
+		return 25.0 if boxer_stars(b) > 0 else 0.0
+	if not is_rated(b): return 0.0
+	return clampf(record_score(b), 0.0, 2600.0)
 
 func boxrec_points(b: Dictionary) -> float:
 	if not b.has("boxrec_points"): b["boxrec_points"] = seed_boxrec(b)
+	if not is_rated(b) and float(b.boxrec_points) < 120.0: return 0.0
 	return float(b.boxrec_points)
 
-## BoxRec star rating for a bout: combined quality of the two men.
+## CANVAS sanctioning points run on the same record evidence, smaller scale.
+func seed_canvas_points(b: Dictionary) -> float:
+	if int(b.wins) + int(b.losses) + int(b.draws) <= 0:
+		return float(b.get("pedigree", 0)) * 0.08
+	return record_score(b) / 8.0
+
+## Upcoming-fight stars (preview): both records must be established.
+## Five stars needs two elite rated men; an undefeated established man
+## against a champion is the classic five-star fight. A 0-0 name, however
+## famous, drags the bout to his own level.
 func bout_stars(a: Dictionary, b: Dictionary) -> int:
-	var q = (boxrec_points(a) + boxrec_points(b)) / 2.0
-	var stars = 0
-	if q >= 900.0: stars = 5
-	elif q >= 600.0: stars = 4
-	elif q >= 380.0: stars = 3
-	elif q >= 200.0: stars = 2
-	elif q >= 90.0: stars = 1
-	if is_champion(a) and is_champion(b): stars = mini(5, stars + 1)
-	return stars
+	var sa = boxer_stars(a)
+	var sb = boxer_stars(b)
+	var lo = mini(sa, sb)
+	var hi = maxi(sa, sb)
+	if lo <= 0: return 0
+	var stars = lo
+	if hi >= lo + 2: stars = lo + 1
+	var undef_est = (int(a.losses) == 0 and int(a.wins) >= 15) or (int(b.losses) == 0 and int(b.wins) >= 15)
+	if sa >= 4 and sb >= 4 and (undef_est or (is_champion(a) and is_champion(b))):
+		stars = 5
+	elif sa >= 4 and sb >= 4:
+		stars = maxi(stars, 4)
+	return clampi(stars, 0, 5)
+
+## Post-fight stars: the preview re-rated by what actually happened.
+## A blowout was never as fair as billed and drops; a war between
+## established men rises. Stored on the record row.
+func bout_stars_final(a: Dictionary, b: Dictionary, f: Dictionary) -> int:
+	var preview = bout_stars(a, b)
+	if preview <= 0: return 0
+	var method = String(f.get("method", ""))
+	var rnd = int(f.get("round", 0))
+	var total = maxi(1, int(f.get("rounds_total", 12)))
+	var kd = int(f.get("kd_a", 0)) + int(f.get("kd_b", 0))
+	var totals = judge_totals(f) if f.has("deductions_a") else []
+	var margin = 99
+	if not totals.is_empty():
+		margin = 0
+		for t in totals: margin = maxi(margin, absi(int(t[0]) - int(t[1])))
+	var blowout = (method in ["KO", "TKO", "RTD"] and rnd <= 2) or (method in ["Unanimous Decision", "Decision", "Points"] and margin >= 9)
+	var war = kd >= 3 or (method in ["Split Decision", "Majority Decision", "Split Draw", "Majority Draw", "Unanimous Draw"]) or (method in ["KO", "TKO", "RTD"] and rnd >= total - 2 and kd >= 1) or (margin <= 2 and rnd >= total)
+	if blowout: return maxi(1, preview - 1)
+	if war: return mini(5, preview + 1) if mini(boxer_stars(a), boxer_stars(b)) >= 3 else preview
+	return preview
 
 func stars_text(n: int) -> String:
-	return "★".repeat(n) + "☆".repeat(maxi(0, 5 - n)) if n > 0 else "☆☆☆☆☆"
+	return "★".repeat(n) + "☆".repeat(maxi(0, 5 - n)) if n > 0 else "unrated"
 
 func div_name(div: int) -> String:
 	return ("BK " + DIVISIONS[div]) if is_bare_knuckle() else DIVISIONS[div]
@@ -432,7 +555,7 @@ func regional_rankings(div: int, region: String) -> Array:
 		if int(b.div) == div and not b.retired and String(b.get("region", "")) == region:
 			out.append(b)
 	if boxrec_ratings():
-		out.sort_custom(func(x, y): return boxrec_points(x) > boxrec_points(y))
+		out.sort_custom(func(x, y): return boxrec_points(x) > boxrec_points(y) if is_rated(x) == is_rated(y) else is_rated(x))
 	else:
 		out.sort_custom(func(x, y): return float(x.points) > float(y.points))
 	return out
@@ -651,7 +774,7 @@ func make_boxer(div: int, tier: float, age: int, nation_override: String = "") -
 		b.am_wins = rng.randi_range(3, 55)
 		b.am_losses = rng.randi_range(2, 30)
 		b.pedigree = clampi(int(round(float(b.am_wins) * 0.7 - float(b.am_losses) * 0.5 + tier * 25.0)), 3, 62)
-	b.points = float(b.pedigree) * 0.55
+	b.points = seed_canvas_points(b)
 	b["boxrec_points"] = seed_boxrec(b)
 	next_id += 1
 	if age >= 23:
@@ -663,7 +786,7 @@ func make_boxer(div: int, tier: float, age: int, nation_override: String = "") -
 		if (tier > 0.72 and rng.randf() < 0.45) or (age <= 24 and tier > 0.5 and rng.randf() < 0.35):
 			b.wins = fights; b.losses = 0
 		b.kos = int(round(b.wins * clampf(float(attrs.power) / 130.0, 0.05, 0.8)))
-		b.points = float(b.wins) * 2.0 - float(b.losses) * 3.0 + tier * 60.0 + float(b.pedigree) * 0.35
+		b.points = seed_canvas_points(b)
 		b["boxrec_points"] = seed_boxrec(b)
 		# seeded bout history so the record page is full from day one
 		var kos_left = int(b.kos)
@@ -685,11 +808,12 @@ func make_boxer(div: int, tier: float, age: int, nation_override: String = "") -
 				rnd = rng.randi_range(2, 11)
 			var opp_nation = String(NATIONS[rng.randi() % NATIONS.size()])
 			b.history.append({"opp_id": -1, "opp_name": random_name(opp_nation), "opp_nation": opp_nation,
-				"opp_w": rng.randi_range(2, 30), "opp_l": rng.randi_range(0, 14), "opp_d": rng.randi_range(0, 2),
+				"opp_w": rng.randi_range(1, int(4.0 + tier * 30.0)) if won else rng.randi_range(6, 32), "opp_l": rng.randi_range(0, int(16.0 - tier * 12.0)) if won else rng.randi_range(0, 8), "opp_d": rng.randi_range(0, 2),
 				"result": "W" if won else "L", "method": method, "round": rnd, "rounds_total": (6 if early_bout else (12 if rnd > 8 else (10 if rnd > 6 else 8))),
 				"week": wk, "year": yr, "title": false, "div": DIVISIONS[div], "venue": "", "belts": [], "purse": 0, "scores": "", "referee": ""})
 			wk += rng.randi_range(6, 20)
 			if wk > 52: wk -= 52; yr += 1
+		b.history.shuffle()
 	return b
 
 ## --- Real boxers -----------------------------------------------------
@@ -797,14 +921,14 @@ func make_real_boxer(r: Dictionary, start_year: int) -> Dictionary:
 	var want_hist = int(b.wins) + int(b.losses)
 	while b.history.size() > want_hist and not b.history.is_empty():
 		b.history.pop_back()
-	b["points"] = float(b.wins) * 2.0 - float(b.losses) * 3.0 + float(rating - 45) * 2.4 + float(b.pedigree) * 0.3
+	b["points"] = seed_canvas_points(b)
 	b["earnings"] = int(maxf(0.0, float(rating - 55)) * float(maxi(1, int(b.wins))) * 9000.0)
-	b["boxrec_points"] = seed_boxrec(b) + maxf(0.0, float(rating - 70)) * 12.0
+	b["boxrec_points"] = seed_boxrec(b)
 	b["debut_year"] = int(r.debut)
 	if int(r.debut) >= start_year:
 		b["history"] = []
 		b["earnings"] = 0
-		b["points"] = float(b.pedigree) * 0.55 + float(rating - 45) * 1.2
+		b["points"] = seed_canvas_points(b)
 		b["boxrec_points"] = seed_boxrec(b)
 	return b
 
@@ -884,9 +1008,9 @@ func generate_world(per_division: int = 40, career_settings: Dictionary = {}) ->
 			b.wins = 0; b.losses = 0; b.draws = 0; b.kos = 0; b.ncs = 0
 			b.history = []; b.earnings = 0; b.earnings_year = 0; b.earnings_prev = 0
 			b.former_champion = false; b.title_history = {}; b.accolades = []
-			b.points = float(overall(b)) * 2.2 + float(b.get("pedigree", 0)) * 0.6
+			b.points = seed_canvas_points(b)
 			b["boxrec_points"] = seed_boxrec(b)
-		add_news("0️⃣ Everyone starts 0-0. Amateur records stand, professional records do not exist yet, and the first rankings run on rating alone.")
+		add_news("0️⃣ Everyone starts 0-0. Amateur records stand, professional records do not exist yet, and nobody is rated until he beats somebody: name value alone earns nothing.")
 	if is_sandbox():
 		add_news("🧪 SANDBOX: you control the whole sport — book any fight, strip or award belts, injure, heal, retire, transfer. The CPU still runs the sport around you.")
 	for b in boxers:
@@ -995,7 +1119,7 @@ func rankings(div: int, body: String = "") -> Array:
 	for b in _div_index.get(div, []):
 		if b.div == div and not b.retired: out.append(b)
 	if boxrec_ratings():
-		out.sort_custom(func(x, y): return boxrec_points(x) > boxrec_points(y))
+		out.sort_custom(func(x, y): return boxrec_points(x) > boxrec_points(y) if is_rated(x) == is_rated(y) else is_rated(x))
 	elif body != "" and is_world_belt(body):
 		out.sort_custom(func(x, y): return float(x.body_points.get(body, x.points)) > float(y.body_points.get(body, y.points)))
 	else:
@@ -1017,7 +1141,8 @@ func rank_of(b: Dictionary, body: String = "") -> int:
 	for o in _div_index.get(int(b.div), []):
 		if o.div == b.div and not o.retired and o.id != b.id:
 			var pts = boxrec_points(o) if boxrec_ratings() else (float(o.body_points.get(body, o.points)) if body != "" and is_world_belt(body) else float(o.points))
-			if pts > mine_pts: rank += 1
+			if boxrec_ratings() and is_rated(o) and not is_rated(b): rank += 1
+			elif pts > mine_pts and not (boxrec_ratings() and is_rated(b) and not is_rated(o)): rank += 1
 	_rank_of_cache[rkey] = rank
 	return rank
 
@@ -2131,7 +2256,7 @@ func _record_history(x: Dictionary, opp: Dictionary, result: String, method: Str
 		"week": week, "year": year, "title": title, "div": DIVISIONS[x.div],
 		"venue": String(extra.get("venue", "")), "belts": extra.get("belts", []),
 		"purse": int(extra.get("purse", 0)), "scores": String(extra.get("scores", "")),
-		"referee": String(extra.get("referee", "")), "stars": int(extra.get("stars", 0))}
+		"referee": String(extra.get("referee", "")), "stars": int(extra.get("stars", 0)), "stars_preview": int(extra.get("stars_preview", extra.get("stars", 0)))}
 	x.history.append(row)
 	if x.history.size() > 80: x.history = x.history.slice(x.history.size() - 80)
 
@@ -2344,28 +2469,32 @@ func _promoter_exchange() -> bool:
 	add_news("🔁 ATHLETE EXCHANGE: %s sends %s %s to %s, while %s %s joins %s. A first-of-its-kind trade between the rival stables." % [p1.name, flag_of(x.nation), x.name, p2.name, flag_of(y.nation), y.name, p1.name])
 	return true
 
-## BoxRec points exchange: beating a high-points man pays far more than
-## beating a journeyman; losing to one costs you. KO bonus, draw share.
+## BoxRec points exchange (v2.1): beating a rated, established man pays;
+## beating an unrated journeyman pays almost nothing, whoever you are.
+## Losing to an elite man is cheap, losing to a journeyman is ruinous.
 func _update_boxrec(a: Dictionary, b: Dictionary, winner: int, method: String) -> void:
 	var pa = boxrec_points(a)
 	var pb = boxrec_points(b)
 	if winner == -1:
 		if method != "NC":
 			var share = clampf((pb - pa) * 0.02, -12.0, 12.0)
-			a.boxrec_points = clampf(pa + share, 1.0, 2600.0)
-			b.boxrec_points = clampf(pb - share, 1.0, 2600.0)
+			a.boxrec_points = clampf(pa + share, 0.0, 2600.0)
+			b.boxrec_points = clampf(pb - share, 0.0, 2600.0)
 		return
 	var w = a if winner == int(a.id) else b
 	var l = b if winner == int(a.id) else a
 	var pw = boxrec_points(w)
 	var pl = boxrec_points(l)
-	var quality = clampf((pl + 60.0) / (pw + 60.0), 0.15, 3.2)
-	var base = 26.0 if method in ["KO", "TKO", "RTD"] else 19.0
-	if method == "DQ": base = 10.0
-	var gain = base * quality + minf(30.0, pl * 0.02)
-	var loss = gain * clampf(0.55 + (pw - pl) / 900.0, 0.3, 1.1)
-	w.boxrec_points = clampf(pw + gain, 1.0, 2600.0)
-	l.boxrec_points = clampf(pl - loss, 1.0, 2600.0)
+	var lq = clampf(record_score(l) / 900.0, 0.0, 1.3)
+	var wq = clampf(record_score(w) / 900.0, 0.0, 1.3)
+	var base = 1.0 if method in ["KO", "TKO", "RTD"] else 0.8
+	if method == "DQ": base = 0.4
+	var gain = (4.0 + 95.0 * lq) * base
+	if not is_rated(l): gain = minf(gain, 7.0)
+	var loss = (8.0 + 70.0 * (1.0 - clampf(wq, 0.0, 1.0))) * base
+	if not is_rated(w): loss = maxf(loss, 55.0)
+	w.boxrec_points = clampf(pw + gain, 0.0, 2600.0)
+	l.boxrec_points = clampf(pl - loss, 0.0, 2600.0)
 
 func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 	var a = by_id(f.a); var b = by_id(f.b)
@@ -2396,7 +2525,7 @@ func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 		venue_name = String(vv.name)
 	var hist_extra = {"rounds_total": int(f.rounds_total), "venue": venue_name,
 		"belts": stakes.map(func(z): return belt_label(String(z), a)), "purse": purse,
-		"scores": score_text, "referee": String(f.get("referee", "")), "stars": bout_stars(a, b)}
+		"scores": score_text, "referee": String(f.get("referee", "")), "stars": bout_stars_final(a, b, f), "stars_preview": bout_stars(a, b)}
 	_update_boxrec(a, b, winner, method)
 	if winner == -1:
 		if method == "NC" or method == "Technical Draw":
@@ -2424,11 +2553,16 @@ func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 		if method in ["KO", "TKO", "RTD"]:
 			w.kos += 1
 			w.year_kos = int(w.year_kos) + 1
-		var rank_gap = float(rank_of(w) - rank_of(l))
-		w.points += 14.0 + maxf(0.0, rank_gap) * 2.2
-		l.points -= 10.0 + maxf(0.0, -rank_gap) * 0.8
+		# CANVAS points (v2.1): opponent record quality decides, not rank
+		# or name. Beating an unrated man barely moves you.
+		var lq2 = clampf(record_score(l) / 900.0, 0.0, 1.3)
+		var wq2 = clampf(record_score(w) / 900.0, 0.0, 1.3)
+		var pts_gain = 1.0 + 16.0 * lq2
+		if not is_rated(l): pts_gain = minf(pts_gain, 2.0)
+		w.points += pts_gain
+		l.points -= 2.0 + 12.0 * (1.0 - clampf(wq2, 0.0, 1.0)) if is_rated(w) else 10.0
 		for body in bodies() + ["RING"]:
-			var gain = 16.0 if stakes.has(body) else 7.0
+			var gain = (4.0 + 14.0 * lq2) if stakes.has(body) else (0.5 + 8.0 * lq2)
 			w.body_points[body] = float(w.body_points.get(body, w.points)) + gain
 			l.body_points[body] = float(l.body_points.get(body, l.points)) - gain * 0.7
 		w.morale = clampi(w.morale + 8 + int(w.personality.confidence) / 12, 0, 100)
@@ -2737,7 +2871,7 @@ func advance_week() -> void:
 		if b.retired: continue
 		# BoxRec inactivity decay: points bleed away when a man sits out.
 		if abs_week() - int(b.get("last_fight_abs", -99)) > 26:
-			b.boxrec_points = clampf(boxrec_points(b) * 0.995, 1.0, 2600.0)
+			b.boxrec_points = clampf(boxrec_points(b) * 0.995, 0.0, 2600.0)
 		if b.injured_weeks > 0: b.injured_weeks -= 1
 		if b.rest_weeks > 0: b.rest_weeks -= 1
 		if int(b.get("unavailable_weeks", 0)) > 0: b.unavailable_weeks = int(b.unavailable_weeks) - 1
@@ -3606,7 +3740,7 @@ func sandbox_edit(b: Dictionary, what: String, delta: int) -> void:
 		"loss":
 			b.losses = maxi(0, int(b.losses) + delta)
 	if what in ["win", "loss"]:
-		b.points = float(b.wins) * 2.0 - float(b.losses) * 3.0 + float(overall(b) - 45) * 2.0
+		b.points = seed_canvas_points(b)
 		b["boxrec_points"] = seed_boxrec(b)
 		_rank_cache.clear(); _rank_of_cache.clear()
 
