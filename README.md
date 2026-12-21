@@ -277,3 +277,9 @@ godot --headless --script test_sim.gd
   never scaled by the setting — they take as long as they take. Your
   own fighters can always be booked manually, and offers can always
   be declined. Existing saves default to Normal, the old pace.
+
+## v3.7h — Orobio and Benn
+
+- Jhon Orobio (Colombian super lightweight, 20-0 with 18 knockouts,
+  El Tigre) and Conor Benn (British welterweight, 25-2 with 14
+  knockouts, The Destroyer) join the real database.

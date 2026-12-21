@@ -1409,6 +1409,8 @@ const ROWS: Array = [
 	"Agron Smakici|Albanian|15|1990|2013|2025|70|78|67|72|Slugger|Southpaw|188|186|0|0|||15|21|3",
 	"Toni Filipi|Croatian|15|1996|2016|2025|70|77|68|70|Boxer-Puncher|Orthodox|188|187|0|0|||13|19|4",
 	"Anderson Silva|Brazilian|15|1975|1998|2025|75|78|82|72|Counterpuncher|Southpaw|188|197|0|0||The Spider|3|4|2",
+	"Jhon Orobio|Colombian|9|2003|2023|2026|85|92|88|80|Swarmer|Orthodox|173|175|0|0||El Tigre|18|20|0",
+	"Conor Benn|British|10|1996|2016|2026|83|86|84|74|Swarmer|Orthodox|173|173|20|2||The Destroyer|14|25|2",
 	"Jack Massey|British|16|1993|2013|2025|74|79|68|72|Boxer-Puncher|Orthodox|193|193|0|0||One Smack|13|22|3",
 	"Marios Kollias|Greek|16|1991|2014|2026|72|83|67|73|Slugger|Orthodox|192|193|0|0|||11|13|4",
 	"Kamil Sokolowski|Polish|16|1986|2012|2025|62|66|58|67|Swarmer|Orthodox|191|193|0|0|||6|11|29",
