@@ -256,3 +256,24 @@ godot --headless --script test_sim.gd
   The pool refills itself as journeymen retire, real debuts still turn
   pro in their real years, and world title shots still need 10 pro
   fights for everyone.
+
+## v3.7 — fight activity
+
+- New career setting: **Fight activity** — Rare, Low, Normal, Busy or
+  Very Busy, chosen at career start and changeable any time in
+  Gym & Business. It sets how often fighters fight, as probability
+  rather than a fixture list: rest between fights, weekly card size,
+  booking volume and lead time, tournament frequency and the rate of
+  offers to your stable all bend with it. Measured over a simulated
+  year, champions go from about 1 fight a year on Rare to about 3 on
+  Very Busy, and the typical fighter from about 0.6 to about 2.9.
+- Every man still chooses his own layoff inside that pace. Age,
+  commitment, discipline, aggression, earnings, appeal, accumulated
+  damage and style bend his personal target: rich stars pick their
+  spots, poor hungry prospects stay busy, old warhorses slow down, and
+  champions fight less than prospects at every level. A man who has
+  sat out far past his interval always wants a date.
+- Injuries, drug bans, medical and outside-life unavailability are
+  never scaled by the setting — they take as long as they take. Your
+  own fighters can always be booked manually, and offers can always
+  be declined. Existing saves default to Normal, the old pace.

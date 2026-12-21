@@ -2,7 +2,7 @@ extends Control
 ## CANVAS - Boxing Management. Portrait mobile UI, all built in code.
 
 const SimScript := preload("res://sim.gd")
-const VERSION := "3.6" # keep synced with export_presets.cfg version/name
+const VERSION := "3.7" # keep synced with export_presets.cfg version/name
 const DIV_SHORT := ["Minimum", "Lt Fly", "Fly", "Sup Fly", "Bantam", "Sup Bantam",
 	"Feather", "Sup Feather", "Light", "Sup Light", "Welter", "Sup Welter",
 	"Middle", "Sup Middle", "Lt Heavy", "Cruiser", "Bridger", "Heavy"]
@@ -32,7 +32,7 @@ var count_step: int = 99 # knockdown count reveal (99 = fully shown)
 var count_timer: float = 0.0
 var count_round_seen: int = -1
 var pending_career_name: String = ""
-var career_cfg: Dictionary = {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional", "roster": "Generated", "era": "2020-2026", "ratings": "CANVAS", "records_start": "Seeded", "mode": "Gym", "women": "Mixed cards"}
+var career_cfg: Dictionary = {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional", "roster": "Generated", "era": "2020-2026", "ratings": "CANVAS", "records_start": "Seeded", "mode": "Gym", "women": "Mixed cards", "fight_activity": "Normal"}
 var sb_a: int = -1 # sandbox matchmaker corner A
 var sb_b: int = -1
 var sb_rounds: int = 12
@@ -814,6 +814,12 @@ func _screen_settings() -> void:
 	_option_row("PED testing", ["Relaxed", "Standard", "Strict"],
 		["Relaxed", "Standard", "Strict"].find(String(career_cfg.ped_testing)),
 		func(i: int) -> void: career_cfg.ped_testing = ["Relaxed", "Standard", "Strict"][i])
+	_option_row("Fight activity", ["🐌 Rare — big fights are events", "Low — pick their spots", "🥊 Normal — modern pace", "Busy — old-school schedule", "🔥 Very Busy — fight every month"],
+		Sim.ACTIVITY_LEVELS.find(String(career_cfg.get("fight_activity", "Normal"))),
+		func(i: int) -> void:
+			career_cfg.fight_activity = Sim.ACTIVITY_LEVELS[i]
+			refresh())
+	content.add_child(_label("How often fighters fight: " + Sim.activity_pace_text_static(String(career_cfg.get("fight_activity", "Normal"))) + " It is probability, not a fixture list — each man still chooses his own layoff by age, hunger, money and damage. Changeable later in Gym & Business.", 21, DIM))
 	_section("Career")
 	_option_row("Start level", ["🗺️ Regional — around home first", "National — wider map", "Continental", "🌍 World — anywhere"],
 		Sim.CIRCUITS.find(String(career_cfg.get("start_level", "Regional"))),
@@ -873,6 +879,7 @@ func _screen_howto() -> void:
 		"🏆 Four sanctioning bodies plus Regional and Intercontinental belts. Unify them all to become undisputed. In Real/Mixed careers they are the real WBA, WBC, IBF (from 1983) and WBO (from 1988), with The Ring champion, IBO and area titles (EBU, British/Commonwealth, NABF, OPBF) underneath, real venues, referees and promoters of the era.",
 		"📨 CPU camps and promoters now offer your fighters bouts: title shots, eliminators, step-up tests, grudge rematches and short-notice money. Check the Offers inbox, negotiate the purse up if you dare, but push too hard and they walk away. Offers expire.",
 		"⭐ Real roster: ALL real — every signable man is a real boxer of the era at his true age and form, champions and journeymen alike, no generated fill. Mixed keeps the real stars with generated fill. Real + Journeymen keeps every real boxer and fills the lower ranks of every division with capped generated club journeymen (marked 🧱), so prospects learn on them instead of becoming champions in three fights. Contracts expire and promoters release men, so real free agents hit the market and anyone can sign them.",
+		"📅 Fight activity (Career Settings, or Gym & Business mid-career): Rare, Low, Normal, Busy or Very Busy sets how often fighters fight. It bends the probability — rest between fights, card size, booking volume and offer rate — while each man still chooses his own layoff by age, commitment, money, appeal and accumulated damage. Champions fight less than prospects at every level. Injuries, drug bans and other unavailability are never shortened or lengthened by it, and your own men can always be booked manually.",
 		"🔙 Comebacks: retired fighters can return after at least six months away — yours, CPU men and legends. They come back older, slower, chin and timing dulled, ranking cut, rusty for the first fights, and the first fight back is against a journeyman. Invite your own retired fighter back from his Career tab, or accept a comeback offer in the inbox. He may refuse. A second retirement is final, doctors' retirements never return, and Hall of Fame voting waits three years after retirement — coming back restarts that clock.",
 		"📊 Ratings setting: CANVAS sanctioning-body points, or BoxRec ratings where points reward opponent quality, inactivity bleeds them, and bouts carry a star rating. Records read like BoxRec: date, opponent, his w-l-d, W-KO badge, rounds — tap a row for venue, belts, judges and purse.",
 		"🥊 Knockdowns bring the referee's count. Flash knockdowns rise quick, heavy ones beat it wobbly at eight or nine, and some men do not beat it at all. Three knockdowns in a round ends it.",
@@ -2278,6 +2285,13 @@ func _screen_gym() -> void:
 	_option_row("Ticket price", ["£25 — fill the hall", "£50 — standard", "£100 — premium", "£200 — ringside money"],
 		[25, 50, 100, 200].find(sim.ticket_price),
 		func(i: int) -> void: sim.ticket_price = [25, 50, 100, 200][i]; autosave())
+	_option_row("Fight activity", ["🐌 Rare — big fights are events", "Low — pick their spots", "🥊 Normal — modern pace", "Busy — old-school schedule", "🔥 Very Busy — fight every month"],
+		Sim.ACTIVITY_LEVELS.find(sim.fight_activity()),
+		func(i: int) -> void:
+			sim.settings["fight_activity"] = Sim.ACTIVITY_LEVELS[i]
+			sim.add_news("📅 Fight activity set to %s. %s" % [Sim.ACTIVITY_LEVELS[i], sim.activity_pace_text()])
+			autosave(); refresh())
+	content.add_child(_label("How often the whole sport fights: " + sim.activity_pace_text() + " Offers to your stable follow the same pace, and you can always decline or book your own men manually.", 22, DIM))
 	content.add_child(_label("Gate money follows hype, bout stars and price: too greedy and the hall empties. Press conferences raise hype, weigh-ins can cost fines and belts.", 22, DIM))
 	content.add_child(_button("← Back to Stable", func() -> void: screen = "stable"; refresh()))
 

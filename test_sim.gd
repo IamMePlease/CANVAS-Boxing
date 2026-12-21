@@ -1837,6 +1837,41 @@ func _init() -> void:
 	print("v3.6 spontaneous comebacks in a year of monthly checks: ", comebacks_after - comebacks_before, " from ", retired_n, " retired veterans")
 	assert(comebacks_after - comebacks_before <= 8, "v3.6 spontaneous comebacks are a trickle")
 	sim36d = null
+	# --- v3.7 fight activity ---
+	var sim37 = SimScript.new(7)
+	sim37.apply_settings({})
+	assert(sim37.fight_activity() == "Normal", "v3.7 old saves default Normal")
+	sim37.apply_settings({"fight_activity": "Banana"})
+	assert(sim37.fight_activity() == "Normal", "v3.7 invalid activity rejected")
+	sim37.generate_world(40, {"roster": "Generated", "start_year": 2026, "fight_activity": "Normal"})
+	var champ37: Dictionary = {}
+	var prosp37: Dictionary = {}
+	for b in sim37.boxers:
+		if champ37.is_empty() and sim37.is_champion(b) and int(b.age) >= 26 and int(b.age) <= 32: champ37 = b
+		if prosp37.is_empty() and not sim37.is_champion(b) and int(b.age) <= 23 and sim37.total_fights(b) < 10 and not sim37.is_journeyman(b): prosp37 = b
+	assert(not champ37.is_empty() and not prosp37.is_empty(), "v3.7 champ + prospect found")
+	assert(sim37.target_fights_per_year(champ37) < sim37.target_fights_per_year(prosp37), "v3.7 champions fight less than prospects")
+	var rich37 = prosp37.duplicate(true); rich37.earnings = 9000000
+	var poor37 = prosp37.duplicate(true); poor37.earnings = 0
+	assert(sim37.target_fights_per_year(rich37) < sim37.target_fights_per_year(poor37), "v3.7 money bends layoff choice")
+	var rests37 = {}
+	for level in SimScript.ACTIVITY_LEVELS:
+		sim37.settings["fight_activity"] = level
+		rests37[level] = sim37.activity_rest_weeks(prosp37, 8)
+	assert(int(rests37["Rare"]) > int(rests37["Normal"]) and int(rests37["Normal"]) > int(rests37["Very Busy"]), "v3.7 rest scales: %s" % str(rests37))
+	prosp37.injured_weeks = 6; prosp37.banned_weeks = 20; prosp37.unavailable_weeks = 4
+	sim37.settings["fight_activity"] = "Very Busy"
+	sim37.activity_rest_weeks(prosp37, 8)
+	assert(int(prosp37.injured_weeks) == 6 and int(prosp37.banned_weeks) == 20 and int(prosp37.unavailable_weeks) == 4, "v3.7 injury/ban never scaled")
+	prosp37.mine = false; prosp37.retired = false; prosp37.last_fight_abs = sim37.abs_week() - 200
+	assert(sim37.activity_wants_fight(prosp37), "v3.7 overdue wants fight")
+	sim37.settings["fight_activity"] = "Busy"
+	assert(sim37.save_game("user://test37.json"), "v3.7 save")
+	var sim37b = SimScript.new(3)
+	assert(sim37b.load_game("user://test37.json") and sim37b.fight_activity() == "Busy", "v3.7 activity survives save")
+	sim37b = null
+	sim37 = null
+	print("V3.7 TESTS PASSED")
 	print("V3.6 TESTS PASSED")
 	print("V3.5 TESTS PASSED")
 	print("V3.4 TESTS PASSED")

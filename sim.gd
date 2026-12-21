@@ -255,7 +255,7 @@ var promoters: Array = []
 var offers: Array = []
 var next_bout_id: int = 1
 var card_venue_override: Dictionary = {}
-var settings: Dictionary = {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional", "roster": "Generated", "era": "2020-2026", "ratings": "CANVAS", "records_start": "Seeded", "mode": "Gym", "women": "Mixed cards"}
+var settings: Dictionary = {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional", "roster": "Generated", "era": "2020-2026", "ratings": "CANVAS", "records_start": "Seeded", "mode": "Gym", "women": "Mixed cards", "fight_activity": "Normal"}
 var ppv_counter: int = 0
 var regional_champions: Dictionary = {} # "div|region" -> boxer_id (circuit title)
 var gym_level: int = 1
@@ -307,7 +307,7 @@ func _init(seed_val: int = 0) -> void:
 		NAME_POOL[parts[0]] = {"first": parts[2].split(","), "last": parts[3].split(",")}
 
 func default_settings() -> Dictionary:
-	return {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional", "roster": "Generated", "era": "2020-2026", "ratings": "CANVAS", "records_start": "Seeded", "mode": "Gym", "women": "Mixed cards"}
+	return {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional", "roster": "Generated", "era": "2020-2026", "ratings": "CANVAS", "records_start": "Seeded", "mode": "Gym", "women": "Mixed cards", "fight_activity": "Normal"}
 
 func apply_settings(cfg: Dictionary) -> void:
 	settings = default_settings()
@@ -322,6 +322,7 @@ func apply_settings(cfg: Dictionary) -> void:
 	if not ["Seeded", "0-0"].has(String(settings.get("records_start", "Seeded"))): settings["records_start"] = "Seeded"
 	if not ["Gym", "Sandbox"].has(String(settings.get("mode", "Gym"))): settings["mode"] = "Gym"
 	if not ["Off", "Separate world", "Mixed cards"].has(String(settings.get("women", "Mixed cards"))): settings["women"] = "Mixed cards"
+	if not ACTIVITY_LEVELS.has(String(settings.get("fight_activity", "Normal"))): settings["fight_activity"] = "Normal"
 
 func is_bare_knuckle() -> bool:
 	return bool(settings.get("bare_knuckle", false))
@@ -354,6 +355,132 @@ func is_sandbox() -> bool:
 
 func zero_records_start() -> bool:
 	return String(settings.get("records_start", "Seeded")) == "0-0"
+
+## --- v3.7 fight activity ---------------------------------------------------
+## How often the sport fights, chosen by the player. It is a probability
+## dial, not a fixture list: it scales rest between fights, card size,
+## booking volume, offer rate and each man's chance of wanting a date.
+## Injuries, drug bans, medical/outside-life unavailability and booked
+## bouts are NEVER scaled. Each fighter still chooses his own layoff:
+## age, commitment, personality, money, appeal, damage and style bend
+## his personal target around the setting. Champions fight less than
+## prospects at every level. Normal is the old pace.
+const ACTIVITY_LEVELS := ["Rare", "Low", "Normal", "Busy", "Very Busy"]
+const ACTIVITY_MULT := {"Rare": 0.35, "Low": 0.65, "Normal": 1.0, "Busy": 1.6, "Very Busy": 2.4}
+
+func fight_activity() -> String:
+	return String(settings.get("fight_activity", "Normal"))
+
+func activity_mult() -> float:
+	return float(ACTIVITY_MULT.get(fight_activity(), 1.0))
+
+# Measured over a simulated year (v3.7 bench): champions and the average
+# active fighter. Prospects and journeymen are targeted busier than
+# champions at every level; the huge pool keeps averages modest.
+static func activity_pace_text_static(level: String) -> String:
+	match level:
+		"Rare": return "Champions ~1 fight/yr, typical fighter ~0.6/yr. Big fights are events."
+		"Low": return "Champions ~1.4 fights/yr, typical fighter ~0.8/yr."
+		"Busy": return "Champions ~2.2 fights/yr, typical fighter ~2/yr."
+		"Very Busy": return "Champions ~3 fights/yr, typical fighter ~2.9/yr. Old-school grind."
+		_: return "Champions ~1.6 fights/yr, typical fighter ~1.3/yr, prospects busier."
+
+func activity_pace_text(level: String = "") -> String:
+	return activity_pace_text_static(level if level != "" else fight_activity()) + " Injuries and bans still take as long as they take."
+
+func _activity_base_target(b: Dictionary) -> float:
+	if is_champion(b): return 2.5
+	if rank_of(b) <= 15: return 3.5
+	if is_journeyman(b) or is_generated_journeyman(b): return 6.5
+	if int(b.age) <= 24 or total_fights(b) < 10: return 6.0
+	return 4.5
+
+## Personal target fights/year: the setting, bent by the man himself.
+func target_fights_per_year(b: Dictionary, include_setting: bool = true) -> float:
+	var t = _activity_base_target(b)
+	var age = int(b.age)
+	if age <= 23: t *= 1.15
+	elif age >= 38: t *= 0.45
+	elif age >= 34: t *= 0.65
+	elif age >= 30: t *= 0.85
+	t *= 0.82 + float(b.get("commitment", 60)) / 300.0 # hungry, committed men stay busy
+	var pers: Dictionary = b.get("personality", {})
+	t *= 0.92 + float(pers.get("discipline", 50)) / 625.0 + float(pers.get("confidence", 50)) / 1250.0
+	t *= 0.95 + float(b.attrs.get("aggression", 50)) / 1000.0
+	var earn = int(b.get("earnings", 0))
+	if earn > 5000000: t *= 0.75 # rich men pick their spots
+	elif earn > 1000000: t *= 0.88
+	elif earn < 50000: t *= 1.12 # poor men need the purse
+	if int(b.get("appeal", 50)) > 75: t *= 0.85 # stars are events, not undercard filler
+	if float(b.get("damage", 0.0)) > 40.0: t *= 0.80 # a career of wars slows a man down
+	match style_of(b):
+		"Swarmer", "Volume Puncher": t *= 1.10
+		"Slick Boxer", "Counterpuncher": t *= 0.90
+		"Slugger": t *= 0.95
+	if include_setting: t *= activity_mult()
+	return clampf(t, 0.3, 16.0)
+
+## Does he want a date this week? Probability rises the longer he has
+## sat out against his personal interval; long overdue always says yes.
+## The roll is fixed for the week so repeated pool checks agree.
+func activity_wants_fight(b: Dictionary) -> bool:
+	if b.mine or b.retired: return true
+	var last = int(b.get("last_fight_abs", -99))
+	if last < 0: return true
+	var since = abs_week() - last
+	var interval = 52.0 / target_fights_per_year(b)
+	if float(since) >= interval * 1.6: return true
+	var ratio = float(since) / interval
+	var p = clampf(ratio * ratio * 0.55, 0.02, 0.92)
+	var roll = float(absi(hash(str(int(b.id)) + ":" + str(abs_week()))) % 1000) / 1000.0
+	return roll < p
+
+func activity_year_cap() -> int:
+	match fight_activity():
+		"Rare": return 2
+		"Low": return 3
+		"Busy": return 8
+		"Very Busy": return 11
+		_: return 5
+
+func activity_card_bouts() -> int:
+	match fight_activity():
+		"Rare": return 4
+		"Low": return 7
+		"Busy": return 13
+		"Very Busy": return 16
+		_: return 10
+
+func activity_offcard_bouts() -> float:
+	match fight_activity():
+		"Rare": return 0.5
+		"Low": return 1.0
+		"Busy": return 3.0
+		"Very Busy": return 4.0
+		_: return 2.0
+
+func activity_booked_target() -> int:
+	match fight_activity():
+		"Rare": return 22
+		"Low": return 40
+		"Busy": return 88
+		"Very Busy": return 120
+		_: return 60
+
+func activity_booking_lead() -> int:
+	match fight_activity():
+		"Rare": return rng.randi_range(6, 14)
+		"Low": return rng.randi_range(4, 11)
+		"Busy": return rng.randi_range(2, 6)
+		"Very Busy": return rng.randi_range(1, 4)
+		_: return rng.randi_range(3, 9)
+
+## Rest after a fight, scaled by the setting and the man's own appetite.
+## Only rest: injury/ban/unavailable weeks are set elsewhere, untouched.
+func activity_rest_weeks(b: Dictionary, base: int) -> int:
+	var personal = target_fights_per_year(b, false) / _activity_base_target(b)
+	var weeks = float(base) / sqrt(activity_mult()) / clampf(personal, 0.7, 1.4)
+	return clampi(int(round(weeks)), 3, 52)
 
 ## Major sanctioning bodies active this year. Real careers run history:
 ## WBA/WBC only before 1983, IBF joins 1983, WBO joins 1988.
@@ -1948,7 +2075,7 @@ func _schedule_cpu_bout(weeks_ahead: int) -> bool:
 	for d in divs:
 		var pool: Array = []
 		for b in rankings(d):
-			if not b.mine and available(b) and int(b.fights_year) < 5: pool.append(b)
+			if not b.mine and available(b) and int(b.fights_year) < activity_year_cap() and activity_wants_fight(b): pool.append(b)
 		if pool.size() < 2: continue
 		# Champions and contenders get dates first; journeymen fill undercards.
 		var xi = rng.randi() % mini(18, pool.size())
@@ -3171,12 +3298,16 @@ func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 		x.fitness = clampi(x.fitness - rng.randi_range(14, 28), 5, 100)
 		x.fights_year = int(x.fights_year) + 1
 		x.last_fight_abs = abs_week()
-		# Realistic activity: champions 2-3 a year, contenders 3-4, prospects/journeymen more.
-		if stakes.any(func(z): return is_world_belt(z)): x.rest_weeks = rng.randi_range(10, 16)
-		elif not stakes.is_empty(): x.rest_weeks = rng.randi_range(8, 12)
-		elif rank_of(x) <= 15: x.rest_weeks = rng.randi_range(7, 11)
-		elif int(x.age) <= 24: x.rest_weeks = rng.randi_range(5, 8)
-		else: x.rest_weeks = rng.randi_range(4, 7)
+		# Realistic activity: champions 2-3 a year, contenders 3-4,
+		# prospects/journeymen more, all bent by the v3.7 activity setting
+		# and the man's own appetite. Injury weeks below are NOT scaled.
+		var rest_base = 0
+		if stakes.any(func(z): return is_world_belt(z)): rest_base = rng.randi_range(10, 16)
+		elif not stakes.is_empty(): rest_base = rng.randi_range(8, 12)
+		elif rank_of(x) <= 15: rest_base = rng.randi_range(7, 11)
+		elif int(x.age) <= 24: rest_base = rng.randi_range(5, 8)
+		else: rest_base = rng.randi_range(4, 7)
+		x.rest_weeks = activity_rest_weeks(x, rest_base)
 		var share = int(purse * (0.65 if winner == x.id else 0.35))
 		if ped_nc and (caught_a and x.id == a.id or caught_b and x.id == b.id): share = int(share * 0.3)
 		x.earnings += share
@@ -3496,9 +3627,9 @@ func advance_week() -> void:
 	_run_weekly_card(due)
 	# Keep the calendar full weeks ahead.
 	var guard = 0
-	while booked_bouts.size() < 60 and guard < 90:
+	while booked_bouts.size() < activity_booked_target() and guard < activity_booked_target() * 2:
 		guard += 1
-		if not _schedule_cpu_bout(rng.randi_range(3, 9)): break
+		if not _schedule_cpu_bout(activity_booking_lead()): break
 	_v3_week()
 	_outside_life_week()
 	if rng.randf() < 0.06: _promoter_exchange()
@@ -3628,10 +3759,10 @@ func _run_weekly_card(due: Array = []) -> void:
 	divs.shuffle()
 	var billing_queue = ["MAIN EVENT", "CO-MAIN EVENT"]
 	for d in divs:
-		if card.bouts.size() >= 10: break
+		if card.bouts.size() >= activity_card_bouts(): break
 		var pool: Array = []
 		for b in rankings(d):
-			if not b.mine and available(b) and not fought.has(b.id): pool.append(b)
+			if not b.mine and available(b) and not fought.has(b.id) and int(b.fights_year) < activity_year_cap() and activity_wants_fight(b): pool.append(b)
 		if pool.size() < 2: continue
 		var x: Dictionary = {}
 		var y: Dictionary = {}
@@ -3674,8 +3805,9 @@ func _run_weekly_card(due: Array = []) -> void:
 	for d in off_divs:
 		var pool2: Array = []
 		for b in rankings(d):
-			if not b.mine and available(b) and not fought.has(b.id): pool2.append(b)
-		for i in 2:
+			if not b.mine and available(b) and not fought.has(b.id) and int(b.fights_year) < activity_year_cap() and activity_wants_fight(b): pool2.append(b)
+		var off_n = int(activity_offcard_bouts()) + (1 if rng.randf() < activity_offcard_bouts() - floor(activity_offcard_bouts()) else 0)
+		for i in off_n:
 			if pool2.size() < 2: break
 			var x2: Dictionary = pool2[rng.randi() % pool2.size()]
 			var y2 = _pick_opponent(x2, pool2)
@@ -3694,6 +3826,7 @@ func _run_weekly_card(due: Array = []) -> void:
 func _maybe_start_tournament() -> void:
 	if not tournaments.is_empty(): return
 	if week % 26 != 0: return
+	if rng.randf() > clampf(activity_mult(), 0.0, 1.0): return # rare-activity worlds run fewer tournaments
 	var d = rng.randi() % DIVISIONS.size()
 	var entrants: Array = []
 	for b in rankings(d):
@@ -3772,7 +3905,7 @@ func _promoter_week() -> void:
 			add_news("🎩 %s \"%s\" offers %s a superfight vs %s %s (%s) for %s. Accept or decline in Promoters." % [pr.name, pr.nick, mine.name, flag_of(opp.nation), opp.name, DIVISIONS[opp.div], "£" + str(purse)])
 			break
 	# 2) CPU superfight: former undisputed / champion crosses weight for a belt.
-	if rng.randf() < 0.10:
+	if rng.randf() < clampf(0.10 * activity_mult(), 0.02, 0.30):
 		var movers: Array = []
 		for d in DIVISIONS.size():
 			for body in bodies():
@@ -3836,13 +3969,14 @@ func generate_cpu_offer(force: bool = false) -> Dictionary:
 		if int(mine.booked_bout) == -1 and int(mine.banned_weeks) == 0 and int(mine.injured_weeks) == 0:
 			stable.append(mine)
 	if stable.is_empty(): return {}
-	if not force and rng.randf() > 0.8: return {}
+	if not force and rng.randf() > clampf(0.8 * activity_mult(), 0.12, 1.0): return {}
 	stable.shuffle()
 	for mine in stable:
 		var pool: Array = []
 		for opp in rankings(int(mine.div), "", String(mine.get("gender", "M"))):
 			if opp.mine or opp.id == mine.id: continue
 			if int(opp.booked_bout) != -1 or int(opp.banned_weeks) > 0 or int(opp.injured_weeks) > 0: continue
+			if not force and not activity_wants_fight(opp): continue # his camp is in no rush at this activity level
 			if absi(rank_of(opp) - rank_of(mine)) > 18: continue
 			var dup = false
 			for o in offers:
@@ -3939,7 +4073,7 @@ func _cpu_offers_week() -> void:
 		if not generate_comeback_offer().is_empty(): return
 	if my_stable().is_empty(): return
 	generate_cpu_offer()
-	if rng.randf() < 0.3:
+	if rng.randf() < clampf(0.3 * activity_mult(), 0.04, 0.75):
 		generate_cpu_offer()
 
 ## v3.6 comeback offers: a promoter wants your retired fighter back
@@ -4471,7 +4605,7 @@ func save_game(path: String = "user://canvas_slot1.json") -> bool:
 		"oldest_champion": oldest_champion, "regional_champions": regional_champions,
 		"booked_bouts": booked_bouts, "custom_belts": custom_belts,
 		"custom_venues": custom_venues, "promoters": promoters, "offers": offers,
-		"next_bout_id": next_bout_id, "settings": settings, "ppv_counter": ppv_counter, "version": "3.6", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library}
+		"next_bout_id": next_bout_id, "settings": settings, "ppv_counter": ppv_counter, "version": "3.7", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library}
 	# Binary variant encoding is far faster than JSON.stringify on a
 	# 642-boxer world and roughly half the size; load detects the magic.
 	var raw_bytes = var_to_bytes(data)
@@ -4762,7 +4896,7 @@ func _ensure_champions() -> void:
 ## and circuit levels are assigned by standing. Your stable keeps its
 ## level; nobody in it is demoted to the regional circuit.
 func _migrate_to_17(data: Dictionary) -> bool:
-	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5", "3.6"]:
+	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7"]:
 		return false
 	for b in boxers:
 		b.div = div_for_weight(float(b.weight_kg))
@@ -5432,7 +5566,7 @@ func _v3_week() -> void:
 			if made >= 10: break
 			var pool: Array = []
 			for b in rankings(d, "", "F"):
-				if not b.mine and available(b) and int(b.fights_year) < 5: pool.append(b)
+				if not b.mine and available(b) and int(b.fights_year) < activity_year_cap(): pool.append(b)
 			if pool.size() < 2: continue
 			var x: Dictionary = pool[rng.randi() % mini(12, pool.size())]
 			var y = _pick_opponent(x, pool)
