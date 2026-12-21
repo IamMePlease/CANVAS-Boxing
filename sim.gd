@@ -854,7 +854,7 @@ static func parse_real_row(row: String) -> Dictionary:
 		"speed": int(p[8]), "chin": int(p[9]), "style": p[10], "stance": p[11],
 		"height": float(p[12]), "reach": float(p[13]), "am_wins": int(p[14]),
 		"am_losses": int(p[15]), "medal": p[16], "nick": p[17], "kos": int(p[18]),
-		"wins": int(p[19]), "losses": int(p[20])}
+		"wins": int(p[19]), "losses": int(p[20]), "draws": int(p[21]) if p.size() > 21 else 0}
 
 static func real_rows() -> Array:
 	var out: Array = []
@@ -943,7 +943,7 @@ func make_real_boxer(r: Dictionary, start_year: int) -> Dictionary:
 	b["wins"] = int(round(float(r.wins) * frac))
 	b["losses"] = int(round(float(r.losses) * frac))
 	b["kos"] = mini(int(b.wins), int(round(float(r.kos) * frac)))
-	b["draws"] = 0
+	b["draws"] = int(round(float(r.get("draws", 0)) * frac))
 	# Trim/keep seeded history to roughly his real bout count so far.
 	var want_hist = int(b.wins) + int(b.losses)
 	while b.history.size() > want_hist and not b.history.is_empty():
@@ -4240,7 +4240,7 @@ func save_game(path: String = "user://canvas_slot1.json") -> bool:
 		"oldest_champion": oldest_champion, "regional_champions": regional_champions,
 		"booked_bouts": booked_bouts, "custom_belts": custom_belts,
 		"custom_venues": custom_venues, "promoters": promoters, "offers": offers,
-		"next_bout_id": next_bout_id, "settings": settings, "ppv_counter": ppv_counter, "version": "3.4", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library}
+		"next_bout_id": next_bout_id, "settings": settings, "ppv_counter": ppv_counter, "version": "3.5", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library}
 	# Binary variant encoding is far faster than JSON.stringify on a
 	# 642-boxer world and roughly half the size; load detects the magic.
 	var raw_bytes = var_to_bytes(data)
@@ -4297,6 +4297,71 @@ static func slot_summary(path: String) -> Dictionary:
 	return {"save_name": String(data.get("save_name", "Career")), "week": int(data.get("week", 1)),
 		"year": int(data.get("year", 2027)), "money": int(data.get("money", 0)),
 		"stable": stable, "champions": champs}
+
+## --- v3.5 save export/import -------------------------------------------
+## One portable JSON bundle: every slot file (binary save, base64) plus its
+## meta sidecar. Fighter library, custom boxers, settings and icon image
+## data all live inside the slot saves, so they travel with the bundle.
+static func validate_save_bytes(raw: PackedByteArray) -> bool:
+	if raw.size() < 8: return false
+	if raw.slice(0, 4).get_string_from_ascii() == "CNV8":
+		var orig = raw.decode_u32(4)
+		if orig <= 0 or orig > 200_000_000: return false
+		var v: Variant = bytes_to_var(raw.slice(8).decompress(orig, FileAccess.COMPRESSION_ZSTD))
+		return typeof(v) == TYPE_DICTIONARY and v.has("boxers")
+	var parsed: Variant = JSON.parse_string(raw.get_string_from_utf8())
+	return typeof(parsed) == TYPE_DICTIONARY and parsed.has("boxers")
+
+static func export_bundle(slot_paths: Array, version: String) -> Dictionary:
+	var slots: Array = []
+	for i in slot_paths.size():
+		var path = String(slot_paths[i])
+		if not FileAccess.file_exists(path): continue
+		var f = FileAccess.open(path, FileAccess.READ)
+		if f == null: continue
+		var raw = f.get_buffer(f.get_length()); f.close()
+		var meta = ""
+		if FileAccess.file_exists(path + ".meta"):
+			var mf = FileAccess.open(path + ".meta", FileAccess.READ)
+			if mf != null: meta = mf.get_as_text(); mf.close()
+		slots.append({"slot": i, "summary": slot_summary(path),
+			"save_b64": Marshalls.raw_to_base64(raw), "meta": meta})
+	return {"format": "canvas-boxing-export", "format_version": 1,
+		"game_version": version, "slots": slots}
+
+static func parse_export_bundle(text: String) -> Dictionary:
+	var parsed: Variant = JSON.parse_string(text)
+	if typeof(parsed) != TYPE_DICTIONARY: return {"ok": false, "reason": "Not a CANVAS export file (invalid JSON)."}
+	if String(parsed.get("format", "")) != "canvas-boxing-export":
+		return {"ok": false, "reason": "Not a CANVAS export file."}
+	if int(parsed.get("format_version", 0)) > 1:
+		return {"ok": false, "reason": "Export was made by a newer version of CANVAS. Update the game first."}
+	var slots: Array = parsed.get("slots", [])
+	if slots.is_empty(): return {"ok": false, "reason": "Export contains no save slots."}
+	for s in slots:
+		if typeof(s) != TYPE_DICTIONARY: return {"ok": false, "reason": "Corrupt slot entry in export."}
+		var raw = Marshalls.base64_to_raw(String(s.get("save_b64", "")))
+		if not validate_save_bytes(raw):
+			return {"ok": false, "reason": "Slot %d in the export is corrupt or not a CANVAS save." % (int(s.get("slot", 0)) + 1)}
+	return {"ok": true, "bundle": parsed}
+
+static func apply_export_bundle(bundle: Dictionary, slot_paths: Array) -> Dictionary:
+	var written: Array = []
+	for s in bundle.get("slots", []):
+		var idx = int(s.get("slot", -1))
+		if idx < 0 or idx >= slot_paths.size(): continue
+		var raw = Marshalls.base64_to_raw(String(s.get("save_b64", "")))
+		if not validate_save_bytes(raw): continue
+		var path = String(slot_paths[idx])
+		var f = FileAccess.open(path, FileAccess.WRITE)
+		if f == null: continue
+		f.store_buffer(raw); f.close()
+		var meta = String(s.get("meta", ""))
+		if meta != "":
+			var mf = FileAccess.open(path + ".meta", FileAccess.WRITE)
+			if mf != null: mf.store_string(meta); mf.close()
+		written.append(idx)
+	return {"ok": not written.is_empty(), "written": written}
 
 func load_game(path: String = "user://canvas_slot1.json") -> bool:
 	var data: Dictionary = _read_save_data(path)
@@ -4466,7 +4531,7 @@ func _ensure_champions() -> void:
 ## and circuit levels are assigned by standing. Your stable keeps its
 ## level; nobody in it is demoted to the regional circuit.
 func _migrate_to_17(data: Dictionary) -> bool:
-	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4"]:
+	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5"]:
 		return false
 	for b in boxers:
 		b.div = div_for_weight(float(b.weight_kg))
@@ -4560,7 +4625,7 @@ func _normalise_boxer(b: Dictionary) -> void:
 		"am_wins": 0, "am_losses": 0, "am_medal": "", "am_titles": 0, "pedigree": 0,
 		"damage": 0.0, "training_injuries": 0, "unavailable_weeks": 0, "life_events": 0,
 		"farewell": false, "forced_retirement": "", "investigated": false,
-		"gender": "M", "camp": "Home gym", "sparring": "Club level", "cutman": 50, "hype": 0, "div_move_abs": -999, "weight_weeks_over": 0, "region": "", "circuit": 3, "circuit_wins": 0, "real": false, "real_name": "", "boxrec_points": -1.0, "free_agent_since": -1, "pro_since_abs": -1, "debut_year": 0, "residence": "", "birthplace": ""}
+		"gender": "M", "camp": "Home gym", "sparring": "Club level", "cutman": 50, "hype": 0, "div_move_abs": -999, "weight_weeks_over": 0, "region": "", "circuit": 3, "circuit_wins": 0, "real": false, "real_name": "", "boxrec_points": -1.0, "free_agent_since": -1, "pro_since_abs": -1, "debut_year": 0, "residence": "", "birthplace": "", "icon_url": "", "icon_data": ""}
 	for k in defaults.keys():
 		if not b.has(k): b[k] = defaults[k]
 	if not b.has("personality"):

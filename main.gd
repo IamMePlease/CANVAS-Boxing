@@ -2,7 +2,7 @@ extends Control
 ## CANVAS - Boxing Management. Portrait mobile UI, all built in code.
 
 const SimScript := preload("res://sim.gd")
-const VERSION := "3.4" # keep synced with export_presets.cfg version/name
+const VERSION := "3.5" # keep synced with export_presets.cfg version/name
 const DIV_SHORT := ["Minimum", "Lt Fly", "Fly", "Sup Fly", "Bantam", "Sup Bantam",
 	"Feather", "Sup Feather", "Light", "Sup Light", "Welter", "Sup Welter",
 	"Middle", "Sup Middle", "Lt Heavy", "Cruiser", "Bridger", "Heavy"]
@@ -53,6 +53,16 @@ var auto_bar: HBoxContainer
 var auto_btn: Button
 var auto_speed_btn: Button
 var auto_status: Label
+# v3.5 boxer icons + save transfer
+var icon_cache: Dictionary = {} # boxer id -> ImageTexture
+var icon_failed: Dictionary = {}
+var icon_http: HTTPRequest
+var icon_queue: Array = []
+var icon_busy: bool = false
+var icon_msg: String = ""
+var transfer_msg: String = ""
+var pending_import: Dictionary = {}
+var import_file_dialog: FileDialog
 
 var header: Label
 var content: VBoxContainer
@@ -88,6 +98,10 @@ const SPACE := 10
 
 func _ready() -> void:
 	sim = SimScript.new()
+	icon_http = HTTPRequest.new()
+	icon_http.timeout = 20.0
+	add_child(icon_http)
+	icon_http.request_completed.connect(_on_icon_downloaded)
 	# migrate the old single save into slot 1 if present
 	if FileAccess.file_exists("user://canvas_save.json") and not FileAccess.file_exists(SLOT_PATHS[0]):
 		var old = FileAccess.open("user://canvas_save.json", FileAccess.READ)
@@ -351,7 +365,15 @@ func _expandable(title: String, key: String, parent: Container = null, start_ope
 
 ## Compact boxer row card used by stable/rankings/signing/legacy.
 func _boxer_card(b: Dictionary, action: String, cb: Callable, extra: String = "") -> void:
-	var v = _panel()
+	var panel_v = _panel()
+	var row = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	panel_v.add_child(row)
+	row.add_child(_boxer_icon(b, 92))
+	var v = VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(v)
 	var belts = sim.belts_of(b)
 	var badges = ""
 	if sim.is_undisputed(b): badges = "  👑 UNDISPUTED"
@@ -676,6 +698,7 @@ func refresh() -> void:
 		"history": _screen_history()
 		"library": _screen_library()
 		"gym": _screen_gym()
+		"transfer": _screen_transfer()
 	_make_scroll_friendly(content)
 
 # --- Greeting / title screen and save slots ---
@@ -712,6 +735,7 @@ func _screen_title() -> void:
 		pending_new_slot = -2
 		screen = "slots"; refresh()))
 	content.add_child(_button("🏛️  Historical Fights — manage a classic corner", func() -> void: screen = "history"; refresh(), Color(0.30, 0.20, 0.35)))
+	content.add_child(_button("💾  Export / Import Saves", func() -> void: screen = "transfer"; refresh()))
 	content.add_child(_button("❓  How to Play", func() -> void: screen = "howto"; refresh()))
 	var ver = _label("CANVAS Boxing v" + VERSION, 24, GOLD)
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -852,7 +876,8 @@ func _screen_howto() -> void:
 		"📊 Ratings setting: CANVAS sanctioning-body points, or BoxRec ratings where points reward opponent quality, inactivity bleeds them, and bouts carry a star rating. Records read like BoxRec: date, opponent, his w-l-d, W-KO badge, rounds — tap a row for venue, belts, judges and purse.",
 		"🥊 Knockdowns bring the referee's count. Flash knockdowns rise quick, heavy ones beat it wobbly at eight or nine, and some men do not beat it at all. Three knockdowns in a round ends it.",
 		"🌍 Forty-one nationalities now, from Panama and Puerto Rico to Angola and the Congo, every name matched to its flag.",
-		"💾 Three save slots, autosaved. Continue from the title screen.",
+		"💾 Three save slots, autosaved. Continue from the title screen. Export / Import Saves on the title screen backs up every slot, custom boxers and icons included, into one file.",
+		"🖼️ Boxer icons: paste a direct image URL when creating a boxer, or on any boxer's Career tab. It shows on his profile, stable and rankings, and travels inside your saves and exports.",
 		"🎓 Amateur pedigree matters. A Lomachenko-style amateur (hundreds of wins, a medal) gets bigger fights sooner, but a world title shot still needs 10 pro bouts. Check the amateur record on every profile.",
 		"⚙️ New careers choose a start year (1950-2026), gloved or bare-knuckle rules, referee sensitivity, outside-life events on or off, and PED testing strictness.",
 		"👊 Bare knuckle means five two-minute rounds, no gloves, legal clinch work, more cuts, more knockouts, more injuries.",
@@ -1155,6 +1180,10 @@ func _screen_create() -> void:
 	var nick_edit = _line_edit("Nickname (optional)", create_state.nick)
 	nick_edit.text_changed.connect(func(t: String) -> void: create_state.nick = t)
 	content.add_child(nick_edit)
+	var icon_edit = _line_edit("Icon image URL (optional, https://… .jpg/.png)", String(create_state.get("icon_url", "")))
+	icon_edit.text_changed.connect(func(tx: String) -> void: create_state.icon_url = tx)
+	content.add_child(icon_edit)
+	content.add_child(_label("🖼️ Paste a direct image link and it becomes his icon on profile, stable and rankings. You can change it later on his Career tab.", 21, DIM))
 	var nation_labels: Array = []
 	for n in sim.NATIONS:
 		nation_labels.append("%s %s" % [sim.flag_of(n), n])
@@ -1234,6 +1263,8 @@ func _screen_create() -> void:
 		b.appeal = clampi(int(b.appeal) + (25 if sim.is_elite_amateur(b) else 0), 20, 99)
 		b.potential = clampi(sim.overall(b) + 14, 50, 99)
 		b.mine = true
+		b["icon_url"] = String(create_state.get("icon_url", "")).strip_edges()
+		b["icon_data"] = ""
 		sim.apply_start_level(b)
 		sim.boxers.append(b)
 		sim.add_news("%s unveils new signing %s %s at %s." % [sim.gym_name, sim.flag_of(nation), b.name, Sim.DIVISIONS[b.div]])
@@ -1322,13 +1353,20 @@ func _screen_boxer() -> void:
 			expanded_bout = ""
 			refresh()))
 	var nick0 = " \"%s\"" % b.nick if b.nick != "" else ""
-	content.add_child(_label("#%d  %s %s%s" % [sim.rank_of(b), sim.flag_of(b.nation), b.name, nick0], 32, GOLD))
+	var hero = HBoxContainer.new()
+	hero.add_theme_constant_override("separation", 14)
+	content.add_child(hero)
+	hero.add_child(_boxer_icon(b, 148))
+	var hero_v = VBoxContainer.new()
+	hero_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hero.add_child(hero_v)
+	hero_v.add_child(_label("#%d  %s %s%s" % [sim.rank_of(b), sim.flag_of(b.nation), b.name, nick0], 32, GOLD))
 	var belts0 = sim.belts_of(b)
 	var champ0 = "👑 UNDISPUTED" if sim.is_undisputed(b) else ("★ " + sim.belt_labels(belts0, b).replace(", ", "/") + " CHAMPION" if not belts0.is_empty() else ("☆ " + sim.belt_labels(b.regional_belts, b).replace(", ", "/") if not b.regional_belts.is_empty() else ""))
 	if champ0 != "":
-		content.add_child(_label(champ0, 23, GOLD))
+		hero_v.add_child(_label(champ0, 23, GOLD))
 	var stars0 = sim.boxer_stars(b)
-	content.add_child(_chip_row([
+	hero_v.add_child(_chip_row([
 		["%d-%d-%d · %d KO" % [b.wins, b.losses, b.draws, b.kos], TXT],
 		["OVR %d" % sim.overall(b), GOLD],
 		["★".repeat(stars0) if stars0 > 0 else "unrated", GOLD if stars0 > 0 else DIM],
@@ -1577,6 +1615,8 @@ func _screen_boxer() -> void:
 				if String(h.get("notes", "")) != "": detail += "\n📝 %s" % String(h.notes)
 				detail += "\nOpponent record on the night: %d-%d-%d" % [int(h.get("opp_w", 0)), int(h.get("opp_l", 0)), int(h.get("opp_d", 0))]
 				rv.add_child(_label(detail, 22, DIM))
+	if boxer_tab == "Career":
+		_icon_editor_panel(b)
 	if boxer_tab == "Career" or (boxer_tab == "Overview" and not b.mine):
 		if b.mine:
 			content.add_child(_label("Training focus (applies each week)", 26, GOLD))
@@ -2268,3 +2308,229 @@ func _v3_boxer_panel(b: Dictionary) -> void:
 			autosave(); screen = "news"; refresh(), PANEL, "ghost")
 		ex_btn.custom_minimum_size = Vector2(0, 64)
 		row.add_child(ex_btn)
+
+
+# --- v3.5 boxer icons ---------------------------------------------------
+## Icon source priority: embedded image data (portable, travels in saves and
+## exports), then a user-supplied URL downloaded once and embedded, then
+## initials + flag fallback. No bundled photos.
+func _initials(name: String) -> String:
+	var parts = name.strip_edges().split(" ", false)
+	if parts.is_empty(): return "?"
+	if parts.size() == 1: return String(parts[0]).left(2).to_upper()
+	return (String(parts[0]).left(1) + String(parts[-1]).left(1)).to_upper()
+
+func _texture_from_bytes(raw: PackedByteArray) -> ImageTexture:
+	var img = Image.new()
+	var err = img.load_png_from_buffer(raw)
+	if err != OK: err = img.load_jpg_from_buffer(raw)
+	if err != OK: err = img.load_webp_from_buffer(raw)
+	if err != OK or img.is_empty(): return null
+	if img.get_width() > 256 or img.get_height() > 256:
+		var sc = 256.0 / float(maxi(img.get_width(), img.get_height()))
+		img.resize(maxi(1, int(img.get_width() * sc)), maxi(1, int(img.get_height() * sc)), Image.INTERPOLATE_LANCZOS)
+	return ImageTexture.create_from_image(img)
+
+func _boxer_icon(b: Dictionary, size: int) -> Control:
+	var bid = int(b.get("id", -1))
+	var tex: Texture2D = icon_cache.get(bid, null)
+	if tex == null and String(b.get("icon_data", "")) != "":
+		tex = _texture_from_bytes(Marshalls.base64_to_raw(String(b.icon_data)))
+		if tex != null: icon_cache[bid] = tex
+	if tex == null:
+		var url = String(b.get("icon_url", "")).strip_edges()
+		if url.begins_with("http") and not icon_failed.has(bid):
+			_queue_icon_download(bid, url)
+	if tex != null:
+		var tr = TextureRect.new()
+		tr.texture = tex
+		tr.custom_minimum_size = Vector2(size, size)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		tr.clip_contents = true
+		tr.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		return tr
+	var p = PanelContainer.new()
+	p.add_theme_stylebox_override("panel", _style(PANEL2, GOLD, 14))
+	p.custom_minimum_size = Vector2(size, size)
+	p.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	var l = _label("%s\n%s" % [_initials(String(b.name)), sim.flag_of(String(b.nation))],
+		int(size * 0.30), GOLD)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	p.add_child(l)
+	return p
+
+func _queue_icon_download(bid: int, url: String) -> void:
+	for q in icon_queue:
+		if int(q[0]) == bid: return
+	icon_queue.append([bid, url])
+	_pump_icon_queue()
+
+func _pump_icon_queue() -> void:
+	if icon_busy or icon_queue.is_empty() or icon_http == null: return
+	icon_busy = true
+	var job: Array = icon_queue[0]
+	var err = icon_http.request(String(job[1]), PackedStringArray(["User-Agent: CANVAS-Boxing/3.5"]))
+	if err != OK:
+		icon_failed[int(job[0])] = true
+		icon_queue.pop_front()
+		icon_busy = false
+		icon_msg = "Could not start that download. Check the URL is a direct image link."
+		_pump_icon_queue()
+
+func _on_icon_downloaded(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	icon_busy = false
+	if icon_queue.is_empty(): return
+	var job: Array = icon_queue.pop_front()
+	var bid = int(job[0])
+	var b = sim.by_id(bid)
+	var tex: ImageTexture = null
+	if result == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 300 and body.size() > 0 and body.size() < 8_000_000:
+		tex = _texture_from_bytes(body)
+	if tex == null:
+		icon_failed[bid] = true
+		icon_msg = "That URL did not return a usable image (use a direct .jpg/.png/.webp link, under 8 MB)."
+	else:
+		icon_cache[bid] = tex
+		if not b.is_empty():
+			# Embed a small copy so the icon survives offline, in saves and exports.
+			var img = tex.get_image()
+			b["icon_data"] = Marshalls.raw_to_base64(img.save_png_to_buffer())
+			icon_msg = "Icon set for %s." % String(b.name)
+			autosave()
+	_pump_icon_queue()
+	if screen in ["boxer", "stable", "ranks", "recruit", "legacy"]:
+		refresh()
+
+func set_boxer_icon_url(b: Dictionary, url: String) -> void:
+	var u = url.strip_edges()
+	icon_failed.erase(int(b.id))
+	icon_cache.erase(int(b.id))
+	b["icon_url"] = u
+	b["icon_data"] = ""
+	if u == "":
+		icon_msg = "Icon removed."
+		autosave(); refresh(); return
+	if not (u.begins_with("https://") or u.begins_with("http://")):
+		icon_msg = "Paste a full image URL starting with https://"
+		refresh(); return
+	icon_msg = "Downloading icon…"
+	_queue_icon_download(int(b.id), u)
+	refresh()
+
+func _icon_editor_panel(b: Dictionary) -> void:
+	var v = _panel()
+	v.add_child(_label("🖼️ Boxer icon", 26, GOLD))
+	v.add_child(_label("Paste a direct image URL (.jpg, .png or .webp). It is downloaded once, shrunk, and embedded in your save, so it works offline and travels in exports. Works for custom and real boxers.", 21, DIM))
+	var edit = _line_edit("https://example.com/photo.jpg", String(b.get("icon_url", "")))
+	v.add_child(edit)
+	var bid = int(b.id)
+	v.add_child(_button("Set icon from URL", func() -> void:
+		var bb = sim.by_id(bid)
+		if not bb.is_empty(): set_boxer_icon_url(bb, edit.text), Color(0.16, 0.35, 0.20)))
+	if String(b.get("icon_url", "")) != "" or String(b.get("icon_data", "")) != "":
+		v.add_child(_button("Remove icon", func() -> void:
+			var bb = sim.by_id(bid)
+			if not bb.is_empty(): set_boxer_icon_url(bb, ""), Color(0.35, 0.16, 0.16)))
+	if icon_msg != "":
+		v.add_child(_label(icon_msg, 22, GOLD))
+
+# --- v3.5 save export / import -------------------------------------------
+func _export_text() -> String:
+	return JSON.stringify(Sim.export_bundle(SLOT_PATHS, VERSION))
+
+func _screen_transfer() -> void:
+	_section("Export / Import Saves", "One file with every slot: careers, settings, custom boxers, fighter library and icon images.")
+	var have = 0
+	for i in SLOT_PATHS.size():
+		var sum = Sim.slot_summary(SLOT_PATHS[i])
+		if not sum.is_empty():
+			have += 1
+			content.add_child(_label("Slot %d — %s · %s · stable %d" % [i + 1, sum.save_name,
+				Sim.fmt_date(int(sum.year), int(sum.week)), int(sum.stable)], 23, DIM))
+	if have == 0:
+		content.add_child(_label("No save slots yet. Start a career first, then export it here.", 23, RED))
+	content.add_child(_button("⬇️  Export all saves to a file", func() -> void:
+		var text = _export_text()
+		var paths: Array = []
+		var dl = OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)
+		if dl != "":
+			paths.append(dl + "/canvas-boxing-export.json")
+		paths.append("user://canvas-boxing-export.json")
+		var done: Array = []
+		for path in paths:
+			var f = FileAccess.open(path, FileAccess.WRITE)
+			if f != null:
+				f.store_string(text); f.close(); done.append(path)
+		transfer_msg = ("Exported %d slot(s), %d KB. File: %s — keep it or send it to another phone, then import it there." % [have, text.length() / 1024, ", ".join(done)]) if not done.is_empty() else "Export failed: could not write the file."
+		refresh(), Color(0.16, 0.35, 0.20)))
+	content.add_child(_button("📋  Copy export to clipboard", func() -> void:
+		DisplayServer.clipboard_set(_export_text())
+		transfer_msg = "Export copied. Paste it into a note or message to keep it, or paste it into Import on another device."
+		refresh()))
+	_section("Import", "Importing overwrites the slots contained in the export. You confirm before anything is written.")
+	content.add_child(_button("📂  Import from a file…", func() -> void:
+		if import_file_dialog == null:
+			import_file_dialog = FileDialog.new()
+			import_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+			import_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
+			import_file_dialog.filters = PackedStringArray(["*.json ; CANVAS export"])
+			import_file_dialog.file_selected.connect(func(path: String) -> void:
+				var f = FileAccess.open(path, FileAccess.READ)
+				if f == null:
+					transfer_msg = "Could not open that file."
+				else:
+					_stage_import(f.get_as_text()); f.close()
+				refresh())
+			add_child(import_file_dialog)
+		import_file_dialog.popup_centered_ratio(0.9)))
+	content.add_child(_button("⬆️  Import canvas-boxing-export.json from Downloads", func() -> void:
+		var dl = OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)
+		var path = (dl + "/canvas-boxing-export.json") if dl != "" else ""
+		var f = FileAccess.open(path, FileAccess.READ) if path != "" else null
+		if f == null:
+			transfer_msg = "No canvas-boxing-export.json found in Downloads. Use the file picker or paste instead."
+		else:
+			_stage_import(f.get_as_text()); f.close()
+		refresh()))
+	var paste = TextEdit.new()
+	paste.placeholder_text = "…or paste an export here"
+	paste.custom_minimum_size = Vector2(0, 150)
+	paste.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	paste.add_theme_font_size_override("font_size", 20)
+	content.add_child(paste)
+	content.add_child(_button("Import pasted export", func() -> void:
+		_stage_import(paste.text)
+		refresh()))
+	if not pending_import.is_empty():
+		var v = _panel()
+		v.add_child(_label("⚠️ Confirm import — this overwrites:", 26, RED))
+		for s in pending_import.get("slots", []):
+			var sum: Dictionary = s.get("summary", {})
+			v.add_child(_label("Slot %d ← %s (%s)" % [int(s.get("slot", 0)) + 1,
+				String(sum.get("save_name", "Career")),
+				Sim.fmt_date(int(sum.get("year", 2026)), int(sum.get("week", 1)))], 23, TXT))
+		v.add_child(_button("✅  Yes, overwrite those slots", func() -> void:
+			var res = Sim.apply_export_bundle(pending_import, SLOT_PATHS)
+			pending_import = {}
+			transfer_msg = "Imported into slot(s) %s. Load from the title screen." % ", ".join((res.written as Array).map(func(x): return str(int(x) + 1))) if bool(res.ok) else "Import failed while writing."
+			refresh(), Color(0.16, 0.35, 0.20)))
+		v.add_child(_button("Cancel import", func() -> void:
+			pending_import = {}
+			transfer_msg = "Import cancelled. Nothing was changed."
+			refresh(), Color(0.35, 0.16, 0.16)))
+	if transfer_msg != "":
+		content.add_child(_label(transfer_msg, 23, GOLD))
+	content.add_child(_label("CANVAS Boxing v" + VERSION, 22, DIM))
+	content.add_child(_button("← Back", func() -> void: screen = "title"; refresh()))
+
+func _stage_import(text: String) -> void:
+	var res = Sim.parse_export_bundle(text.strip_edges())
+	if bool(res.ok):
+		pending_import = res.bundle
+		transfer_msg = "Export looks valid. Confirm below to overwrite."
+	else:
+		pending_import = {}
+		transfer_msg = String(res.reason)

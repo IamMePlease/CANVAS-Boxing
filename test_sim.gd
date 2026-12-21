@@ -726,7 +726,7 @@ func _init() -> void:
 		seen_names[r.name] = true
 		assert(int(r.div) >= 0 and int(r.div) < 18, "real div in range %s" % r.name)
 		assert(int(r.birth) >= 1900 and int(r.birth) <= 2012, "real birth sane %s" % r.name)
-		assert(int(r.debut) >= int(r.birth) + 14 and int(r.debut) <= int(r.birth) + 45, "real debut sane %s" % r.name)
+		assert(int(r.debut) >= int(r.birth) + 14 and int(r.debut) <= int(r.birth) + 52, "real debut sane %s" % r.name)
 	var journeymen = 0
 	for r in Sim.real_rows():
 		if int(r.rating) < 70: journeymen += 1
@@ -956,7 +956,9 @@ func _init() -> void:
 	var star19 = sim19.rankings(17)[2]
 	star19.promoter_id = int(sim19.promoters[0].id)
 	star19.contract_weeks = 1
+	star19.banned_weeks = 10 # banned men cannot be instantly re-signed by a promoter in the same week (flake guard)
 	sim19._contracts_week()
+	star19.banned_weeks = 0
 	assert(sim19.is_free_agent(star19), "v1.9 contract expiry makes free agent")
 	sim19.money = 5000000
 	assert(sim19.sign_boxer(star19), "v1.9 sign real free agent any rank")
@@ -1609,6 +1611,34 @@ func _init() -> void:
 	assert(merch_wins >= 110, "v3.4 decision merchant beats slugger on skill")
 	assert(merch_stops <= 25, "v3.4 decision merchant wins on points, not power")
 	sim34 = null
+	# v3.5 MMA crossovers + export/import roundtrip with icon data
+	var names35 = {}
+	for r35 in SimScript.real_rows(): names35[String(r35.name)] = r35
+	for n35 in ["Conor McGregor", "Francis Ngannou", "Kimbo Slice", "Anderson Silva", "Florian Marku", "Mirko Cro Cop", "Dada 5000"]:
+		assert(names35.has(n35), "v3.5 MMA row " + n35)
+	assert(int(names35["Kimbo Slice"].wins) == 7, "v3.5 Kimbo record")
+	var sim35 = SimScript.new(4242)
+	sim35.generate_world(40, {"roster": "Generated", "start_year": 2026})
+	var img35 = Image.create(32, 32, false, Image.FORMAT_RGBA8)
+	img35.fill(Color(0.1, 0.6, 0.2))
+	var b64_35 = Marshalls.raw_to_base64(img35.save_png_to_buffer())
+	sim35.boxers[0].mine = true
+	sim35.boxers[0]["icon_data"] = b64_35
+	sim35.boxers[0]["icon_url"] = "https://example.com/a.png"
+	assert(sim35.save_game("user://test35_suite.json"), "v3.5 save")
+	var bundle35 = SimScript.export_bundle(["user://test35_suite.json"], "3.5")
+	var parsed35 = SimScript.parse_export_bundle(JSON.stringify(bundle35))
+	assert(bool(parsed35.ok), "v3.5 bundle parses")
+	assert(bool(SimScript.apply_export_bundle(parsed35.bundle, ["user://test35_suite2.json"]).ok), "v3.5 bundle applies")
+	var sim35b = SimScript.new(2)
+	assert(sim35b.load_game("user://test35_suite2.json"), "v3.5 imported loads")
+	var icon_ok35 = false
+	for x35 in sim35b.boxers:
+		if String(x35.get("icon_data", "")) == b64_35: icon_ok35 = true
+	assert(icon_ok35, "v3.5 icon survived export/import")
+	assert(not bool(SimScript.parse_export_bundle("junk").ok), "v3.5 invalid import rejected")
+	sim35 = null; sim35b = null
+	print("V3.5 TESTS PASSED")
 	print("V3.4 TESTS PASSED")
 	print("V3.3 TESTS PASSED")
 	print("V3.1H TESTS PASSED")

@@ -205,3 +205,23 @@ godot --headless --script test_sim.gd
   club 8-rounders about 21%, early mismatches end sooner, RTD is rare.
   Hurt fighters clinch and spoil, leaders box safe late, knockdowns are
   rarer and recovery matters.
+
+## v3.5 — MMA crossovers, boxer icons, save export/import
+
+- MMA fighters who tried pro boxing join the real database with their real
+  records: Conor McGregor, Nate and Nick Diaz, Jorge Masvidal, Tyron
+  Woodley, Ben Askren, Francis Ngannou, Anderson Silva, Vitor Belfort,
+  Tito Ortiz, Anthony Pettis, Jose Aldo, Jeremy Stephens, Frank Mir,
+  Kimbo Slice, Darren Till, Mike Perry and more. Bare-knuckle-only names
+  (Junior dos Santos, Fabricio Werdum, Mirko Cro Cop, Eddie Alvarez, Chad
+  Mendes, Tim Sylvia, Dada 5000) enter at 0-0, ready to box. Florian
+  Marku's record is updated after his Thessaloniki comeback win.
+- Boxer icons: paste a direct image URL when creating a boxer or on any
+  boxer's Career tab (custom and real boxers alike). The image is
+  downloaded once, shrunk and embedded in your save, then shown on his
+  profile, in your stable and in rankings. No icon means initials and flag.
+- Export / Import Saves on the title screen: one file holding every save
+  slot, custom boxers, fighter library, settings and icon images. Export
+  to Downloads or clipboard, import from a file, from Downloads or by
+  pasting, with validation and a confirmation before anything is
+  overwritten.

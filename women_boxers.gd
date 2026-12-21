@@ -297,4 +297,5 @@ const ROWS: Array = [
 	"Pamela London|Guyanese|16|1973|2003|2010|75|78|68|76|Slugger|Orthodox|180|185|0|0|||0|6|5",
 	"Tanzee Daniel|American|17|1980|2006|2014|70|74|64|72|Slugger|Orthodox|178|183|0|0||Sweet Tea|1|4|6",
 	"Tiffany Woodard|American|17|1982|2006|2015|66|68|62|70|Swarmer|Orthodox|175|180|0|0|||2|4|11",
+	"Valentina Shevchenko|Kyrgyz|5|1988|2005|2005|76|78|88|78|Counterpuncher|Southpaw|165|170|0|0||Bullet|1|2|0",
 ]
