@@ -2,7 +2,7 @@ extends Control
 ## CANVAS - Boxing Management. Portrait mobile UI, all built in code.
 
 const SimScript := preload("res://sim.gd")
-const VERSION := "3.5" # keep synced with export_presets.cfg version/name
+const VERSION := "3.6" # keep synced with export_presets.cfg version/name
 const DIV_SHORT := ["Minimum", "Lt Fly", "Fly", "Sup Fly", "Bantam", "Sup Bantam",
 	"Feather", "Sup Feather", "Light", "Sup Light", "Welter", "Sup Welter",
 	"Middle", "Sup Middle", "Lt Heavy", "Cruiser", "Bridger", "Heavy"]
@@ -773,8 +773,8 @@ func _screen_slots() -> void:
 func _screen_settings() -> void:
 	_section("Career Settings", "Era and rules lock in for this career.")
 	_section("World")
-	var roster_names = ["Generated", "Real", "Mixed"]
-	_option_row("Roster", ["🎲 Generated fighters", "⭐ Real boxers (era form)", "🎭 Mixed — real + generated"],
+	var roster_names = ["Generated", "Real", "Mixed", "Real + Journeymen"]
+	_option_row("Roster", ["🎲 Generated fighters", "⭐ Real boxers (era form)", "🎭 Mixed — real + generated", "⭐🧱 Real + Journeymen — real stars, club pool"],
 		roster_names.find(String(career_cfg.get("roster", "Generated"))),
 		func(i: int) -> void:
 			career_cfg.roster = roster_names[i]
@@ -792,7 +792,7 @@ func _screen_settings() -> void:
 				refresh())
 		var era_rng: Array = Sim.ERA_RANGES[String(career_cfg.get("era", "2020-2026"))]
 		_slider_row("Start year", int(era_rng[0]), int(era_rng[1]), int(career_cfg.start_year), func(v: float) -> void: career_cfg.start_year = int(v))
-		content.add_child(_label("True age and form for your start year. REAL mode is all-real everywhere. Mixed adds generated fill.", 21, DIM))
+		content.add_child(_label("True age and form for your start year. REAL is all-real everywhere. Mixed adds generated fill. Real + Journeymen keeps every real boxer and fills the lower ranks with capped generated club journeymen for prospects to climb on.", 21, DIM))
 	else:
 		_slider_row("Start year", 1950, 2026, int(career_cfg.start_year), func(v: float) -> void: career_cfg.start_year = int(v))
 		content.add_child(_label("1956 for smoke-filled halls, 2026 for the streaming era.", 21, DIM))
@@ -872,7 +872,8 @@ func _screen_howto() -> void:
 		"📅 Fight cards run through the calendar at named venues: main events, title fights, tournaments, callouts and mandatory challengers. Advance the date and read the card.",
 		"🏆 Four sanctioning bodies plus Regional and Intercontinental belts. Unify them all to become undisputed. In Real/Mixed careers they are the real WBA, WBC, IBF (from 1983) and WBO (from 1988), with The Ring champion, IBO and area titles (EBU, British/Commonwealth, NABF, OPBF) underneath, real venues, referees and promoters of the era.",
 		"📨 CPU camps and promoters now offer your fighters bouts: title shots, eliminators, step-up tests, grudge rematches and short-notice money. Check the Offers inbox, negotiate the purse up if you dare, but push too hard and they walk away. Offers expire.",
-		"⭐ Real roster: ALL real — every signable man is a real boxer of the era at his true age and form, champions and journeymen alike, no generated fill. Mixed keeps the real stars with generated fill. Contracts expire and promoters release men, so real free agents hit the market and anyone can sign them.",
+		"⭐ Real roster: ALL real — every signable man is a real boxer of the era at his true age and form, champions and journeymen alike, no generated fill. Mixed keeps the real stars with generated fill. Real + Journeymen keeps every real boxer and fills the lower ranks of every division with capped generated club journeymen (marked 🧱), so prospects learn on them instead of becoming champions in three fights. Contracts expire and promoters release men, so real free agents hit the market and anyone can sign them.",
+		"🔙 Comebacks: retired fighters can return after at least six months away — yours, CPU men and legends. They come back older, slower, chin and timing dulled, ranking cut, rusty for the first fights, and the first fight back is against a journeyman. Invite your own retired fighter back from his Career tab, or accept a comeback offer in the inbox. He may refuse. A second retirement is final, doctors' retirements never return, and Hall of Fame voting waits three years after retirement — coming back restarts that clock.",
 		"📊 Ratings setting: CANVAS sanctioning-body points, or BoxRec ratings where points reward opponent quality, inactivity bleeds them, and bouts carry a star rating. Records read like BoxRec: date, opponent, his w-l-d, W-KO badge, rounds — tap a row for venue, belts, judges and purse.",
 		"🥊 Knockdowns bring the referee's count. Flash knockdowns rise quick, heavy ones beat it wobbly at eight or nine, and some men do not beat it at all. Three knockdowns in a round ends it.",
 		"🌍 Forty-one nationalities now, from Panama and Puerto Rico to Angola and the Congo, every name matched to its flag.",
@@ -907,8 +908,10 @@ func boxer_line(b: Dictionary) -> String:
 	var banned = " 🚫%dw" % int(b.banned_weeks) if int(b.banned_weeks) > 0 else ""
 	var undef = " 🔥" if sim.is_undefeated(b) and int(b.wins) >= 8 else ""
 	var booked = " 📅" if int(b.get("booked_bout", -1)) != -1 else ""
-	return "#%d %s %s%s%s%s%s%s%s\n%s, %d · %s · OVR %d%s%s · %d-%d-%d (%d KO) · %s circuit" % [
-		sim.rank_of(b), sim.flag_of(b.nation), b.name, nick, champ, banned, undef, booked, fa,
+	var journey = " 🧱 CLUB JOURNEYMAN" if sim.is_generated_journeyman(b) else ""
+	var comeback = " 🔙 COMEBACK" if bool(b.get("comeback_pending", false)) or int(b.get("comeback_rust", 0)) > 0 else ""
+	return "#%d %s %s%s%s%s%s%s%s%s%s\n%s, %d · %s · OVR %d%s%s · %d-%d-%d (%d KO) · %s circuit" % [
+		sim.rank_of(b), sim.flag_of(b.nation), b.name, nick, champ, journey, comeback, banned, undef, booked, fa,
 		b.nation, b.age, sim.style_of(b), sim.overall(b), star_txt, pts,
 		b.wins, b.losses, b.draws, b.kos, sim.circuit_label(b)]
 
@@ -1054,7 +1057,7 @@ func _screen_recruit() -> void:
 	for b in pool_list:
 		var fee = sim.signing_fee(b)
 		var id: int = b.id
-		var status_line = "🎓 Just turned pro" if sim.just_turned_pro(b) and sim.is_free_agent(b) else ("🆓 Free agent" if sim.is_free_agent(b) else "🎩 %s · %d wks" % [String(sim.promoter_of(b).get("company", sim.promoter_of(b).name)) if not sim.promoter_of(b).is_empty() else "Promoter", int(b.get("contract_weeks", 0))])
+		var status_line = "🧱 Generated club journeyman" if sim.is_generated_journeyman(b) else ("🎓 Just turned pro" if sim.just_turned_pro(b) and sim.is_free_agent(b) else ("🆓 Free agent" if sim.is_free_agent(b) else "🎩 %s · %d wks" % [String(sim.promoter_of(b).get("company", sim.promoter_of(b).name)) if not sim.promoter_of(b).is_empty() else "Promoter", int(b.get("contract_weeks", 0))]))
 		_boxer_card(b, "Sign for %s" % money_str(fee), func() -> void:
 			var bx = sim.by_id(id)
 			if not sim.sign_boxer(bx):
@@ -1157,6 +1160,11 @@ func _screen_legacy() -> void:
 			sim.flag_of(b2.nation), b2.name, Sim.DIVISIONS[b2.div],
 			b2.wins, b2.losses, b2.draws, b2.kos, money_str(int(b2.earnings)),
 			int(sim.legacy_score(b2))], 24))
+		var retired_wks = sim.retirement_weeks(b2)
+		var hof_line = "🏛️ Hall of Fame inductee" if sim.hof_inducted.has(b2.name) else ("🏛️ Hall of Fame eligible now" if sim.hof_eligible(b2) else "Retired %s · Hall of Fame voting after three years retired" % ("%.1f years" % (float(retired_wks) / 52.0) if retired_wks < 900 else "long ago"))
+		if int(b2.get("comebacks", 0)) > 0:
+			hof_line += " · %d comeback%s" % [int(b2.comebacks), "s" if int(b2.comebacks) != 1 else ""]
+		v2.add_child(_label(hof_line, 21, DIM))
 		var acc = sim.accolades_of(b2)
 		if not acc.is_empty():
 			v2.add_child(_label("• " + "\n• ".join(acc.slice(0, 6)), 21, DIM))
@@ -2296,10 +2304,23 @@ func _v3_boxer_panel(b: Dictionary) -> void:
 	lib_btn.custom_minimum_size = Vector2(0, 64)
 	row.add_child(lib_btn)
 	if b.retired:
-		var cb_btn = _button("🔥 Offer comeback", func() -> void:
+		var elig = sim.comeback_eligibility(b)
+		var layoff_wks = sim.retirement_weeks(b)
+		v.add_child(_label("👋 Retired %s · %d retirement%s · %d comeback%s" % [
+			"%.1f years ago" % (float(layoff_wks) / 52.0) if layoff_wks < 900 else "long ago",
+			int(b.get("retirements", 1)), "s" if int(b.get("retirements", 1)) != 1 else "",
+			int(b.get("comebacks", 0)), "s" if int(b.get("comebacks", 0)) != 1 else ""], 22, DIM))
+		if bool(elig.ok):
+			v.add_child(_label("🔙 Comeback possible: he returns slower and rusty, ranking cut, first fight back vs a journeyman. He may refuse.", 22, DIM))
+		else:
+			v.add_child(_label("🔙 " + String(elig.reason), 22, DIM))
+		var cb_btn = _button("🔙 Invite comeback" if b.mine else "🔥 Offer comeback", func() -> void:
 			sim.comeback_offer(sim.by_id(int(b.id))); autosave(); refresh(), PANEL, "gold")
 		cb_btn.custom_minimum_size = Vector2(0, 64)
+		cb_btn.disabled = not bool(elig.ok)
 		row.add_child(cb_btn)
+	elif bool(b.get("comeback_pending", false)) or int(b.get("comeback_rust", 0)) > 0:
+		v.add_child(_label("🔙 On the comeback trail: rusty for %d more fight%s. First fight back must be a journeyman, novice or losing record." % [int(b.get("comeback_rust", 0)), "s" if int(b.get("comeback_rust", 0)) != 1 else ""], 22, GOLD))
 	if b.mine and not b.retired and int(b.get("booked_bout", -1)) == -1:
 		var ex_btn = _button("🎭 Exhibition (no record)", func() -> void:
 			var pool = sim.rankings(int(b.div), "", String(b.get("gender", "M"))).filter(func(x): return x.id != b.id and not x.mine and sim.available(x))
@@ -2372,7 +2393,7 @@ func _pump_icon_queue() -> void:
 	if icon_busy or icon_queue.is_empty() or icon_http == null: return
 	icon_busy = true
 	var job: Array = icon_queue[0]
-	var err = icon_http.request(String(job[1]), PackedStringArray(["User-Agent: CANVAS-Boxing/3.5"]))
+	var err = icon_http.request(String(job[1]), PackedStringArray(["User-Agent: CANVAS-Boxing/3.6"]))
 	if err != OK:
 		icon_failed[int(job[0])] = true
 		icon_queue.pop_front()

@@ -316,7 +316,7 @@ func apply_settings(cfg: Dictionary) -> void:
 	if not REF_LEVELS.has(String(settings.get("ref_sensitivity", "Standard"))): settings["ref_sensitivity"] = "Standard"
 	if not ["Relaxed", "Standard", "Strict"].has(String(settings.get("ped_testing", "Standard"))): settings["ped_testing"] = "Standard"
 	if not CIRCUITS.has(String(settings.get("start_level", "Regional"))): settings["start_level"] = "Regional"
-	if not ["Generated", "Real", "Mixed"].has(String(settings.get("roster", "Generated"))): settings["roster"] = "Generated"
+	if not ["Generated", "Real", "Mixed", "Real + Journeymen"].has(String(settings.get("roster", "Generated"))): settings["roster"] = "Generated"
 	if not ERAS.has(String(settings.get("era", "2020-2026"))): settings["era"] = "2020-2026"
 	if not ["CANVAS", "BoxRec"].has(String(settings.get("ratings", "CANVAS"))): settings["ratings"] = "CANVAS"
 	if not ["Seeded", "0-0"].has(String(settings.get("records_start", "Seeded"))): settings["records_start"] = "Seeded"
@@ -333,6 +333,15 @@ func roster_mode() -> String:
 
 func is_real_mode() -> bool:
 	return roster_mode() == "Real"
+
+## v3.6 fourth roster: every real boxer of the era, plus a deep pool of
+## generated club journeymen underneath them to learn on. The real men
+## climb over the journeymen; the journeymen never take over the titles.
+func is_real_journeymen_mode() -> bool:
+	return roster_mode() == "Real + Journeymen"
+
+func is_generated_journeyman(b: Dictionary) -> bool:
+	return bool(b.get("generated_journeyman", false))
 
 func is_real_world() -> bool:
 	return roster_mode() != "Generated"
@@ -766,7 +775,8 @@ func make_boxer(div: int, tier: float, age: int, nation_override: String = "") -
 		"last_fight_abs": -99, "promoter_id": -1, "custom_belts": [], "former_champion": false,
 		"am_wins": 0, "am_losses": 0, "am_medal": "", "am_titles": 0, "pedigree": 0,
 		"damage": 0.0, "training_injuries": 0, "unavailable_weeks": 0, "life_events": 0,
-		"farewell": false, "forced_retirement": "", "investigated": false,
+		"farewell": false, "forced_retirement": "", "investigated": false, "generated_journeyman": false,
+		"retired_abs": -1, "retirements": 0, "comebacks": 0, "comeback_rust": 0, "comeback_pending": false, "hof_eligible_abs": -1, "comeback_whisper_abs": -999,
 		"region": region_of(nation), "circuit": 0, "circuit_wins": 0, "boxrec_points": 0.0, "free_agent_since": -1,
 		"pro_since_abs": -1, "debut_year": 0, "residence": "", "birthplace": "", "gender": "M", "camp": "Home gym", "sparring": "Club level", "cutman": 50, "hype": 0, "div_move_abs": -999, "exhibition": false,
 	}
@@ -841,6 +851,42 @@ func make_boxer(div: int, tier: float, age: int, nation_override: String = "") -
 			wk += rng.randi_range(6, 20)
 			if wk > 52: wk -= 52; yr += 1
 		# chronological: debut first, form dots read in order
+	return b
+
+## v3.6 generated club journeyman: capped attributes/potential/appeal and
+## a losing record, so he is a learning fight and an undercard living,
+## never a champion in waiting. Points are capped too (see apply_result).
+func make_journeyman(div: int, gender: String = "M") -> Dictionary:
+	var b = make_boxer(div, rng.randf_range(0.02, 0.30), rng.randi_range(23, 38))
+	b["generated_journeyman"] = true
+	b["gender"] = gender
+	if gender == "F":
+		b["name"] = FEMALE_FIRST[rng.randi() % FEMALE_FIRST.size()] + " " + surname_of(String(b.name))
+		b["height_cm"] = float(b.height_cm) - 8.0
+	for k in b.attrs.keys():
+		b.attrs[k] = mini(int(b.attrs[k]), 66)
+	b["potential"] = mini(int(b.potential), 62)
+	b["peak_age"] = mini(int(b.peak_age), 30)
+	b["appeal"] = rng.randi_range(8, 38)
+	b["pedigree"] = mini(int(b.pedigree), 40)
+	b["am_medal"] = ""
+	# A journeyman's record: busy, brave, more losses than wins.
+	if int(b.losses) <= int(b.wins):
+		var extra = int(b.wins) - int(b.losses) + rng.randi_range(1, 6)
+		b.losses = int(b.losses) + extra
+		for i in extra:
+			b.history.append({"opp_id": -1, "opp_name": random_name(String(NATIONS[rng.randi() % NATIONS.size()])),
+				"opp_nation": String(b.nation), "opp_w": rng.randi_range(6, 24), "opp_l": rng.randi_range(0, 6), "opp_d": 0,
+				"result": "L", "method": ["Unanimous Decision", "Points", "TKO"][rng.randi() % 3],
+				"round": rng.randi_range(4, 8), "rounds_total": 8, "week": rng.randi_range(1, 52),
+				"year": year - rng.randi_range(0, 3), "title": false, "div": DIVISIONS[div],
+				"venue": city_for(String(b.nation)), "belts": [], "purse": 0, "scores": "", "referee": "",
+				"weight_kg": float(b.weight_kg), "opp_weight_kg": float(b.weight_kg), "notes": ""})
+	if b.history.size() > 20: b.history = b.history.slice(b.history.size() - 20) # sample, keeps saves lean
+	b.kos = mini(int(b.kos), int(b.wins) / 2)
+	b["points"] = minf(seed_canvas_points(b), 26.0)
+	b["boxrec_points"] = 0.0 # unrated: beating him pays almost nothing
+	b["circuit"] = rng.randi_range(0, 1)
 	return b
 
 ## --- Real boxers -----------------------------------------------------
@@ -985,6 +1031,14 @@ func generate_world(per_division: int = 40, career_settings: Dictionary = {}) ->
 			# honest; the journeyman database carries the undercards.
 			for r in reals:
 				boxers.append(make_real_boxer(r, year))
+		elif rmode == "Real + Journeymen":
+			# v3.6: every real man of the era, then generated club
+			# journeymen underneath until the division is rich-deep.
+			for r in reals:
+				boxers.append(make_real_boxer(r, year))
+			var target_j = maxi(pool_size, reals.size() + mini(40, pool_size))
+			for i in maxi(0, target_j - reals.size()):
+				boxers.append(make_journeyman(d, "M"))
 		elif rmode == "Mixed":
 			var take = mini(reals.size(), pool_size)
 			for i in take:
@@ -1018,15 +1072,21 @@ func generate_world(per_division: int = 40, career_settings: Dictionary = {}) ->
 		# Seeded past opponents get real names from the same neighbourhood
 		# of divisions, so a Real record page never shows an invented man.
 		var near_by_div: Dictionary = {}
+		var journey_by_div: Dictionary = {}
 		for d2 in DIVISIONS.size():
 			near_by_div[d2] = boxers.filter(func(x): return bool(x.get("real", false)) and absi(int(x.div) - d2) <= 1)
+			journey_by_div[d2] = boxers.filter(func(x): return is_generated_journeyman(x) and String(x.get("gender", "M")) == "M" and absi(int(x.div) - d2) <= 1)
 		for b in boxers:
 			if not bool(b.get("real", false)): continue
 			var near: Array = near_by_div[int(b.div)]
+			var h_idx = 0
 			for h in b.history:
-				if near.size() < 2: continue
-				var opp: Dictionary = near[rng.randi() % near.size()]
-				if opp.id == b.id: opp = near[(near.find(opp) + 1) % near.size()]
+				# Early seeded fights were learning fights: club journeymen.
+				var pool_h: Array = journey_by_div[int(b.div)] if (rmode == "Real + Journeymen" and h_idx < 8 and journey_by_div[int(b.div)].size() >= 2) else near
+				h_idx += 1
+				if pool_h.size() < 2: continue
+				var opp: Dictionary = pool_h[rng.randi() % pool_h.size()]
+				if opp.id == b.id: opp = pool_h[(pool_h.find(opp) + 1) % pool_h.size()]
 				h["opp_id"] = opp.id; h["opp_name"] = opp.name; h["opp_nation"] = opp.nation
 				h["opp_w"] = maxi(0, int(opp.wins) - rng.randi_range(0, 6))
 				h["opp_l"] = maxi(0, int(opp.losses) - rng.randi_range(0, 3))
@@ -1039,12 +1099,17 @@ func generate_world(per_division: int = 40, career_settings: Dictionary = {}) ->
 			b.former_champion = false; b.title_history = {}; b.accolades = []
 			b.points = seed_canvas_points(b)
 			b["boxrec_points"] = seed_boxrec(b)
+			if is_generated_journeyman(b):
+				b.points = minf(float(b.points), 26.0)
+				b["boxrec_points"] = 0.0
 		add_news("0️⃣ Everyone starts 0-0. Amateur records stand, professional records do not exist yet, and nobody is rated until he beats somebody: name value alone earns nothing.")
 	if is_sandbox():
 		add_news("🧪 SANDBOX: you control the whole sport — book any fight, strip or award belts, injure, heal, retire, transfer. The CPU still runs the sport around you.")
 	for b in boxers:
 		for body in bodies() + ["RING"]:
 			b.body_points[body] = float(b.points) + rng.randf_range(-18.0, 18.0)
+			if is_generated_journeyman(b):
+				b.body_points[body] = minf(float(b.body_points[body]), 30.0)
 	# Circuit level by standing: the top of each division lives at world
 	# level, the bottom still fights around home.
 	for d in DIVISIONS.size():
@@ -1052,6 +1117,8 @@ func generate_world(per_division: int = 40, career_settings: Dictionary = {}) ->
 		for i in ranked_all.size():
 			var frac = float(i) / float(maxi(1, ranked_all.size()))
 			ranked_all[i].circuit = 3 if frac < 0.35 else (2 if frac < 0.55 else (1 if frac < 0.78 else 0))
+			if is_generated_journeyman(ranked_all[i]):
+				ranked_all[i].circuit = mini(int(ranked_all[i].circuit), 1)
 	for d in DIVISIONS.size():
 		champions[d] = {}
 		var ranked0 = rankings(d)
@@ -1066,12 +1133,22 @@ func generate_world(per_division: int = 40, career_settings: Dictionary = {}) ->
 				pick = by_id(int(champions[d][bodies()[0]]))
 			elif used.has(pick.id) and ranked.size() > bi:
 				pick = ranked[mini(bi, ranked.size() - 1)]
+			if is_generated_journeyman(pick):
+				for cand0 in ranked:
+					if not is_generated_journeyman(cand0):
+						pick = cand0
+						break
 			champions[d][body] = pick.id
 			used.append(pick.id)
 			_award_belt(pick, body, d, true)
 		if is_real_world():
 			# The Ring champion: usually the division's best man, belt or not.
 			var ring_holder: Dictionary = ranked0[0]
+			if is_generated_journeyman(ring_holder):
+				for cand1 in ranked0:
+					if not is_generated_journeyman(cand1):
+						ring_holder = cand1
+						break
 			champions[d]["RING"] = ring_holder.id
 			_award_belt(ring_holder, "RING", d, true)
 		var ranked2 = rankings(d)
@@ -1080,7 +1157,7 @@ func generate_world(per_division: int = 40, career_settings: Dictionary = {}) ->
 			# who hold no world belt, so they never gatekeep from day one.
 			var holder: Dictionary = ranked2[mini(11 + ri * 4, ranked2.size() - 1)]
 			for cand in ranked2.slice(10):
-				if not is_champion(cand) and circuit_of(cand) < 3 and not cand.regional_belts.has(REGIONAL_BELTS[ri]):
+				if not is_champion(cand) and circuit_of(cand) < 3 and not is_generated_journeyman(cand) and not cand.regional_belts.has(REGIONAL_BELTS[ri]):
 					holder = cand
 					break
 			champions[d][REGIONAL_BELTS[ri]] = holder.id
@@ -1114,7 +1191,10 @@ func generate_world(per_division: int = 40, career_settings: Dictionary = {}) ->
 		var real_n = 0
 		for b in boxers:
 			if bool(b.get("real", false)): real_n += 1
-		add_news("🌍 %s roster: %d real boxers of the %s era walk the rankings, champions and journeymen alike. Their ages and records are set to %d, and future greats will debut in their real years." % [rmode, real_n, String(settings.get("era", era_of_year(year))), year])
+		if rmode == "Real + Journeymen":
+			add_news("🌍 Real + Journeymen roster: %d real boxers of the %s era, with a deep generated club pool underneath them in every division. Prospects learn on journeymen instead of becoming champions in three fights, and the journeymen are capped so they never take over the titles." % [real_n, String(settings.get("era", era_of_year(year)))])
+		else:
+			add_news("🌍 %s roster: %d real boxers of the %s era walk the rankings, champions and journeymen alike. Their ages and records are set to %d, and future greats will debut in their real years." % [rmode, real_n, String(settings.get("era", era_of_year(year))), year])
 	if is_bare_knuckle():
 		add_news("👊 BARE KNUCKLE: no gloves, five two-minute rounds, clinch fighting legal, cuts and knockouts everywhere. Four bodies crown BK champions in all eighteen divisions.")
 	else:
@@ -1326,7 +1406,7 @@ func _remove_belt(b: Dictionary, belt: String, div: int) -> void:
 func _set_mandatory(div: int, body: String) -> void:
 	var holder = champion_of(div, body)
 	for cand in rankings(div, body):
-		if cand.id != holder and int(cand.banned_weeks) == 0 and not cand.retired:
+		if cand.id != holder and int(cand.banned_weeks) == 0 and not cand.retired and not is_generated_journeyman(cand):
 			mandatories["%d:%s" % [div, body]] = cand.id
 			return
 
@@ -1634,6 +1714,7 @@ func total_fights(b: Dictionary) -> int:
 	return int(b.wins) + int(b.losses) + int(b.draws) + int(b.ncs)
 
 func tier_of(b: Dictionary) -> String:
+	if is_generated_journeyman(b): return "Club Journeyman"
 	if is_undisputed(b): return "Undisputed Champion"
 	if is_champion(b): return "World Champion"
 	if not b.regional_belts.is_empty() or not b.custom_belts.is_empty(): return "Title Holder"
@@ -1682,7 +1763,8 @@ func challenge_check(a: Dictionary, b: Dictionary, superfight: bool = false) -> 
 		if why != "":
 			return {"ok": false, "reason": "%s is unavailable: %s" % [x.name, why], "rounds": 0, "kind": "", "stakes": stakes}
 	var ra = rank_of(a); var rb = rank_of(b)
-	if not superfight and (not circuit_allows(a, b) or not circuit_allows(b, a)):
+	var learning_fight = (is_generated_journeyman(a) and (early_career(b) or bool(b.get("comeback_pending", false)))) or (is_generated_journeyman(b) and (early_career(a) or bool(a.get("comeback_pending", false))))
+	if not superfight and not learning_fight and (not circuit_allows(a, b) or not circuit_allows(b, a)):
 		var local = a if not circuit_allows(a, b) else b
 		return {"ok": false, "reason": "🗺️ %s is on the %s circuit (%s). He fights men from around home until he graduates: win on the circuit to reach National, Continental, then World level." % [local.name, circuit_label(local), String(local.get("region", ""))], "rounds": 0, "kind": "", "stakes": stakes}
 	# Title eligibility: no journeyman walks straight into a world title shot.
@@ -1698,6 +1780,8 @@ func challenge_check(a: Dictionary, b: Dictionary, superfight: bool = false) -> 
 			var challenger = b if holder == int(a.id) else a
 			if total_fights(challenger) < 10:
 				return {"ok": false, "reason": "🏆 %s has only %d pro fights. A world title shot needs at least 10 pro bouts on the record, amateur pedigree or not. Build the record first." % [challenger.name, total_fights(challenger)], "rounds": 0, "kind": "", "stakes": stakes}
+			if is_generated_journeyman(challenger) and not superfight:
+				return {"ok": false, "reason": "🧱 %s is a generated club journeyman. He is there for prospects to learn on, not to take over the titles. The bodies will not sanction him for a world title." % challenger.name, "rounds": 0, "kind": "", "stakes": stakes}
 			var body_rank = rank_of(challenger, belt)
 			var eligible = body_rank <= 10 or mandatory_for(int(b.div), belt) == int(challenger.id) \
 				or not challenger.regional_belts.is_empty() or not challenger.custom_belts.is_empty() \
@@ -1707,6 +1791,12 @@ func challenge_check(a: Dictionary, b: Dictionary, superfight: bool = false) -> 
 				return {"ok": false, "reason": "🏆 %s is a %s ranked #%d with the %s. A world title shot needs a top-10 ranking, a regional belt, mandatory status, or an unbeaten run. Earn it first." % [challenger.name, tier_of(challenger), body_rank, belt_label(belt, challenger)], "rounds": 0, "kind": "", "stakes": stakes}
 		elif REGIONAL_BELTS.has(belt) and mini(ra, rb) > 20 and not superfight and mini(circuit_of(a), circuit_of(b)) >= 2:
 			return {"ok": false, "reason": "☆ The %s title is for the top 20. Climb first." % belt_label(belt, a), "rounds": 0, "kind": "", "stakes": stakes}
+	# Comeback (v3.6): the first fight back is a journeyman, a novice or a
+	# losing record. No walking straight back into a contender.
+	if not superfight:
+		for pair in [[a, b], [b, a]]:
+			if bool(pair[0].get("comeback_pending", false)) and not comeback_opponent_ok(pair[0], pair[1]):
+				return {"ok": false, "reason": "🔙 %s is coming back after retirement. His first fight back has to be a journeyman, a fellow novice or a losing record while he shakes the rust off, not %s." % [pair[0].name, pair[1].name], "rounds": 0, "kind": "", "stakes": stakes}
 	# Early career (v3.3): first fights are journeymen and fellow novices
 	# until the record is built, unless the amateur pedigree says otherwise.
 	if not superfight:
@@ -1962,12 +2052,14 @@ func _offence(b: Dictionary, stam: float) -> float:
 	if int(b.age) < 21: v -= float(21 - int(b.age)) * 0.4
 	var fit = 0.94 + float(b.fitness) / 600.0 + float(b.morale) / 2500.0
 	if bool(b.ped_using): fit *= 1.05
+	if int(b.get("comeback_rust", 0)) > 0: v -= 2.6 # timing is the last thing back
 	return v * fit * (0.74 + 0.26 * stam / 100.0)
 
 func _defence_score(b: Dictionary, stam: float) -> float:
 	var v = _at(b, "defence") * 0.30 + _at(b, "guarding") * 0.24 + _at(b, "reflexes") * 0.15 \
 		+ _at(b, "footwork") * 0.16 + _at(b, "ring_iq") * 0.15
 	v += _experience(b) * 0.7
+	if int(b.get("comeback_rust", 0)) > 0: v -= 2.2
 	if int(b.age) > 34: v -= float(int(b.age) - 34) * 0.7 # reflexes go first
 	return v * (0.78 + 0.22 * stam / 100.0)
 
@@ -1975,6 +2067,7 @@ func _durability(b: Dictionary) -> float:
 	var v = 64.0 + _at(b, "chin") * 0.20 + _at(b, "toughness") * 0.15 + _at(b, "stamina") * 0.07
 	v -= maxf(0.0, float(int(b.age) - 33)) * 1.1
 	v -= clampf(float(b.get("damage", 0.0)) * 0.10, 0.0, 12.0) # a career of wars
+	if int(b.get("comeback_rust", 0)) > 0: v -= 2.0 # chin remembers the layoff
 	return clampf(v, 60.0, 110.0)
 
 func _round_damage(att: Dictionary, def: Dictionary, qual: float, hp_def: float, stam_def: float, mods: Dictionary, mult: float) -> float:
@@ -2117,7 +2210,7 @@ func _fmt_line(t: String, a: Dictionary, b: Dictionary, w: Dictionary, l: Dictio
 func _knockdown_count(f: Dictionary, down: Dictionary, dmg: float, hp: float, stam: float, prior_kd: int) -> Dictionary:
 	var heart = float(down.attrs.chin) * 0.35 + float(down.attrs.toughness) * 0.35 \
 		+ float(down.personality.confidence) * 0.15 + float(down.commitment) * 0.15
-	var flash = dmg < 5.5 and hp > 38.0 and prior_kd == 0
+	var flash = dmg < 6.2 and hp > 34.0 and prior_kd == 0
 	var severity = dmg * 1.85 + maxf(0.0, 42.0 - hp) * 0.16 + float(prior_kd) * 3.2 + maxf(0.0, 30.0 - stam) * 0.05
 	var rise_prob = clampf(0.995 - maxf(0.0, severity - 10.0) * 0.026 + (heart - 60.0) * 0.004 \
 		- maxf(0.0, 30.0 - hp) * 0.006, 0.20, 0.997)
@@ -2650,7 +2743,7 @@ func _at_world_level(b: Dictionary) -> bool:
 	return is_champion(b) or circuit_of(b) >= 3 or _fresh_rank(b) <= 10
 
 func _minor_eligible(cand: Dictionary) -> bool:
-	return not cand.retired and int(cand.banned_weeks) == 0 and not _at_world_level(cand)
+	return not cand.retired and int(cand.banned_weeks) == 0 and not _at_world_level(cand) and not is_generated_journeyman(cand)
 
 func _vacate_minor_belts(b: Dictionary, reason: String) -> int:
 	if b.is_empty() or b.retired: return 0
@@ -2720,7 +2813,7 @@ func _elevate(div: int, belt: String, exclude_id: int) -> void:
 	if champion_of(div, belt) != -1: return
 	var fallback: Dictionary = {}
 	for cand in rankings(div % 100, belt if is_world_belt(belt) else "", "F" if div >= 100 else "M"):
-		if cand.id != exclude_id and int(cand.banned_weeks) == 0 and not cand.retired:
+		if cand.id != exclude_id and int(cand.banned_weeks) == 0 and not cand.retired and not is_generated_journeyman(cand):
 			if REGIONAL_BELTS.has(belt) and not _minor_eligible(cand):
 				continue # v3.1h: never hand a minor belt to a world-level man
 			if is_world_belt(belt) and not belts_of(cand).is_empty():
@@ -2788,6 +2881,13 @@ func _retire_boxer(b: Dictionary, reason: String) -> void:
 	if b.retired: return
 	b.retired = true
 	b.farewell = false
+	# v3.6 comeback/HOF bookkeeping: when he went, how many times, and
+	# when the Hall of Fame may first vote on him (three years retired).
+	b["retired_abs"] = abs_week()
+	b["retirements"] = int(b.get("retirements", 0)) + 1
+	b["hof_eligible_abs"] = abs_week() + 156
+	b["comeback_pending"] = false
+	b["comeback_rust"] = 0
 	var bout = booked_bout_of(b)
 	if not bout.is_empty(): cancel_booking(bout, "retirement.")
 	var was_champ = is_champion(b) or not b.regional_belts.is_empty() or not b.custom_belts.is_empty()
@@ -2796,7 +2896,8 @@ func _retire_boxer(b: Dictionary, reason: String) -> void:
 		b.accolades.append("Career ended by a life-changing injury (%d)" % year)
 		add_news("🏥 Doctors force %s %s to retire after a life-changing injury. Record %d-%d (%d KO). The sport can be cruel." % [flag_of(b.nation), b.name, b.wins, b.losses, b.kos])
 	else:
-		add_news("👋 %s %s retires (%s) at %d with a record of %d-%d (%d KO). Amateur %d-%d." % [flag_of(b.nation), b.name, reason, b.age, b.wins, b.losses, b.kos, int(b.get("am_wins", 0)), int(b.get("am_losses", 0))])
+		var again = " for the second time" if int(b.get("retirements", 1)) >= 2 else ""
+		add_news("👋 %s %s retires%s (%s) at %d with a record of %d-%d (%d KO). Amateur %d-%d.%s" % [flag_of(b.nation), b.name, again, reason, b.age, b.wins, b.losses, b.kos, int(b.get("am_wins", 0)), int(b.get("am_losses", 0)), " This one looks final." if again != "" else ""])
 	if was_champ:
 		_strip_title(b, reason)
 	b.legacy_bonus = float(b.legacy_bonus) + 5.0
@@ -2925,6 +3026,10 @@ func _update_boxrec(a: Dictionary, b: Dictionary, winner: int, method: String) -
 	if not is_rated(w): loss = maxf(loss, 55.0)
 	w.boxrec_points = clampf(pw + gain, 0.0, 2600.0)
 	l.boxrec_points = clampf(pl - loss, 0.0, 2600.0)
+	# v3.6: generated journeymen stay unrated club men however often
+	# they upset a prospect. Beating one still pays almost nothing.
+	if is_generated_journeyman(w): w.boxrec_points = 0.0
+	if is_generated_journeyman(l): l.boxrec_points = 0.0
 
 func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 	var a = by_id(f.a); var b = by_id(f.b)
@@ -3003,6 +3108,12 @@ func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 			var gain = (4.0 + 14.0 * lq2) if stakes.has(body) else (0.5 + 8.0 * lq2)
 			w.body_points[body] = float(w.body_points.get(body, w.points)) + gain
 			l.body_points[body] = float(l.body_points.get(body, l.points)) - gain * 0.7
+		# v3.6 club ceiling: a generated journeyman can become a known
+		# gatekeeper, never a ranked contender.
+		if is_generated_journeyman(w):
+			w.points = minf(float(w.points), 42.0)
+			for body2 in bodies() + ["RING"]:
+				w.body_points[body2] = minf(float(w.body_points.get(body2, 0.0)), 42.0)
 		w.morale = clampi(w.morale + 8 + int(w.personality.confidence) / 12, 0, 100)
 		l.morale = clampi(l.morale - 8 - (100 - int(l.personality.confidence)) / 12, 0, 100)
 		_record_history(w, l, "W", method, f.round, title, (snap_a if w.id == a.id else snap_b).merged(hist_extra))
@@ -3081,6 +3192,19 @@ func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 		var brutal = winner != -1 and winner != x.id and method in ["KO", "TKO", "RTD"] and (kd_taken >= 2 or dmg_taken > 85.0)
 		_maybe_life_changing_injury(x, brutal)
 		_circuit_progress(x, winner == x.id, stakes)
+		# v3.6 comeback: first fight back done, rust burns off over the
+		# next couple of bouts. A bad beating first time back can end it.
+		if bool(x.get("comeback_pending", false)) and not bool(f.get("exhibition", false)):
+			x["comeback_pending"] = false
+			var opp_x = b if x.id == a.id else a
+			if winner == x.id:
+				add_news("🔙 %s wins his comeback fight against %s. The rust is real, but so is the old fire." % [x.name, opp_x.name])
+			elif winner != -1:
+				add_news("🔙 %s loses his comeback fight to %s. The years away showed." % [x.name, opp_x.name])
+				if method in ["KO", "TKO", "RTD"] and int(x.age) >= 36 and rng.randf() < 0.45 and not x.retired:
+					_retire_boxer(x, "the comeback told him the truth")
+		if int(x.get("comeback_rust", 0)) > 0 and not bool(f.get("exhibition", false)):
+			x["comeback_rust"] = maxi(0, int(x.comeback_rust) - 1)
 		if bool(x.get("farewell", false)) and not x.retired:
 			_retire_boxer(x, "farewell fight")
 	if not quiet: _invalidate_caches()
@@ -3089,6 +3213,9 @@ func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 ## Circuit graduation: regional -> national -> continental -> world.
 func _circuit_progress(x: Dictionary, won: bool, stakes: Array) -> void:
 	if x.retired: return
+	if is_generated_journeyman(x):
+		x.circuit = mini(circuit_of(x), 1) # club level for life
+		return
 	# Circuit title changes hands / is defended.
 	for st in stakes:
 		if String(st).ends_with(" Title") and won:
@@ -3417,7 +3544,7 @@ func _pick_opponent(x: Dictionary, pool: Array) -> Dictionary:
 	if circuit_of(x) <= 1:
 		var xregion = String(x.get("region", ""))
 		idxs.sort_custom(func(p, q): return (0 if String(pool[p].get("region", "")) == xregion else 1) < (0 if String(pool[q].get("region", "")) == xregion else 1))
-	if early_career(x): # learning fights first: journeymen to the front
+	if early_career(x) or bool(x.get("comeback_pending", false)): # learning/comeback fights first: journeymen to the front
 		idxs.sort_custom(func(p, q): return (0 if is_journeyman(pool[p]) else 1) < (0 if is_journeyman(pool[q]) else 1))
 	var tested = 0
 	for yi in idxs:
@@ -3571,7 +3698,7 @@ func _maybe_start_tournament() -> void:
 	var entrants: Array = []
 	for b in rankings(d):
 		if entrants.size() >= 8: break
-		if int(b.banned_weeks) == 0 and not b.retired and not is_undisputed(b) and int(b.booked_bout) == -1 and not b.mine:
+		if int(b.banned_weeks) == 0 and not b.retired and not is_undisputed(b) and int(b.booked_bout) == -1 and not b.mine and not is_generated_journeyman(b):
 			entrants.append(b.id)
 	if entrants.size() < 8: return
 	tournament_counter += 1
@@ -3808,10 +3935,72 @@ func generate_cpu_offer(force: bool = false) -> Dictionary:
 	return {}
 
 func _cpu_offers_week() -> void:
+	if rng.randf() < 0.06:
+		if not generate_comeback_offer().is_empty(): return
 	if my_stable().is_empty(): return
 	generate_cpu_offer()
 	if rng.randf() < 0.3:
 		generate_cpu_offer()
+
+## v3.6 comeback offers: a promoter wants your retired fighter back
+## against a journeyman, or a retired legend wants your active man as
+## the name on his comeback poster. Accepting unretires him first.
+func generate_comeback_offer(force: bool = false) -> Dictionary:
+	offers = offers.filter(func(o): return int(o.get("expires_abs", 0)) >= abs_week())
+	if offers.size() >= 6: return {}
+	for o in offers:
+		if String(o.get("kind", "")) == "Comeback Fight": return {}
+	# Flavour A: your own retired fighter, journeyman opponent lined up.
+	var own_retired: Array = []
+	for b in boxers:
+		if b.mine and b.retired and bool(comeback_eligibility(b).ok):
+			own_retired.append(b)
+	if not own_retired.is_empty() and (force or rng.randf() < 0.6):
+		var man: Dictionary = own_retired[rng.randi() % own_retired.size()]
+		var opp = find_comeback_opponent(man)
+		if not opp.is_empty():
+			var purse_a = 120000 + int(man.appeal) * 4500
+			var venue_a = pick_venue(3)
+			var offer_a = {"id": next_bout_id, "promoter_id": -1, "mine_id": int(man.id),
+				"opp_id": int(opp.id), "purse": purse_a, "weeks": rng.randi_range(6, 9),
+				"expires_abs": abs_week() + 3, "superfight": false, "kind": "Comeback Fight",
+				"rounds": 8, "venue": String(venue_a.name), "venue_flag": flag_of(String(venue_a.nation)),
+				"stars": int(venue_a.stars), "stakes": [], "from_name": "A promoter with a chequebook",
+				"negotiations": 0, "short_notice": false, "comeback_id": int(man.id),
+				"note": "%s has been in the gym again. Accept and he comes out of retirement — slower, rusty, ranking to re-earn — starting against journeyman %s." % [man.name, opp.name]}
+			next_bout_id += 1
+			offers.append(offer_a)
+			add_news("📨 COMEBACK OFFER: %s is wanted back. £%d to return against %s at %s. Accept in your Offers inbox and he unretires." % [man.name, purse_a, opp.name, String(venue_a.name)])
+			return offer_a
+	# Flavour B: a retired legend wants your active fighter.
+	var stable = my_stable().filter(func(x): return int(x.booked_bout) == -1 and int(x.banned_weeks) == 0 and int(x.injured_weeks) == 0)
+	if stable.is_empty(): return {}
+	var legends: Array = []
+	for b in boxers:
+		if b.mine or not b.retired: continue
+		if int(b.appeal) < 62: continue
+		if not bool(comeback_eligibility(b).ok): continue
+		legends.append(b)
+	if legends.is_empty(): return {}
+	legends.shuffle()
+	for leg in legends.slice(0, 12):
+		for mine in stable:
+			if int(leg.div) != int(mine.div): continue
+			if String(leg.get("gender", "M")) != String(mine.get("gender", "M")): continue
+			var purse_b = 200000 + int(leg.appeal) * 6000
+			var venue_b = pick_venue(4)
+			var offer_b = {"id": next_bout_id, "promoter_id": -1, "mine_id": int(mine.id),
+				"opp_id": int(leg.id), "purse": purse_b, "weeks": rng.randi_range(7, 10),
+				"expires_abs": abs_week() + 3, "superfight": false, "kind": "Comeback Fight",
+				"rounds": 10, "venue": String(venue_b.name), "venue_flag": flag_of(String(venue_b.nation)),
+				"stars": int(venue_b.stars), "stakes": [], "from_name": "Team %s" % surname_of(String(leg.name)),
+				"negotiations": 0, "short_notice": false, "comeback_id": int(leg.id),
+				"note": "Retired %s wants %s as the name on his comeback poster. He will be rusty and slower — and he was a legend for a reason." % [leg.name, mine.name]}
+			next_bout_id += 1
+			offers.append(offer_b)
+			add_news("📨 COMEBACK OFFER: retired %s wants to return against your %s. £%d at %s. Accept in your Offers inbox." % [leg.name, mine.name, purse_b, String(venue_b.name)])
+			return offer_b
+	return {}
 
 ## Haggle: purse up 15-30% if they bite, but they may walk away.
 ## Each round of haggling raises the walk-away risk and burns expiry time.
@@ -3852,6 +4041,28 @@ func accept_offer(offer_id: int) -> bool:
 		if mine.is_empty() or opp.is_empty():
 			offers.erase(o)
 			return false
+		# v3.6 comeback offer: unretire him first, then book. A legend
+		# returning against your man skips the journeyman-first rule —
+		# your man IS the comeback fight he signed for.
+		var comeback_id = int(o.get("comeback_id", -1))
+		if comeback_id != -1:
+			var returning = by_id(comeback_id)
+			if returning.is_empty() or not returning.retired:
+				offers.erase(o)
+				return false
+			var elig = comeback_eligibility(returning)
+			if not bool(elig.ok):
+				add_news("📨 The comeback collapsed: %s" % String(elig.reason))
+				offers.erase(o)
+				return false
+			_activate_comeback(returning, int(o.purse) / 2, "comeback offer accepted")
+			if returning.id == opp.id:
+				returning["comeback_pending"] = false # your man is the test
+			else:
+				returning.contract_weeks = maxi(int(returning.contract_weeks), 78)
+				returning.promoter_id = -1
+				returning.free_agent_since = -1
+			returning.rest_weeks = 0
 		var is_super = bool(o.get("superfight", false)) or String(o.get("kind", "")) == "Superfight"
 		var base_purse = maxi(1, purse_for(mine, opp))
 		var mult = clampf(float(o.purse) / float(base_purse), 0.5, 9.0) if not is_super else 4.0
@@ -3949,7 +4160,9 @@ func _train(b: Dictionary) -> void:
 func _age_everyone() -> void:
 	var newcomers: Array = []
 	for b in boxers:
-		if b.retired: continue
+		if b.retired:
+			b.age += 1 # retired men still get older (comeback/HOF clocks)
+			continue
 		b.age += 1
 		if b.age > b.peak_age:
 			var decline = float(b.age - b.peak_age)
@@ -3967,14 +4180,20 @@ func _age_everyone() -> void:
 		elif b.age >= 35: retire_chance = 0.18
 		elif b.age >= 33 and b.losses >= 8: retire_chance = 0.08
 		if rng.randf() < retire_chance:
-			b.retired = true
-			var was_champ = is_champion(b) or not b.regional_belts.is_empty()
-			add_news("%s retires at %d with a record of %d-%d (%d KO)." % [b.name, b.age, b.wins, b.losses, b.kos])
-			if was_champ:
-				_strip_title(b, "retirement")
+			_retire_boxer(b, "age")
 			if is_real_mode():
 				continue # ALL real: the next real debuts replace retirees
+			if is_real_journeymen_mode():
+				# The club pool refills itself: a fresh generated
+				# journeyman takes the retired man's undercard place,
+				# same division and sex. Real debuts are the prospects.
+				var jb = make_journeyman(int(b.div), String(b.get("gender", "M")))
+				newcomers.append(jb)
+				continue
 			var nb = make_boxer(b.div, rng.randf_range(0.05, 0.35), rng.randi_range(18, 22))
+			if String(b.get("gender", "M")) == "F":
+				nb["gender"] = "F"
+				nb["name"] = FEMALE_FIRST[rng.randi() % FEMALE_FIRST.size()] + " " + surname_of(String(nb.name))
 			# occasionally the newcomer is a younger brother of an active fighter
 			if rng.randf() < 0.10:
 				var candidates: Array = []
@@ -3989,7 +4208,17 @@ func _age_everyone() -> void:
 			add_news("Amateur prospect %s %s (%s) turns professional at %s." % [flag_of(nb.nation), nb.name, nb.nation, DIVISIONS[nb.div]])
 	# A fresh class of amateurs turns pro every year (generated/mixed),
 	# 0-0 with amateur pedigree, signable before promoters grab them.
-	if not is_real_mode():
+	if is_real_journeymen_mode():
+		# Yearly top-up of the club pool only where a division thinned out.
+		for d in DIVISIONS.size():
+			var active_m = 0; var active_f = 0
+			for x in boxers:
+				if int(x.div) == d and not x.retired:
+					if String(x.get("gender", "M")) == "F": active_f += 1
+					else: active_m += 1
+			if active_m < int(DIV_POOL[d]): newcomers.append(make_journeyman(d, "M"))
+			if women_mode() != "Off" and active_f < int(WOMEN_POOL[d]): newcomers.append(make_journeyman(d, "F"))
+	elif not is_real_mode():
 		for d in DIVISIONS.size():
 			var prospect = make_boxer(d, rng.randf_range(0.08, 0.62), rng.randi_range(18, 23))
 			newcomers.append(prospect)
@@ -4000,6 +4229,8 @@ func _age_everyone() -> void:
 		nb.circuit = 0
 		for body in bodies() + ["RING"]:
 			nb.body_points[body] = float(nb.points) + rng.randf_range(-10.0, 10.0)
+			if is_generated_journeyman(nb):
+				nb.body_points[body] = minf(float(nb.body_points[body]), 30.0)
 		boxers.append(nb)
 	# Real greats (and journeymen) debut in their real year.
 	if String(settings.get("roster", "Generated")) != "Generated":
@@ -4240,7 +4471,7 @@ func save_game(path: String = "user://canvas_slot1.json") -> bool:
 		"oldest_champion": oldest_champion, "regional_champions": regional_champions,
 		"booked_bouts": booked_bouts, "custom_belts": custom_belts,
 		"custom_venues": custom_venues, "promoters": promoters, "offers": offers,
-		"next_bout_id": next_bout_id, "settings": settings, "ppv_counter": ppv_counter, "version": "3.5", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library}
+		"next_bout_id": next_bout_id, "settings": settings, "ppv_counter": ppv_counter, "version": "3.6", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library}
 	# Binary variant encoding is far faster than JSON.stringify on a
 	# 642-boxer world and roughly half the size; load detects the magic.
 	var raw_bytes = var_to_bytes(data)
@@ -4531,7 +4762,7 @@ func _ensure_champions() -> void:
 ## and circuit levels are assigned by standing. Your stable keeps its
 ## level; nobody in it is demoted to the regional circuit.
 func _migrate_to_17(data: Dictionary) -> bool:
-	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5"]:
+	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5", "3.6"]:
 		return false
 	for b in boxers:
 		b.div = div_for_weight(float(b.weight_kg))
@@ -4557,7 +4788,7 @@ func _migrate_to_17(data: Dictionary) -> bool:
 		for b in boxers:
 			if int(b.div) == d and not b.retired: have += 1
 		var target = int(DIV_POOL[d]) - 4
-		if is_real_mode(): target = have # ALL real: no generated fill, ever
+		if is_real_mode() or is_real_journeymen_mode(): target = have # no uncapped generated fill
 		while have < target:
 			var nb = make_boxer(d, rng.randf_range(0.05, 0.92), rng.randi_range(19, 36))
 			for body in bodies() + ["RING"]:
@@ -4625,9 +4856,11 @@ func _normalise_boxer(b: Dictionary) -> void:
 		"am_wins": 0, "am_losses": 0, "am_medal": "", "am_titles": 0, "pedigree": 0,
 		"damage": 0.0, "training_injuries": 0, "unavailable_weeks": 0, "life_events": 0,
 		"farewell": false, "forced_retirement": "", "investigated": false,
-		"gender": "M", "camp": "Home gym", "sparring": "Club level", "cutman": 50, "hype": 0, "div_move_abs": -999, "weight_weeks_over": 0, "region": "", "circuit": 3, "circuit_wins": 0, "real": false, "real_name": "", "boxrec_points": -1.0, "free_agent_since": -1, "pro_since_abs": -1, "debut_year": 0, "residence": "", "birthplace": "", "icon_url": "", "icon_data": ""}
+		"gender": "M", "camp": "Home gym", "sparring": "Club level", "cutman": 50, "hype": 0, "div_move_abs": -999, "weight_weeks_over": 0, "region": "", "circuit": 3, "circuit_wins": 0, "real": false, "real_name": "", "boxrec_points": -1.0, "free_agent_since": -1, "pro_since_abs": -1, "debut_year": 0, "residence": "", "birthplace": "", "icon_url": "", "icon_data": "", "generated_journeyman": false, "retired_abs": -1, "retirements": 0, "comebacks": 0, "comeback_rust": 0, "comeback_pending": false, "hof_eligible_abs": -1, "comeback_whisper_abs": -999}
 	for k in defaults.keys():
 		if not b.has(k): b[k] = defaults[k]
+	if bool(b.get("retired", false)) and int(b.get("retirements", 0)) == 0:
+		b["retirements"] = 1 # pre-3.6 save: retired at least once
 	if not b.has("personality"):
 		b["personality"] = {"aggression": int(b.attrs.get("aggression", 50)), "discipline": 50,
 			"confidence": 50, "loyalty": 50, "temper": 50}
@@ -4720,11 +4953,17 @@ func _generate_women(rmode: String) -> void:
 		var take = 0
 		if rmode == "Real": take = reals.size()
 		elif rmode == "Mixed": take = mini(reals.size(), pool)
+		elif rmode == "Real + Journeymen": take = reals.size()
 		for i in take:
 			var wb = make_real_boxer(reals[i], year)
 			wb["gender"] = "F"
 			boxers.append(wb)
-		if rmode != "Real":
+		if rmode == "Real + Journeymen":
+			# Real women plus a capped generated club pool beneath them.
+			var target_w = maxi(pool, reals.size() + 24)
+			for i in maxi(0, target_w - take):
+				boxers.append(make_journeyman(d, "F"))
+		elif rmode != "Real":
 			for i in maxi(0, pool - take):
 				var tier = clampf(0.9 - float(i) / float(pool) + rng.randf_range(-0.08, 0.08), 0.02, 0.97)
 				var wb2 = make_boxer(d, tier, rng.randi_range(19, 36))
@@ -4743,10 +4982,12 @@ func _crown_women_champions() -> void:
 		for i in ranked.size():
 			var frac = float(i) / float(maxi(1, ranked.size()))
 			ranked[i].circuit = 3 if frac < 0.4 else (2 if frac < 0.65 else 1)
+			if is_generated_journeyman(ranked[i]):
+				ranked[i].circuit = mini(int(ranked[i].circuit), 1)
 		var key = champ_key(d, "F")
 		champions[key] = {}
 		# World title needs 10+ fights: crown only eligible women, else vacant.
-		var eligible = ranked.filter(func(x): return total_fights(x) >= 10)
+		var eligible = ranked.filter(func(x): return total_fights(x) >= 10 and not is_generated_journeyman(x))
 		for bi in bodies().size():
 			if eligible.is_empty(): break
 			var pick: Dictionary = eligible[mini(bi, eligible.size() - 1)]
@@ -4759,7 +5000,7 @@ func _crown_women_champions() -> void:
 		for ri in REGIONAL_BELTS.size():
 			var holder: Dictionary = ranked[mini(11 + ri * 4, ranked.size() - 1)]
 			for cand in ranked.slice(10):
-				if not is_champion(cand) and circuit_of(cand) < 3 and not cand.regional_belts.has(REGIONAL_BELTS[ri]):
+				if not is_champion(cand) and circuit_of(cand) < 3 and not is_generated_journeyman(cand) and not cand.regional_belts.has(REGIONAL_BELTS[ri]):
 					holder = cand
 					break
 			champions[key][REGIONAL_BELTS[ri]] = holder.id
@@ -4863,24 +5104,223 @@ func exhibition_fight(a: Dictionary, b: Dictionary) -> Dictionary:
 	add_news("🎭 EXHIBITION: %s vs %s, no record at stake, crowd entertained, gate shared." % [a.name, b.name])
 	return res
 
-func comeback_offer(b: Dictionary) -> Dictionary:
-	if not b.retired: return {"ok": false, "reason": "Not retired."}
+## --- v3.6 retirement comebacks ---------------------------------------
+## Retired fighters may come back: after a real layoff, older, slower,
+## chin and timing dulled, ranking to re-earn, first fight back against
+## a journeyman. Money and unfinished business pull them; age, damage
+## and a second retirement push the other way. A life-changing injury
+## retirement is final (sandbox unretire excepted).
+
+func retirement_weeks(b: Dictionary) -> int:
+	if not b.retired: return 0
+	var ra = int(b.get("retired_abs", -1))
+	if ra < 0: return 999 # pre-3.6 save: long retired, treat as eligible
+	return maxi(0, abs_week() - ra)
+
+## Can this retired man come back at all, and if not, why not?
+func comeback_eligibility(b: Dictionary) -> Dictionary:
+	if b.is_empty() or not b.retired:
+		return {"ok": false, "reason": "Not retired."}
+	if String(b.get("forced_retirement", "")) != "":
+		return {"ok": false, "reason": "Doctors ended %s's career with a life-changing injury. No comeback, at any price." % b.name}
+	if int(b.age) > 52:
+		return {"ok": false, "reason": "%s is %d. The comeback window has closed." % [b.name, int(b.age)]}
+	var layoff = retirement_weeks(b)
+	if layoff < 26:
+		return {"ok": false, "reason": "%s only retired %d weeks ago. A comeback needs at least six months away first." % [b.name, layoff]}
+	if int(b.get("retirements", 0)) >= 2 and int(b.age) >= 34:
+		return {"ok": false, "reason": "%s has already retired twice. The second one is final." % b.name}
+	return {"ok": true, "reason": "", "layoff": layoff}
+
+## How likely he is to say yes to a serious offer, 0..1.
+func comeback_accept_chance(b: Dictionary) -> float:
+	var layoff_y = float(mini(retirement_weeks(b), 520)) / 52.0
+	var p = 0.30
+	p += float(int(b.appeal)) / 400.0
+	p += float(int(b.get("commitment", 50))) / 500.0
+	if bool(b.get("former_champion", false)): p += 0.10
+	if int(b.age) <= 32: p += 0.22
+	elif int(b.age) <= 36: p += 0.10
+	elif int(b.age) >= 45: p -= 0.22
+	elif int(b.age) >= 41: p -= 0.12
+	p -= layoff_y * 0.035
+	p -= clampf(float(b.get("damage", 0.0)) * 0.002, 0.0, 0.18)
+	if int(b.earnings) > 5000000: p -= 0.12 # rich men stay retired
+	elif int(b.earnings) < 300000: p += 0.10 # bills bring men back
+	if int(b.get("retirements", 0)) >= 2: p *= 0.25
+	return clampf(p, 0.03, 0.92)
+
+## A suitable first opponent back: journeyman, novice, losing record,
+## or a thin-division man well below contender level.
+func comeback_opponent_ok(comeback_man: Dictionary, opp: Dictionary) -> bool:
+	if is_journeyman(opp) or is_generated_journeyman(opp): return true
+	if total_fights(opp) < 8: return true
+	if int(opp.wins) <= int(opp.losses) + 1: return true
+	return rank_of(opp) > 15 and not is_champion(opp)
+
+func find_comeback_opponent(b: Dictionary) -> Dictionary:
+	var best: Dictionary = {}
+	var best_score = -1e9
+	for o in rankings(int(b.div), "", String(b.get("gender", "M"))):
+		if o.id == b.id or o.mine or not available(o): continue
+		if not comeback_opponent_ok(b, o): continue
+		var sc = rng.randf_range(0.0, 10.0)
+		if is_generated_journeyman(o): sc += 40.0
+		elif is_journeyman(o): sc += 30.0
+		if String(o.get("region", "")) == String(b.get("region", "")): sc += 8.0
+		sc -= absf(float(overall(o)) - float(maxi(45, overall(b) - 18))) * 0.4
+		if sc > best_score:
+			best_score = sc; best = o
+	return best
+
+## The return itself: decline scaled by layoff and age, ranking points
+## cut so the place is re-earned, rust for the first two fights back.
+func _activate_comeback(b: Dictionary, purse: int, source: String) -> Dictionary:
+	var layoff = retirement_weeks(b)
+	var layoff_y = clampf(float(mini(layoff, 520)) / 52.0, 0.5, 10.0)
+	var age_f = 1.0 + maxf(0.0, float(int(b.age) - 34)) * 0.06
+	var drops = {
+		"speed": 2.2, "footwork": 2.0, "reflexes": 2.6, "agility": 2.2,
+		"hand_speed": 2.0, "stamina": 1.8, "chin": 1.6, "toughness": 1.2,
+		"defence": 1.4, "guarding": 1.4, "dexterity": 1.2, "power": 0.5,
+		"strength": 0.7, "jab": 0.8, "cross": 0.8, "hook": 0.8, "uppercut": 0.8}
+	for k in drops.keys():
+		if b.attrs.has(k):
+			var drop = int(round(float(drops[k]) * layoff_y * age_f * rng.randf_range(0.7, 1.3)))
+			if drop > 0:
+				b.attrs[k] = maxi(15, int(b.attrs[k]) - drop)
+				b.attr_delta[k] = int(b.attr_delta.get(k, 0)) - drop
+	b.potential = mini(int(b.potential), overall(b) + 4)
+	b.retired = false
+	b.farewell = false
+	b["comebacks"] = int(b.get("comebacks", 0)) + 1
+	b["comeback_pending"] = true
+	b["comeback_rust"] = 2
+	b["hof_eligible_abs"] = -1 # active again: the HOF clock stops
+	b.fitness = clampi(rng.randi_range(42, 62), 5, 100)
+	b.morale = clampi(int(b.morale) + 15, 0, 100)
+	b.rest_weeks = maxi(int(b.rest_weeks), 4) # a real camp first
+	b.weight_kg = float(b.weight_kg) + layoff_y * rng.randf_range(0.4, 1.1)
+	# Ranking re-earned: points and body points cut hard, BoxRec halved.
+	b.points = float(b.points) * 0.35
+	for body in bodies() + ["RING"]:
+		b.body_points[body] = float(b.body_points.get(body, b.points)) * 0.35
+	b["boxrec_points"] = float(b.get("boxrec_points", 0.0)) * 0.5
+	if not bool(b.get("former_champion", false)):
+		b.circuit = mini(circuit_of(b), 2)
+	b["hype"] = clampi(int(b.get("hype", 0)) + 35, 0, 100)
+	b.appeal = clampi(int(b.appeal) + 6, 0, 100)
+	if purse > 0:
+		b.earnings += purse
+		b.earnings_year = int(b.earnings_year) + purse
+	_invalidate_caches()
+	var years_txt = "%.1f years" % layoff_y if layoff_y >= 1.0 else "%d weeks" % layoff
+	add_news("🔙 COMEBACK: %s %s returns from retirement at %d after %s away (%s). Record %d-%d (%d KO). Slower, rusty, ranking to re-earn — first fight back will be a journeyman. One more run, or one fight too many?" % [flag_of(b.nation), b.name, int(b.age), years_txt, source, b.wins, b.losses, b.kos])
+	add_news("🎤 PRESS: %s at the comeback press conference: \"%s\"" % [b.name, ["I missed the lights. I missed the work. Judge me after the first one.", "The money is good. The itch never left. Both things are true.", "I am not here for a farewell tour. I am here to see what is left."][rng.randi() % 3]])
+	return {"ok": true, "purse": purse, "layoff": layoff}
+
+## Player invites a retired fighter back (own man or a legend). He may
+## refuse. force=true is for accepted offers, spontaneous returns, tests.
+func comeback_offer(b: Dictionary, force: bool = false) -> Dictionary:
+	var elig = comeback_eligibility(b)
+	if not bool(elig.ok):
+		if not force: add_news("🔙 %s" % String(elig.reason))
+		return {"ok": false, "reason": String(elig.reason)}
 	var purse = 100000 + int(b.appeal) * 4000
-	b.retired = false; b.farewell = false; b.morale = clampi(int(b.morale) + 15, 0, 100)
-	b.earnings += purse
-	if b.mine: money += purse
-	add_news("🔥 COMEBACK: %s returns from retirement for £%d. One more run, or one fight too many?" % [b.name, purse])
-	return {"ok": true, "purse": purse}
+	if not force and rng.randf() > comeback_accept_chance(b):
+		b.morale = clampi(int(b.morale) + 4, 0, 100)
+		add_news("🔙 %s turns the comeback down. \"I retired for a reason. Ask me again when the money is silly.\"" % b.name)
+		return {"ok": false, "reason": "%s refused the comeback." % b.name, "refused": true}
+	var was_mine = bool(b.mine)
+	var out = _activate_comeback(b, purse, "invited back by your gym" if was_mine else "lured back by your offer")
+	if was_mine:
+		money -= purse / 2 # camp and signing costs come out of the gym
+		b.contract_weeks = maxi(int(b.contract_weeks), 78)
+		b.promoter_id = -1
+		b.free_agent_since = -1
+	else:
+		money -= purse # you paid for the legend's return
+		if int(b.promoter_id) == -1:
+			b.free_agent_since = abs_week()
+	out["cost"] = purse / 2 if was_mine else purse
+	return out
+
+## Spontaneous CPU comebacks, checked monthly: a trickle, weighted to
+## names people remember. Your own retired men never return unasked —
+## they whisper, and the decision stays yours.
+func _comeback_month() -> void:
+	if week % 4 != 0: return
+	# Whispers first: retired names back in the gym.
+	if rng.randf() < 0.35:
+		var whisper_pool = boxers.filter(func(x): return bool(x.retired) and int(x.appeal) > 62 and int(x.age) < 48 and bool(comeback_eligibility(x).ok) and abs_week() - int(x.get("comeback_whisper_abs", -999)) > 52)
+		if not whisper_pool.is_empty():
+			var leg: Dictionary = whisper_pool[rng.randi() % whisper_pool.size()]
+			leg["comeback_whisper_abs"] = abs_week()
+			if leg.mine:
+				add_news("👀 %s, your retired fighter, is back in the gym and dropping hints. Invite him back from his Career tab if you want the comeback." % leg.name)
+			else:
+				add_news("👀 Comeback whispers: %s is back in the gym. A big enough offer could bring the legend back." % leg.name)
+	# Then, rarely, one actually returns under a promoter.
+	if rng.randf() > 0.22: return
+	var pool: Array = []
+	for b in boxers:
+		if b.mine or not b.retired: continue
+		if not bool(comeback_eligibility(b).ok): continue
+		var w = 1.0 + float(int(b.appeal)) / 25.0
+		if bool(b.get("former_champion", false)): w += 3.0
+		if int(b.age) > 44: w *= 0.25
+		if int(b.get("retirements", 0)) >= 2: w *= 0.15
+		pool.append([b, w])
+	if pool.is_empty(): return
+	var total_w = 0.0
+	for e in pool: total_w += float(e[1])
+	var roll = rng.randf() * total_w
+	var pick: Dictionary = {}
+	for e in pool:
+		roll -= float(e[1])
+		if roll <= 0.0:
+			pick = e[0]
+			break
+	if pick.is_empty(): pick = pool[0][0]
+	if rng.randf() > comeback_accept_chance(pick): return
+	var purse = 80000 + int(pick.appeal) * 3500
+	_activate_comeback(pick, purse, "signed by a promoter for one more run")
+	if not promoters.is_empty() and rng.randf() < 0.8:
+		var pr: Dictionary = promoters[rng.randi() % promoters.size()]
+		pick.promoter_id = int(pr.id)
+		pick.contract_weeks = rng.randi_range(52, 104)
+		pick.free_agent_since = -1
+		if not (pr.stable as Array).has(int(pick.id)): (pr.stable as Array).append(int(pick.id))
+	else:
+		pick.promoter_id = -1
+		pick.free_agent_since = abs_week()
+	# Book the journeyman first fight back straight away if one is free.
+	pick.rest_weeks = 0
+	var opp = find_comeback_opponent(pick)
+	if not opp.is_empty():
+		book_bout(pick, opp, rng.randi_range(5, 8), "Comeback Fight", 1.6, int(pick.promoter_id))
+	else:
+		pick.rest_weeks = 4
+
+## Hall of Fame: voted only after three years retired (or age 55+).
+## Coming back stops the clock; the next retirement restarts it.
+## Already-inducted men who return stay inducted.
+func hof_eligible(b: Dictionary) -> bool:
+	if not b.retired: return false
+	if hof_inducted.has(b.name): return false
+	var elig_abs = int(b.get("hof_eligible_abs", -1))
+	if elig_abs >= 0 and abs_week() < elig_abs and int(b.age) < 55: return false
+	return legacy_score(b) > 700.0
 
 func hof_vote() -> Array:
 	var inducted: Array = []
 	for b in hall_of_fame():
-		if hof_inducted.has(b.name): continue
-		if legacy_score(b) > 700.0 and rng.randf() < 0.8:
+		if not hof_eligible(b): continue
+		if rng.randf() < 0.8:
 			hof_inducted.append(b.name); inducted.append(b.name)
 			b.accolades.append("Hall of Fame inductee (%d)" % year)
 	if not inducted.is_empty():
-		add_news("🏛️ HALL OF FAME ceremony: %s voted in by the writers. Speeches, tears, old rivals embracing." % ", ".join(inducted))
+		add_news("🏛️ HALL OF FAME ceremony: %s voted in by the writers, three years retired and finally eligible. Speeches, tears, old rivals embracing." % ", ".join(inducted))
 	return inducted
 
 func olympics() -> void:
@@ -4982,11 +5422,7 @@ func _v3_week() -> void:
 		if int(b.get("hype", 0)) > 0 and week % 4 == 0: b["hype"] = maxi(0, int(b.hype) - 3)
 	if week == 30: olympics()
 	if week == 50: hof_vote()
-	if rng.randf() < 0.02:
-		var legends = boxers.filter(func(x): return bool(x.retired) and int(x.appeal) > 70 and int(x.age) < 48)
-		if not legends.is_empty():
-			var leg: Dictionary = legends[rng.randi() % legends.size()]
-			add_news("👀 Comeback whispers: %s is back in the gym. A big enough offer could bring the legend back." % leg.name)
+	_comeback_month()
 	# women CPU bouts keep their world moving (mixed cards share the card,
 	# separate world runs its own dates in the same weekly sim).
 	if women_mode() != "Off":

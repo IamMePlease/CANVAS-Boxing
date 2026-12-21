@@ -225,3 +225,34 @@ godot --headless --script test_sim.gd
   to Downloads or clipboard, import from a file, from Downloads or by
   pasting, with validation and a confirmation before anything is
   overwritten.
+
+## v3.6 — retirement comebacks and Real + Journeymen
+
+- Boxers come out of retirement. Yours, CPU fighters and legends can
+  return after at least six months away, pulled by money and unfinished
+  business, pushed back by age, damage and a full bank account. They
+  return older and slower, chin and timing dulled, fitness low, ranking
+  points cut so the place is re-earned, and rusty for their first two
+  fights. The first fight back is against a journeyman, a novice or a
+  losing record, never straight into a contender. Invite your own
+  retired fighter back from his Career tab (he may refuse), or accept a
+  comeback offer in the inbox: a promoter wanting your retired man back,
+  or a retired legend wanting your active fighter as the name on his
+  comeback poster. Comeback press conferences, whispers in the news,
+  and the occasional spontaneous return under a promoter keep the sport
+  talking. A second retirement is final, and a life-changing-injury
+  retirement never returns. Hall of Fame voting now waits three years
+  after retirement; coming back stops that clock, and the next
+  retirement restarts it. Already-inducted men who return stay inducted.
+- Fourth roster option: **Real + Journeymen**. Every real boxer of the
+  era, with a deep pool of generated club journeymen filling the lower
+  ranks of every division (women included), so real prospects learn on
+  journeymen instead of becoming champions in three fights. The
+  journeymen are capped in attributes, potential, appeal and ranking
+  points, carry losing records, stay unrated, and are marked
+  "🧱 CLUB JOURNEYMAN" in rankings and signing lists. They can become
+  known gatekeepers, never champions: the bodies will not sanction one
+  for a world title, and they never start as champions or mandatories.
+  The pool refills itself as journeymen retire, real debuts still turn
+  pro in their real years, and world title shots still need 10 pro
+  fights for everyone.
