@@ -254,12 +254,22 @@ var custom_venues: Array = []
 var promoters: Array = []
 var offers: Array = []
 var next_bout_id: int = 1
+var next_record_uid: int = 1
+var credibility: float = 50.0
+var credibility_ledger: Array = []
+var fighter_requests: Array = []
+var promises: Array = []
+var callouts: Array = []
+var world_era: Dictionary = {}
+var year_candidates: Dictionary = {}
+var week_best_fight: Dictionary = {}
+var next_request_id: int = 1 # v3.8: shared id for the two rows of one bout
 var card_venue_override: Dictionary = {}
 var settings: Dictionary = {"start_year": 2026, "bare_knuckle": false, "ref_sensitivity": "Standard", "outside_life": true, "ped_testing": "Standard", "start_level": "Regional", "roster": "Generated", "era": "2020-2026", "ratings": "CANVAS", "records_start": "Seeded", "mode": "Gym", "women": "Mixed cards", "fight_activity": "Normal"}
 var ppv_counter: int = 0
 var regional_champions: Dictionary = {} # "div|region" -> boxer_id (circuit title)
 var gym_level: int = 1
-var staff: Dictionary = {"cutman": 1, "physio": 0, "nutritionist": 0, "head_coach": 1}
+var staff: Dictionary = {"cutman": 1, "physio": 0, "nutritionist": 0, "head_coach": 1, "scout": 0}
 var broadcast: Dictionary = {"deal": "Local TV", "weekly": 0, "until_year": 0}
 var ticket_price: int = 50
 var hof_inducted: Array = []
@@ -978,6 +988,7 @@ func make_boxer(div: int, tier: float, age: int, nation_override: String = "") -
 			wk += rng.randi_range(6, 20)
 			if wk > 52: wk -= 52; yr += 1
 		# chronological: debut first, form dots read in order
+	_ensure_v38(b)
 	return b
 
 ## v3.6 generated club journeyman: capped attributes/potential/appeal and
@@ -1195,29 +1206,11 @@ func generate_world(per_division: int = 40, career_settings: Dictionary = {}) ->
 		_make_brother(a, c)
 		c.age = clampi(int(a.age) + rng.randi_range(-4, 4), 18, 40)
 		pairs += 1
-	if is_real_world():
-		# Seeded past opponents get real names from the same neighbourhood
-		# of divisions, so a Real record page never shows an invented man.
-		var near_by_div: Dictionary = {}
-		var journey_by_div: Dictionary = {}
-		for d2 in DIVISIONS.size():
-			near_by_div[d2] = boxers.filter(func(x): return bool(x.get("real", false)) and absi(int(x.div) - d2) <= 1)
-			journey_by_div[d2] = boxers.filter(func(x): return is_generated_journeyman(x) and String(x.get("gender", "M")) == "M" and absi(int(x.div) - d2) <= 1)
-		for b in boxers:
-			if not bool(b.get("real", false)): continue
-			var near: Array = near_by_div[int(b.div)]
-			var h_idx = 0
-			for h in b.history:
-				# Early seeded fights were learning fights: club journeymen.
-				var pool_h: Array = journey_by_div[int(b.div)] if (rmode == "Real + Journeymen" and h_idx < 8 and journey_by_div[int(b.div)].size() >= 2) else near
-				h_idx += 1
-				if pool_h.size() < 2: continue
-				var opp: Dictionary = pool_h[rng.randi() % pool_h.size()]
-				if opp.id == b.id: opp = pool_h[(pool_h.find(opp) + 1) % pool_h.size()]
-				h["opp_id"] = opp.id; h["opp_name"] = opp.name; h["opp_nation"] = opp.nation
-				h["opp_w"] = maxi(0, int(opp.wins) - rng.randi_range(0, 6))
-				h["opp_l"] = maxi(0, int(opp.losses) - rng.randi_range(0, 3))
-				h["opp_d"] = int(opp.draws)
+	# v3.8: seeded records are paired between real opponents in the
+	# world, so a bout on one man's record is on the other man's too.
+	# Unpaired seeded rows keep invented names and render greyed.
+	if not zero_records_start():
+		_link_seeded_records()
 	if zero_records_start():
 		# Everyone begins 0-0: amateur records kept, rankings by rating.
 		for b in boxers:
@@ -1360,12 +1353,683 @@ func resolve_record_opponent(h: Dictionary, self_id: int = -1) -> Dictionary:
 	if oid != -1 and oid != self_id:
 		var byid = by_id(oid)
 		if not byid.is_empty(): return byid
-	var nm = String(h.get("opp_name", ""))
-	if nm == "": return {}
-	_ensure_index()
-	var hit: Dictionary = _name_index.get(nm, {})
-	if not hit.is_empty() and int(hit.id) != self_id: return hit
+	# v3.8: opp_id is authoritative. The old exact-name fallback linked
+	# invented seeded names to real fighters who happened to share the
+	# name, which is exactly the one-sided record Long reported.
 	return {}
+
+## --- v3.8 WMMA5 / Leather-inspired systems ----------------------------
+## Researched from Grey Dog's forum + WMMA5 Developer's Journal and
+## Leather's update history (Reddit itself was blocked): organic
+## biographies and career footnotes, persona vs personality,
+## marketability split, regional popularity, heat and hype gambles,
+## stored call-outs with crowd interest, scouting fog with ranges and
+## scout reports, walking weight and the cut, talk-to-fighter requests
+## and tracked promises, a credibility ledger for your gym, fight
+## excitement ratings with Fight of the Night and expanded yearly
+## awards, world narratives/eras, and alumni second careers.
+
+const PERSONAS = ["Aggressive", "Braggart", "Joker", "Quiet", "Respectful", "Annoying", "Troll"]
+
+func _ensure_v38(b: Dictionary) -> void:
+	if b.has("persona") and b.has("market"):
+		return
+	var p: Dictionary = b.get("personality", {})
+	var temper = int(p.get("temper", 50))
+	var conf = int(p.get("confidence", 50))
+	var disc = int(p.get("discipline", 50))
+	var persona = "Respectful"
+	if temper >= 72: persona = "Aggressive"
+	elif conf >= 78 and disc < 55: persona = "Braggart"
+	elif temper >= 58 and disc < 42: persona = "Annoying"
+	elif disc >= 72 and temper < 38: persona = "Quiet"
+	elif conf >= 62 and temper < 55: persona = "Joker"
+	elif disc < 30: persona = "Troll"
+	b["persona"] = persona
+	var appeal = int(b.get("appeal", 50))
+	var agg = int((b.get("attrs", {}) as Dictionary).get("aggression", 50))
+	b["market"] = {
+		"charisma": clampi(appeal + rng.randi_range(-18, 18) + (14 if persona in ["Joker", "Braggart"] else 0), 5, 99),
+		"menace": clampi(int(agg * 0.7) + rng.randi_range(-10, 22) + (16 if persona == "Aggressive" else 0), 5, 99),
+		"interviews": clampi(conf + rng.randi_range(-20, 15) - (18 if persona == "Quiet" else 0), 5, 99),
+		"aura": clampi(appeal + rng.randi_range(-22, 12), 5, 99)}
+	b["heat"] = clampi(int(appeal * 0.6) + rng.randi_range(-8, 8), 0, 100)
+	b["pop_home"] = clampi(appeal + rng.randi_range(4, 22), 0, 100)
+	b["pop_world"] = clampi(appeal + rng.randi_range(-14, 4), 0, 100)
+	if not b.has("footnotes"): b["footnotes"] = []
+	b["scouted"] = int(b.get("scouted", 0))
+	var div = int(b.get("div", 17)) % 100
+	var limit = float(DIV_LIMITS[mini(div, DIV_LIMITS.size() - 1)])
+	b["walking_kg"] = float(b.get("walking_kg", snappedf(float(b.get("weight_kg", limit)) + rng.randf_range(1.5, 7.5) + float(div) * 0.12, 0.1)))
+	b["cut_skill"] = int(b.get("cut_skill", clampi(disc + rng.randi_range(-22, 22), 10, 99)))
+	if not b.has("alumni_role"): b["alumni_role"] = ""
+	b["hyped_until"] = int(b.get("hyped_until", -1))
+
+func marketability(b: Dictionary) -> int:
+	_ensure_v38(b)
+	var m: Dictionary = b.market
+	return int(round((int(m.charisma) + int(m.menace) + int(m.interviews) + int(m.aura)) / 4.0))
+
+func add_footnote(b: Dictionary, text: String) -> void:
+	_ensure_v38(b)
+	var notes: Array = b.footnotes
+	var line = "%d: %s" % [year, text]
+	if notes.has(line): return
+	notes.append(line)
+	while notes.size() > 14: notes.pop_front()
+
+## The organic biography: rewritten from live career state every time
+## the profile opens, so it grows with the man.
+func organic_bio(b: Dictionary) -> String:
+	_ensure_v38(b)
+	var parts: Array = []
+	var home = String(b.get("birthplace", ""))
+	var opener = "%s %s" % [flag_of(String(b.nation)), String(b.name)]
+	if String(b.get("nick", "")) != "": opener += ", \"%s\"," % String(b.nick)
+	opener += " is a %d-year-old %s %s from %s" % [int(b.age), String(b.get("style", "boxer")).to_lower(),
+		DIVISIONS[int(b.div) % 100].to_lower(), home if home != "" else String(b.nation)]
+	opener += " fighting out of %s." % String(b.get("region", region_of(String(b.nation))))
+	parts.append(opener)
+	if int(b.get("am_wins", 0)) + int(b.get("am_losses", 0)) > 0:
+		parts.append("He turned pro after a %d-%d amateur run%s." % [int(b.am_wins), int(b.am_losses),
+			" with %d amateur title(s)" % int(b.am_titles) if int(b.get("am_titles", 0)) > 0 else ""])
+	var belts = belts_of(b)
+	if is_undisputed(b):
+		parts.append("He currently holds every world belt at %s. Undisputed." % DIVISIONS[int(b.div) % 100])
+	elif not belts.is_empty():
+		parts.append("He currently holds the %s %s title." % [belt_labels(belts, b), DIVISIONS[int(b.div) % 100]])
+	elif not (b.get("title_history", {}) as Dictionary).is_empty():
+		parts.append("A former world champion, he has held %d title(s) across his career." % (b.title_history as Dictionary).size())
+	# The rival who defines him: most-faced opponent on the record.
+	var faced: Dictionary = {}
+	for h in b.history:
+		var nm = String(h.get("opp_name", ""))
+		if nm == "": continue
+		if not faced.has(nm): faced[nm] = [0, 0, 0]
+		faced[nm][0] = int(faced[nm][0]) + 1
+		if String(h.result) == "W": faced[nm][1] = int(faced[nm][1]) + 1
+		elif String(h.result) == "L": faced[nm][2] = int(faced[nm][2]) + 1
+	var rival = ""
+	var rival_n = 1
+	for nm in faced.keys():
+		if int(faced[nm][0]) > rival_n:
+			rival_n = int(faced[nm][0]); rival = String(nm)
+	if rival != "":
+		parts.append("His defining rivalry is with %s: %d meetings, %d-%d in the series." % [rival, rival_n, int(faced[rival][1]), int(faced[rival][2])])
+	if int(b.get("comebacks", 0)) > 0:
+		parts.append("He has already retired and come back %d time(s). The sport keeps calling him." % int(b.comebacks))
+	parts.append("Persona: %s. Marketability %d, heat %d. %s" % [String(b.persona), marketability(b), int(b.heat),
+		"A hometown hero, bigger at home than abroad." if int(b.pop_home) - int(b.pop_world) >= 18 else
+		("A travelling attraction, known everywhere." if int(b.pop_world) >= 70 else "Still building a name beyond his own region.")])
+	if bool(b.retired) and String(b.get("alumni_role", "")) != "":
+		parts.append("Since retiring he works as %s." % String(b.alumni_role))
+	return " ".join(parts)
+
+## --- Scouting fog ------------------------------------------------------
+## Your own men are known exactly. Everyone else is a range that
+## narrows as he fights in public and as your scout watches him.
+func scout_level(b: Dictionary) -> int:
+	if bool(b.get("mine", false)): return 10
+	_ensure_v38(b)
+	var lvl = int(b.get("scouted", 0)) + int(staff.get("scout", 0))
+	lvl += mini(4, (int(b.wins) + int(b.losses)) / 6)
+	if is_champion(b): lvl += 2
+	return clampi(lvl, 0, 10)
+
+func attr_range(b: Dictionary, key: String) -> Array:
+	var val = int((b.attrs as Dictionary).get(key, 50))
+	var lvl = scout_level(b)
+	if lvl >= 10: return [val, val]
+	var width = maxi(2, 26 - lvl * 3)
+	# Stable per-fighter offset so the band does not jitter between visits.
+	var seed_off = (int(b.id) * 31 + key.length() * 17) % maxi(1, width / 2)
+	var lo = clampi(val - width / 2 + seed_off - width / 4, 5, 99)
+	return [lo, clampi(lo + width, 5, 99)]
+
+func scout_report(b: Dictionary) -> String:
+	_ensure_v38(b)
+	var lvl = scout_level(b)
+	var best_key = ""
+	var best_val = -1
+	var weak_key = ""
+	var weak_val = 200
+	for k in ATTRS:
+		var v = int(b.attrs.get(k, 50))
+		if v > best_val: best_val = v; best_key = k
+		if v < weak_val: weak_val = v; weak_key = k
+	var danger = "His %s is the danger" % best_key.replace("_", " ") if lvl >= 3 else "Too little footage to name his main weapon"
+	var hole = "Test his %s" % weak_key.replace("_", " ") if lvl >= 5 else "His weaknesses are still guesswork"
+	var cut = float(b.walking_kg) - float(b.weight_kg)
+	var weight_line = "Walks around %.1f kg, cutting %.1f kg (%s at it)." % [float(b.walking_kg), cut,
+		"a professional" if int(b.cut_skill) >= 70 else ("erratic" if int(b.cut_skill) < 45 else "capable")]
+	return "Scout level %d/10. %s. %s. %s Persona %s, heat %d." % [lvl, danger, hole, weight_line, String(b.persona), int(b.heat)]
+
+func scout_fighter(b: Dictionary) -> Dictionary:
+	_ensure_v38(b)
+	var cost = 8000 + overall(b) * 250
+	if money < cost: return {"ok": false, "reason": "Scouting %s costs £%d. Not enough money." % [String(b.name), cost]}
+	if scout_level(b) >= 10: return {"ok": false, "reason": "You already know %s inside out." % String(b.name)}
+	money -= cost
+	b.scouted = clampi(int(b.scouted) + 2, 0, 8)
+	add_news("🔭 Your scout files a report on %s %s (knowledge now %d/10)." % [flag_of(String(b.nation)), String(b.name), scout_level(b)])
+	return {"ok": true, "cost": cost}
+
+## --- Heat, hype gambles, call-outs ------------------------------------
+func hype_fighter(b: Dictionary) -> Dictionary:
+	_ensure_v38(b)
+	var cost = 15000 + int(b.appeal) * 600
+	if money < cost: return {"ok": false, "reason": "A hype campaign for %s costs £%d." % [String(b.name), cost]}
+	if abs_week() <= int(b.hyped_until): return {"ok": false, "reason": "%s is already being hyped. Now he has to deliver." % String(b.name)}
+	money -= cost
+	b.hyped_until = abs_week() + 16
+	b.heat = clampi(int(b.heat) + 12, 0, 100)
+	b.hype = int(b.get("hype", 0)) + 8
+	add_news("📣 HYPE: %s %s is being pushed hard. Win and his stock soars. Lose to a nobody and the fall is public." % [flag_of(String(b.nation)), String(b.name)])
+	return {"ok": true, "cost": cost}
+
+func callout_interest(x: Dictionary, y: Dictionary) -> int:
+	_ensure_v38(x); _ensure_v38(y)
+	var v = int((int(x.heat) + int(y.heat)) / 2.0) + bout_stars(x, y) * 7
+	if opinion_of(x, y.id) <= -1 or opinion_of(y, x.id) <= -1: v += 18
+	if is_champion(x) or is_champion(y): v += 12
+	return clampi(v, 0, 100)
+
+func accept_callout(cid: int) -> Dictionary:
+	for c in callouts:
+		if int(c.id) != cid: continue
+		var from_b = by_id(int(c.from_id)); var to_b = by_id(int(c.to_id))
+		if from_b.is_empty() or to_b.is_empty(): return {"ok": false, "reason": "That call-out has gone cold."}
+		var mine = to_b if bool(to_b.mine) else from_b
+		var opp = from_b if bool(to_b.mine) else to_b
+		if not bool(mine.mine): return {"ok": false, "reason": "Neither man is yours to book."}
+		var res = book_bout(mine, opp, 6)
+		if bool(res.get("ok", false)):
+			callouts.erase(c)
+			add_news("🔥 CALL-OUT ANSWERED: %s vs %s is booked. The crowd asked for it and got it." % [String(mine.name), String(opp.name)])
+		return res
+	return {"ok": false, "reason": "Call-out not found."}
+
+## --- Credibility ledger -------------------------------------------------
+func credibility_add(delta: float, text: String) -> void:
+	credibility = clampf(credibility + delta, 0.0, 100.0)
+	credibility_ledger.append({"delta": delta, "text": text, "abs": abs_week(), "year": year})
+	while credibility_ledger.size() > 24: credibility_ledger.pop_front()
+
+func credibility_mult() -> float:
+	return 0.85 + credibility / 333.0 # 50 -> ~1.0, 100 -> 1.15, 0 -> 0.85
+
+## --- Talk to fighter: requests and promises -----------------------------
+func _make_fighter_request() -> void:
+	var mine: Array = []
+	for b in boxers:
+		if bool(b.mine) and not bool(b.retired): mine.append(b)
+	if mine.is_empty(): return
+	var b: Dictionary = mine[rng.randi() % mine.size()]
+	for r in fighter_requests:
+		if int(r.boxer_id) == int(b.id): return # one open ask per man
+	_ensure_v38(b)
+	var kinds: Array = ["activity", "purse", "weight"]
+	if rank_of(b) <= 15 and not is_champion(b): kinds.append("title")
+	var rivals: Array = []
+	for h in b.history:
+		if String(h.result) == "L" and int(h.get("opp_id", -1)) > 0:
+			var rb = by_id(int(h.opp_id))
+			if not rb.is_empty() and not rb.retired and not bool(rb.mine): rivals.append(rb)
+	if not rivals.is_empty(): kinds.append("rematch")
+	var kind = String(kinds[rng.randi() % kinds.size()])
+	var target_id = -1
+	var text = ""
+	match kind:
+		"title": text = "%s wants a title shot within six months. \"I have earned it. Book it or watch me walk.\"" % String(b.name)
+		"rematch":
+			var rb2: Dictionary = rivals[rng.randi() % rivals.size()]
+			target_id = int(rb2.id)
+			text = "%s wants the rematch with %s. \"That loss sits on my record. Let me fix it.\"" % [String(b.name), String(rb2.name)]
+		"weight": text = "%s wants to move division. The cut is killing him, or the men up there are calling. Either way he wants out of %s." % [String(b.name), DIVISIONS[int(b.div) % 100]]
+		"purse": text = "%s wants a pay rise and a bonus for his next win. \"The gate knows my name now. Pay like it.\"" % String(b.name)
+		_: text = "%s wants to stay busy: a fight booked inside three months, no long layoff." % String(b.name)
+	fighter_requests.append({"id": next_request_id, "boxer_id": int(b.id), "kind": kind,
+		"target_id": target_id, "text": text, "abs": abs_week(), "from_div": int(b.div)})
+	next_request_id += 1
+	add_news("🗣️ %s" % text)
+
+func respond_request(rid: int, how: String) -> Dictionary:
+	for r in fighter_requests.duplicate():
+		if int(r.id) != rid: continue
+		var b = by_id(int(r.boxer_id))
+		fighter_requests.erase(r)
+		if b.is_empty(): return {"ok": false, "reason": "He has left the gym."}
+		if how == "refuse":
+			b.morale = clampi(int(b.morale) - 8, 0, 100)
+			add_news("🗣️ You turn %s down flat. He nods, says nothing, and remembers." % String(b.name))
+			return {"ok": true}
+		var weeks = 26 if how == "promise" else 13
+		if String(r.kind) == "purse":
+			var bonus = 20000 + int(b.appeal) * 800
+			if money < bonus: return {"ok": false, "reason": "His bonus would be £%d. Not enough money." % bonus}
+			money -= bonus
+			b.morale = clampi(int(b.morale) + 10, 0, 100)
+			b.earnings = int(b.earnings) + bonus
+			add_news("💷 %s gets his £%d bonus. Happy fighter, happy camp." % [String(b.name), bonus])
+			return {"ok": true}
+		promises.append({"boxer_id": int(b.id), "kind": String(r.kind), "target_id": int(r.target_id),
+			"from_div": int(r.from_div), "deadline_abs": abs_week() + weeks, "text": String(r.text)})
+		b.morale = clampi(int(b.morale) + 4, 0, 100)
+		add_news("🤝 You %s %s: %s Deadline %s." % ["promise" if how == "promise" else "agree with", String(b.name),
+			String(r.kind).replace("_", " "), fmt_date_abs(abs_week() + weeks)])
+		return {"ok": true}
+	return {"ok": false, "reason": "Request not found."}
+
+func _promise_fulfilled(p: Dictionary, b: Dictionary) -> bool:
+	match String(p.kind):
+		"title":
+			var bout = booked_bout_of(b)
+			if not bout.is_empty() and not (bout.get("stakes", []) as Array).is_empty(): return true
+			return is_champion(b)
+		"rematch":
+			var bout2 = booked_bout_of(b)
+			if not bout2.is_empty() and int(p.target_id) in [int(bout2.a), int(bout2.b)]: return true
+			for h in b.history:
+				if int(h.get("opp_id", -1)) == int(p.target_id) and int(h.year) * 52 + int(h.week) > abs_week() - 60: return true
+			return false
+		"weight": return int(b.div) != int(p.from_div)
+		"activity":
+			if int(b.get("booked_bout", -1)) != -1: return true
+			return abs_week() - int(b.get("last_fight_abs", -999)) <= 13
+		_: return false
+
+func _promises_week() -> void:
+	for p in promises.duplicate():
+		var b = by_id(int(p.boxer_id))
+		if b.is_empty() or bool(b.retired):
+			promises.erase(p); continue
+		if _promise_fulfilled(p, b):
+			promises.erase(p)
+			b.morale = clampi(int(b.morale) + 9, 0, 100)
+			b.commitment = clampi(int(b.commitment) + 6, 0, 100)
+			add_news("🤝 Promise kept to %s. Loyalty like that survives a better offer." % String(b.name))
+		elif abs_week() > int(p.deadline_abs):
+			promises.erase(p)
+			b.morale = clampi(int(b.morale) - 16, 0, 100)
+			b.commitment = clampi(int(b.commitment) - 10, 0, 100)
+			credibility_add(-2.0, "Broke a promise to %s" % String(b.name))
+			add_news("💔 You broke your promise to %s. The whole gym heard about it." % String(b.name))
+	# Stale unanswered requests sour on their own.
+	for r in fighter_requests.duplicate():
+		if abs_week() - int(r.abs) > 10:
+			fighter_requests.erase(r)
+			var b2 = by_id(int(r.boxer_id))
+			if not b2.is_empty():
+				b2.morale = clampi(int(b2.morale) - 5, 0, 100)
+				add_news("🗣️ %s stops asking. Being ignored answers the question." % String(b2.name))
+
+## --- Fight excitement, heat/popularity consequences, awards ------------
+func bout_excitement(f: Dictionary, a: Dictionary, b: Dictionary, winner: int, method: String) -> int:
+	var v = 28.0
+	v += float(int(f.get("kd_a", 0)) + int(f.get("kd_b", 0))) * 11.0
+	if method in ["KO", "TKO", "RTD"]: v += 16.0
+	if int(f.round) >= int(f.rounds_total) - 1: v += 8.0 # went deep
+	var totals = judge_totals(f)
+	if not totals.is_empty():
+		var margin = 0.0
+		for t in totals: margin += absf(float(int(t[0]) - int(t[1])))
+		margin /= float(totals.size())
+		v += clampf(14.0 - margin * 1.6, 0.0, 14.0) # close cards thrill
+	v += float(bout_stars(a, b)) * 4.0
+	if winner == -1 and method != "NC": v += 6.0 # a good draw is a war
+	return clampi(int(round(v)), 5, 100)
+
+func _v38_after_bout(f: Dictionary, a: Dictionary, b: Dictionary, winner: int, method: String, excitement: int, title: bool) -> void:
+	_ensure_v38(a); _ensure_v38(b)
+	# Heat and popularity move with marketability; hype gambles pay or crater.
+	for x in [a, b]:
+		var other = b if int(x.id) == int(a.id) else a
+		var won = winner == int(x.id)
+		var lost = winner != -1 and not won
+		var hyped = abs_week() <= int(x.hyped_until)
+		var mkt = 0.6 + float(marketability(x)) / 125.0
+		if won:
+			var gain = int(round((4.0 + float(excitement) / 14.0) * mkt)) * (2 if hyped else 1)
+			x.heat = clampi(int(x.heat) + gain, 0, 100)
+			x.pop_world = clampi(int(x.pop_world) + int(round(gain * 0.55)), 0, 100)
+			x.pop_home = clampi(int(x.pop_home) + int(round(gain * 0.8)), 0, 100)
+			if hyped:
+				x.hyped_until = -1
+				add_news("📣 HYPE PAID OFF: %s delivered. His stock soars." % String(x.name))
+			if method in ["KO", "TKO", "RTD"] and int(x.kos) > 0 and int(x.kos) % 10 == 0:
+				add_footnote(x, "Reached %d career knockouts, stopping %s." % [int(x.kos), String(other.name)])
+			if title and (x.title_history as Dictionary).size() == 1:
+				add_footnote(x, "Won his first world title, beating %s." % String(other.name))
+			if overall(other) - overall(x) >= 7:
+				add_footnote(x, "Shocked the sport, upsetting %s." % String(other.name))
+				_track_year_candidate("upset", excitement + (overall(other) - overall(x)) * 3, x, other, method)
+		elif lost:
+			var drop = int(round((3.0 + float(100 - excitement) / 25.0))) * (2 if hyped and overall(other) < overall(x) - 4 else 1)
+			x.heat = clampi(int(x.heat) - drop, 0, 100)
+			x.pop_world = clampi(int(x.pop_world) - int(round(drop * 0.4)), 0, 100)
+			if hyped:
+				x.hyped_until = -1
+				add_news("📣 HYPE BACKFIRED: %s was pushed hard and lost. The fall is public." % String(x.name))
+			if method in ["Split Decision", "Majority Decision"]:
+				add_footnote(x, "Lost a disputed %s to %s. Many scored it his way." % [method.to_lower(), String(other.name)])
+		else:
+			x.heat = clampi(int(x.heat) + int(round(float(excitement) / 22.0)), 0, 100)
+		x.scouted = clampi(int(x.scouted) + (1 if excitement >= 65 or title else 0), 0, 8)
+	# Credibility: your matchmaking is judged in public.
+	if bool(a.mine) or bool(b.mine):
+		var mine = a if bool(a.mine) else b
+		var opp = b if bool(a.mine) else a
+		if title and rank_of(opp) <= 12:
+			credibility_add(1.6, "%s in a real title fight" % String(mine.name))
+		elif rank_of(mine) <= 12 and not is_rated(opp) and int(mine.wins) >= 10:
+			credibility_add(-1.8, "Soft touch for %s" % String(mine.name))
+		elif excitement >= 78:
+			credibility_add(1.0, "%s in a thriller" % String(mine.name))
+	# Awards tracking and Fight of the Night.
+	_track_year_candidate("fight", excitement, a, b, method)
+	if method in ["KO", "TKO", "RTD"] and winner != -1:
+		var w = a if winner == int(a.id) else b
+		var l = b if winner == int(a.id) else a
+		_track_year_candidate("ko", excitement + maxi(0, 8 - int(f.round)) * 2, w, l, method)
+	if excitement > int(week_best_fight.get("excitement", 0)):
+		week_best_fight = {"excitement": excitement, "a_id": int(a.id), "b_id": int(b.id), "method": method}
+
+func _track_year_candidate(kind: String, score: int, x: Dictionary, y: Dictionary, method: String) -> void:
+	var cur: Dictionary = year_candidates.get(kind, {})
+	if score > int(cur.get("score", 0)):
+		year_candidates[kind] = {"score": score, "x_id": int(x.id), "y_id": int(y.id),
+			"x_name": String(x.name), "y_name": String(y.name), "method": method, "year": year}
+
+func _fight_of_the_night() -> void:
+	if int(week_best_fight.get("excitement", 0)) >= 72:
+		var x = by_id(int(week_best_fight.a_id)); var y = by_id(int(week_best_fight.b_id))
+		if not x.is_empty() and not y.is_empty():
+			for z in [x, y]:
+				z.earnings = int(z.earnings) + 25000
+				z.earnings_year = int(z.earnings_year) + 25000
+				_ensure_v38(z)
+				z.heat = clampi(int(z.heat) + 5, 0, 100)
+				if bool(z.mine): money += 25000
+			add_news("🔥 FIGHT OF THE NIGHT: %s vs %s (excitement %d). Both men take a £25,000 bonus. Even the loser leaves worth more." % [
+				String(x.name), String(y.name), int(week_best_fight.excitement)])
+	week_best_fight = {}
+
+## --- World narratives and eras ------------------------------------------
+func _world_narrative() -> void:
+	if abs_week() < int(world_era.get("until_abs", 0)): return
+	var roll = rng.randf()
+	if roll < 0.22:
+		world_era = {"name": "Broadcast boom", "until_abs": abs_week() + 104, "purse_mult": 1.25, "gate_mult": 1.15}
+		add_news("🌍 ERA: a broadcast bidding war breaks out. Purses and gates swell across the sport for two years.")
+	elif roll < 0.40:
+		world_era = {"name": "Recession", "until_abs": abs_week() + 78, "purse_mult": 0.78, "gate_mult": 0.82}
+		add_news("🌍 ERA: recession bites. Sponsors pull back, purses shrink, and only real fights sell.")
+	elif roll < 0.58 and not promoters.is_empty():
+		var pr: Dictionary = promoters[rng.randi() % promoters.size()]
+		var freed = 0
+		for b in boxers:
+			if int(b.get("promoter_id", -1)) == int(pr.id) and not bool(b.retired):
+				release_to_free_agency(b, "%s went bankrupt" % String(pr.get("company", pr.name)))
+				freed += 1
+		world_era = {"name": "Promoter collapse", "until_abs": abs_week() + 52, "purse_mult": 1.0, "gate_mult": 1.0}
+		add_news("🌍 ERA: %s (%s) goes bankrupt. %d fighters hit free agency overnight. The market is open." % [String(pr.name), String(pr.get("company", pr.nick)), freed])
+	elif roll < 0.78:
+		var nation = String(NATIONS[rng.randi() % NATIONS.size()])
+		world_era = {"name": "Golden generation: %s" % nation, "until_abs": abs_week() + 104, "purse_mult": 1.05, "gate_mult": 1.0}
+		add_news("🌍 ERA: %s produces a golden generation. Watch their prospects flood the rankings." % nation)
+	else:
+		world_era = {"name": "Steady years", "until_abs": abs_week() + 104, "purse_mult": 1.0, "gate_mult": 1.0}
+		add_news("🌍 The sport settles into steady years. No boom, no crash. Just boxing.")
+
+func era_purse_mult() -> float: return float(world_era.get("purse_mult", 1.0))
+func era_gate_mult() -> float: return float(world_era.get("gate_mult", 1.0))
+
+## --- Alumni second careers ----------------------------------------------
+func _assign_alumni_role(b: Dictionary) -> void:
+	_ensure_v38(b)
+	if String(b.alumni_role) != "" and int(b.get("retirements", 1)) >= 2: return
+	var iq = int(b.attrs.get("ring_iq", 50))
+	var role = "a pundit on the broadcasts"
+	if iq >= 78: role = "a trainer, teaching the craft he mastered"
+	elif int(b.attrs.get("chin", 50)) >= 80 and iq < 62: role = "a cutman, brave hands in other men's corners"
+	elif marketability(b) >= 72: role = "a promoter, selling the next generation"
+	elif int(b.personality.get("discipline", 50)) >= 75: role = "a judge, scorecard in hand"
+	elif int(b.appeal) < 35: role = "a quiet life away from the sport"
+	b.alumni_role = role
+	add_footnote(b, "Retired and became %s." % role)
+	if int(b.appeal) >= 55 or is_champion(b) or not (b.title_history as Dictionary).is_empty():
+		add_news("🎓 %s will stay in boxing as %s." % [String(b.name), role])
+
+func alumni_list() -> Array:
+	var out: Array = []
+	for b in boxers:
+		if bool(b.retired) and String(b.get("alumni_role", "")) != "":
+			out.append(b)
+	out.sort_custom(func(x, y): return legacy_score(x) > legacy_score(y))
+	return out.slice(0, 15)
+
+## Weekly v3.8 heartbeat: heat cools, call-outs form, requests arrive,
+## promises are judged, credibility drifts home, eras roll.
+func _v38_week() -> void:
+	_fight_of_the_night()
+	_promises_week()
+	if week % 4 == 0:
+		credibility = clampf(credibility + (50.0 - credibility) * 0.04, 0.0, 100.0)
+		for b in boxers:
+			if bool(b.retired): continue
+			_ensure_v38(b)
+			if abs_week() - int(b.get("last_fight_abs", -999)) > 20:
+				b.heat = clampi(int(b.heat) - 2, 0, 100)
+		# Persona-driven call-outs, stored with crowd interest.
+		var made = 0
+		for i in 40:
+			if made >= 2: break
+			var x: Dictionary = boxers[rng.randi() % boxers.size()]
+			if bool(x.retired) or bool(x.mine): continue
+			_ensure_v38(x)
+			if String(x.persona) not in ["Aggressive", "Braggart", "Annoying", "Troll"]: continue
+			var r = rankings(int(x.div) % 100, "", String(x.get("gender", "M")))
+			if r.size() < 6: continue
+			var y: Dictionary = r[rng.randi() % mini(10, r.size())]
+			if int(y.id) == int(x.id) or bool(y.retired): continue
+			var interest = callout_interest(x, y)
+			if interest < 45: continue
+			callouts.append({"id": next_request_id, "from_id": int(x.id), "to_id": int(y.id),
+				"interest": interest, "abs": abs_week()})
+			next_request_id += 1
+			made += 1
+			add_news("📣 CALL-OUT: %s %s (%s) calls out %s %s. Crowd interest %d/100.%s" % [
+				flag_of(String(x.nation)), String(x.name), String(x.persona), flag_of(String(y.nation)), String(y.name), interest,
+				" He is calling out YOUR man. Answer it from his page." if bool(y.mine) else ""])
+		while callouts.size() > 14: callouts.pop_front()
+		callouts = callouts.filter(func(c): return abs_week() - int(c.abs) <= 20)
+	if week % 6 == 0:
+		_make_fighter_request()
+	if week == 1:
+		_world_narrative()
+
+## --- v3.8 record symmetry ----------------------------------------------
+## Every bout lives on BOTH fighters' records. Live fights always wrote
+## both rows; seeded histories invented opponents (or, in Real mode,
+## borrowed a real name without writing his side), and a few edits
+## (overturn reviews, library imports) only touched one side. Seeded
+## rows are now paired between fighters in the world, live rows share
+## a uid, and saves are repaired on load by adding missing mirrors.
+## Invented seeded names that cannot be paired stay greyed (opp_id -1).
+
+static func inverted_result(r: String) -> String:
+	match r:
+		"W": return "L"
+		"L": return "W"
+		_: return r
+
+func _mirror_row(b: Dictionary, h: Dictionary, opp: Dictionary) -> Dictionary:
+	var m = h.duplicate(true)
+	m["opp_id"] = int(b.id); m["opp_name"] = String(b.name); m["opp_nation"] = String(b.nation)
+	m["result"] = inverted_result(String(h.get("result", "")))
+	m["opp_w"] = maxi(0, int(b.wins) - (1 if String(h.get("result", "")) == "W" else 0))
+	m["opp_l"] = maxi(0, int(b.losses) - (1 if String(h.get("result", "")) == "L" else 0))
+	m["opp_d"] = int(b.draws)
+	m["weight_kg"] = float(h.get("opp_weight_kg", opp.get("weight_kg", 0.0)))
+	m["opp_weight_kg"] = float(h.get("weight_kg", b.get("weight_kg", 0.0)))
+	m["div"] = DIVISIONS[int(opp.div)]
+	m["purse"] = int(h.get("purse", 0))
+	return m
+
+## Signature identifying one bout from either side, for mirror matching
+## in saves written before uids existed.
+func _row_signature(b: Dictionary, h: Dictionary) -> String:
+	var uid = int(h.get("uid", 0))
+	if uid > 0: return "u%d" % uid
+	var lo = mini(int(b.id), int(h.get("opp_id", -1)))
+	var hi = maxi(int(b.id), int(h.get("opp_id", -1)))
+	var res_lo = String(h.get("result", "")) if int(b.id) == lo else inverted_result(String(h.get("result", "")))
+	return "%d|%d|%d|%d|%s|%d|%s" % [lo, hi, int(h.get("year", 0)), int(h.get("week", 0)), String(h.get("method", "")), int(h.get("round", 0)), res_lo]
+
+## Add any missing mirror rows. Totals (wins/losses) are NOT touched:
+## they already counted the bout, only the record page was one-sided.
+## Returns how many mirrors were added. Idempotent.
+func repair_record_symmetry() -> int:
+	_ensure_index()
+	var counts: Dictionary = {} # signature -> {side_id: count, sample_b, sample_h}
+	for b in boxers:
+		for h in b.history:
+			var oid = int(h.get("opp_id", -1))
+			if oid <= 0 or oid == int(b.id): continue
+			if by_id(oid).is_empty():
+				h["opp_id"] = -1 # opponent left the world; name stays greyed
+				continue
+			var sig = _row_signature(b, h)
+			if not counts.has(sig): counts[sig] = {"sides": {}, "rows": []}
+			var sides: Dictionary = counts[sig]["sides"]
+			sides[int(b.id)] = int(sides.get(int(b.id), 0)) + 1
+			(counts[sig]["rows"] as Array).append([b, h])
+	var added = 0
+	for sig in counts.keys():
+		var sides: Dictionary = counts[sig]["sides"]
+		if sides.size() != 1: continue
+		var pair: Array = (counts[sig]["rows"] as Array)[0]
+		var b: Dictionary = pair[0]
+		var h: Dictionary = pair[1]
+		var opp = by_id(int(h.opp_id))
+		if opp.is_empty(): continue
+		for i in int(sides[int(b.id)]):
+			opp.history.append(_mirror_row(b, h, opp))
+			added += 1
+		opp.history.sort_custom(func(x, y): return int(x.year) * 100 + int(x.week) < int(y.year) * 100 + int(y.week))
+	return added
+
+## Pair seeded W rows with seeded L rows (and D with D) between fighters
+## of the same sex in neighbouring divisions, harmonising date, method
+## and venue so both record pages tell the same story.
+func _link_seeded_records() -> void:
+	_ensure_index()
+	# Bucket unmatched L/D rows by gender|div|year.
+	var buckets: Dictionary = {}
+	for b in boxers:
+		for h in b.history:
+			if int(h.get("opp_id", -1)) != -1: continue
+			var r = String(h.get("result", ""))
+			if r != "L" and r != "D": continue
+			var key = "%s|%d|%d" % [String(b.get("gender", "M")), int(b.div), int(h.get("year", year))]
+			if not buckets.has(key): buckets[key] = []
+			buckets[key].append([b, h])
+	var stoppage = ["KO", "TKO", "RTD"]
+	for b in boxers:
+		var h_idx = 0
+		for h in b.history:
+			h_idx += 1
+			if int(h.get("opp_id", -1)) != -1: continue
+			var r = String(h.get("result", ""))
+			if r != "W" and r != "D": continue
+			var want = "L" if r == "W" else "D"
+			var best: Array = []
+			var best_score = -999.0
+			for dd in [-1, 0, 1]:
+				for dy in range(-2, 3):
+					var key = "%s|%d|%d" % [String(b.get("gender", "M")), int(b.div) + dd, int(h.get("year", year)) + dy]
+					var bucket: Array = buckets.get(key, [])
+					var checked = 0
+					for cand in bucket:
+						if checked >= 60: break
+						var cb: Dictionary = cand[0]
+						var ch: Dictionary = cand[1]
+						if int(cb.id) == int(b.id): continue
+						if int(ch.get("opp_id", -1)) != -1: continue
+						if String(ch.get("result", "")) != want: continue
+						checked += 1
+						var score = 10.0 - absf(float(dy)) * 2.0 - absf(float(dd)) * 3.0
+						var hm = String(h.get("method", ""))
+						var cm = String(ch.get("method", ""))
+						if (hm in stoppage) == (cm in stoppage): score += 3.0
+						if hm == cm: score += 2.0
+						# Early learning fights belong against club journeymen.
+						if h_idx <= 8 and is_generated_journeyman(cb): score += 4.0
+						if bool(b.get("real", false)) and bool(cb.get("real", false)): score += 2.0
+						if score > best_score:
+							best_score = score; best = cand
+			if best.is_empty(): continue
+			var opp: Dictionary = best[0]
+			var oh: Dictionary = best[1]
+			var uid = next_record_uid; next_record_uid += 1
+			h["opp_id"] = int(opp.id); h["opp_name"] = String(opp.name); h["opp_nation"] = String(opp.nation)
+			h["opp_w"] = maxi(0, int(opp.wins) - rng.randi_range(0, 6))
+			h["opp_l"] = maxi(0, int(opp.losses) - rng.randi_range(0, 3))
+			h["opp_d"] = int(opp.draws); h["uid"] = uid
+			oh["opp_id"] = int(b.id); oh["opp_name"] = String(b.name); oh["opp_nation"] = String(b.nation)
+			oh["opp_w"] = maxi(0, int(b.wins) - rng.randi_range(0, 6))
+			oh["opp_l"] = maxi(0, int(b.losses) - rng.randi_range(0, 3))
+			oh["opp_d"] = int(b.draws); oh["uid"] = uid
+			# One bout, one story: the winner's row sets date/method/venue.
+			oh["year"] = int(h.get("year", year)); oh["week"] = int(h.get("week", 1))
+			oh["method"] = String(h.get("method", "")); oh["round"] = int(h.get("round", 0))
+			oh["rounds_total"] = int(h.get("rounds_total", 8)); oh["venue"] = String(h.get("venue", ""))
+			oh["title"] = bool(h.get("title", false))
+	# Leftover rows on REAL fighters: borrow a real/club opponent and
+	# write his mirror, dropping one of his unpaired invented rows of
+	# the same result so his history length still matches his totals.
+	if is_real_world():
+		var pool_cache: Dictionary = {}
+		for b in boxers:
+			if not bool(b.get("real", false)): continue
+			for h in b.history:
+				if int(h.get("opp_id", -1)) != -1: continue
+				var pkey = "%s|%d" % [String(b.get("gender", "M")), int(b.div)]
+				if not pool_cache.has(pkey):
+					var built: Array = []
+					for x in boxers:
+						if String(x.get("gender", "M")) != String(b.get("gender", "M")): continue
+						if absi(int(x.div) - int(b.div)) > 1: continue
+						if bool(x.get("real", false)) or is_generated_journeyman(x): built.append(x)
+					pool_cache[pkey] = built
+				var pool: Array = (pool_cache[pkey] as Array).filter(func(x): return int(x.id) != int(b.id))
+				if pool.is_empty(): continue
+				var opp2: Dictionary = pool[rng.randi() % pool.size()]
+				var uid2 = next_record_uid; next_record_uid += 1
+				h["opp_id"] = int(opp2.id); h["opp_name"] = String(opp2.name); h["opp_nation"] = String(opp2.nation)
+				h["opp_w"] = maxi(0, int(opp2.wins) - rng.randi_range(0, 6))
+				h["opp_l"] = maxi(0, int(opp2.losses) - rng.randi_range(0, 3))
+				h["opp_d"] = int(opp2.draws); h["uid"] = uid2
+				var mirror = _mirror_row(b, h, opp2)
+				# Drop an unpaired invented row of the mirror's result.
+				for i in range(opp2.history.size() - 1, -1, -1):
+					var oh2: Dictionary = opp2.history[i]
+					if int(oh2.get("opp_id", -1)) == -1 and String(oh2.get("result", "")) == String(mirror.result):
+						opp2.history.remove_at(i)
+						break
+				opp2.history.append(mirror)
+				opp2.history.sort_custom(func(x, y): return int(x.year) * 100 + int(x.week) < int(y.year) * 100 + int(y.week))
+
+## Link a freshly imported fighter's seeded rows into this world.
+func _link_imported_records(nb: Dictionary) -> void:
+	for h in nb.history:
+		h["uid"] = 0
+		if int(h.get("opp_id", -1)) != -1:
+			var hit = by_id(int(h.opp_id))
+			if hit.is_empty() or String(hit.name) != String(h.get("opp_name", "")):
+				h["opp_id"] = -1
+	_link_seeded_records()
+	repair_record_symmetry()
 
 func rankings(div: int, body: String = "", gender: String = "M") -> Array:
 	if _rank_cache_week != abs_week():
@@ -1658,6 +2322,7 @@ func purse_for(a: Dictionary, b: Dictionary) -> int:
 	elif is_undefeated(a) or is_undefeated(b):
 		base = int(base * 1.2)
 	base = int(base * (0.8 + float(a.appeal + b.appeal) / 500.0))
+	base = int(base * era_purse_mult() * (0.85 + float(marketability(a) + marketability(b)) / 650.0) * (0.9 + float(int(a.get("heat", 30)) + int(b.get("heat", 30))) / 600.0))
 	if is_elite_amateur(a) or is_elite_amateur(b): base = int(base * 1.35)
 	base = int(base * (1.0 + float(int(a.get("hype", 0)) + int(b.get("hype", 0))) / 220.0))
 	if is_bare_knuckle(): base = int(base * 0.85) # smaller purses, bigger spectacle
@@ -2235,7 +2900,7 @@ func new_fight(a: Dictionary, b: Dictionary, rounds_total: int, stakes: Array = 
 		opts["referee"] = ref.name
 		opts["ref_sensitivity"] = ref.sensitivity
 	return {"a": a.id, "b": b.id, "rounds_total": rounds_total, "round": 0,
-		"hp_a": _durability(a), "hp_b": _durability(b), "stam_a": 100.0, "stam_b": 100.0,
+		"hp_a": _durability(a), "hp_b": _durability(b), "stam_a": _cut_stamina(a), "stam_b": _cut_stamina(b),
 		"score_a": 0, "score_b": 0, "kd_a": 0, "kd_b": 0, "log": [],
 		"done": false, "winner": -1, "method": "", "body_a": 0.0, "body_b": 0.0,
 		"fouls_a": 0, "fouls_b": 0, "cuts_a": false, "cuts_b": false,
@@ -2250,6 +2915,14 @@ func new_fight(a: Dictionary, b: Dictionary, rounds_total: int, stakes: Array = 
 		"bare_knuckle": is_bare_knuckle(), "round_minutes": 2 if is_bare_knuckle() else 3,
 		"referee": String(opts.get("referee", "")), "ref_sensitivity": String(opts.get("ref_sensitivity", "")), "fast": bool(opts.get("fast", false)),
 		"venue": String(opts.get("venue", "")), "venue_flag": String(opts.get("venue_flag", ""))}
+
+## A brutal cut buys size and costs engine. Skill at cutting softens it.
+func _cut_stamina(b: Dictionary) -> float:
+	_ensure_v38(b)
+	var cut = maxf(0.0, float(b.walking_kg) - float(b.weight_kg))
+	var drain = clampf((cut - 3.0) * 1.6 - float(int(b.cut_skill) - 50) / 12.0, 0.0, 14.0)
+	if int(b.age) >= 34: drain += 2.0
+	return 100.0 - drain
 
 func punch_totals(stats: Dictionary) -> Array:
 	var landed = 0
@@ -2504,6 +3177,13 @@ func _round_commentary(f: Dictionary, a: Dictionary, b: Dictionary, ctx: Diction
 			"{L} spits blood into the bucket and stares across the ring. He is not done yet.",
 			"Both men touch gloves at the bell. Respect, but no mercy coming."])
 	if extra_t != "": parts.append(_fmt_line(extra_t, a, b, w, l))
+	# Template pools can run dry in a one-sided fight. Factual fallback
+	# lines keep every round called, unique by round and numbers.
+	if parts.size() < 2:
+		parts.append("Round %d belongs to %s on the cards in most eyes, %d clean shots landed against %d for %s, and the pattern of the fight is set." % [
+			int(f.round), String(w.name), int(ctx.landed_w), int(ctx.landed_l), String(l.name)])
+	if parts.size() < 2:
+		parts.append("%s keeps his shape behind the jab while %s looks for a way inside, feinting, stepping, and finding the door closed again." % [String(w.name), String(l.name)])
 	return " ".join(parts)
 
 func fight_round(f: Dictionary, tactic_a: String, tactic_b: String) -> String:
@@ -2816,9 +3496,10 @@ func _record_history(x: Dictionary, opp: Dictionary, result: String, method: Str
 		"referee": String(extra.get("referee", "")), "stars": int(extra.get("stars", 0)), "stars_preview": int(extra.get("stars_preview", extra.get("stars", 0))),
 		"weight_kg": float(extra.get("weight_kg", x.get("weight_kg", 0.0))),
 		"opp_weight_kg": float(extra.get("opp_weight_kg", opp.get("weight_kg", 0.0))),
-		"venue_city": String(extra.get("venue_city", "")), "notes": String(extra.get("notes", ""))}
+		"venue_city": String(extra.get("venue_city", "")), "notes": String(extra.get("notes", "")),
+		"uid": int(extra.get("uid", 0)), "exhibition": bool(extra.get("exhibition", false))}
 	x.history.append(row)
-	if x.history.size() > 80: x.history = x.history.slice(x.history.size() - 80)
+	if x.history.size() > 140: x.history = x.history.slice(x.history.size() - 140)
 
 ## Result badge like BoxRec: W-KO, L-TKO, W-UD, W-PTS, D, NC.
 static func result_badge(h: Dictionary) -> String:
@@ -3028,6 +3709,7 @@ func _retire_boxer(b: Dictionary, reason: String) -> void:
 	if was_champ:
 		_strip_title(b, reason)
 	b.legacy_bonus = float(b.legacy_bonus) + 5.0
+	_assign_alumni_role(b)
 
 ## Rare, accumulated: brutal KOs, damage load, repeated training injuries,
 ## age and bare-knuckle wear raise the risk. Never from one ordinary fight.
@@ -3085,6 +3767,15 @@ func _outside_life_week() -> void:
 			if String(h.result) == "L" and rng.randf() < 0.5:
 				h["result"] = "NC"; h["method"] = "NC (overturned)"
 				b.losses = maxi(0, int(b.losses) - 1); b.ncs = int(b.ncs) + 1
+				# v3.8: the win comes off the other man's record too.
+				var cheat = by_id(int(h.get("opp_id", -1)))
+				if not cheat.is_empty():
+					for mh in cheat.history:
+						if int(mh.get("opp_id", -1)) == int(b.id) and int(mh.get("year", 0)) == int(h.get("year", 0)) and String(mh.get("result", "")) == "W":
+							mh["result"] = "NC"; mh["method"] = "NC (overturned)"
+							cheat.wins = maxi(0, int(cheat.wins) - 1); cheat.ncs = int(cheat.ncs) + 1
+							if String(h.get("method", "")).contains("KO"): cheat.kos = maxi(0, int(cheat.kos) - 1)
+							break
 				add_news("📜 Review complete: %s's loss to %s is removed from his record after the opponent's substance violation. It is now a no contest." % [b.name, String(h.opp_name)])
 				fixed = true
 				break
@@ -3192,9 +3883,11 @@ func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 	var kd_note = ""
 	if int(f.get("kd_a", 0)) + int(f.get("kd_b", 0)) > 0:
 		kd_note = "%s down %d, %s down %d." % [a.name, int(f.kd_a), b.name, int(f.kd_b)]
-	var hist_extra = {"rounds_total": int(f.rounds_total), "venue": venue_name, "notes": kd_note,
+	var excitement = bout_excitement(f, a, b, winner, method)
+	var bout_uid = next_record_uid; next_record_uid += 1
+	var hist_extra = {"uid": bout_uid, "exhibition": bool(f.get("exhibition", false)), "rounds_total": int(f.rounds_total), "venue": venue_name, "notes": kd_note,
 		"belts": stakes.map(func(z): return belt_label(String(z), a)), "purse": purse,
-		"scores": score_text, "referee": String(f.get("referee", "")), "stars": bout_stars_final(a, b, f), "stars_preview": bout_stars(a, b)}
+		"scores": score_text, "referee": String(f.get("referee", "")), "stars": bout_stars_final(a, b, f), "stars_preview": bout_stars(a, b), "excitement": excitement}
 	_update_boxrec(a, b, winner, method)
 	if winner == -1:
 		if method == "NC" or method == "Technical Draw":
@@ -3338,6 +4031,8 @@ func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 			x["comeback_rust"] = maxi(0, int(x.comeback_rust) - 1)
 		if bool(x.get("farewell", false)) and not x.retired:
 			_retire_boxer(x, "farewell fight")
+	_v38_after_bout(f, a, b, winner, method, excitement, title)
+	res["excitement"] = excitement
 	if not quiet: _invalidate_caches()
 	return res
 
@@ -3636,6 +4331,7 @@ func advance_week() -> void:
 	_promoter_week()
 	_cpu_offers_week()
 	_callouts_and_mandatories()
+	_v38_week()
 	var wages = 0
 	for b in boxers:
 		if b.mine and not b.retired: wages += 400 + overall(b) * 12
@@ -4252,6 +4948,26 @@ func _year_end_awards() -> void:
 		young.accolades.append("Young Boxer of the Year (%d)" % year)
 		young.legacy_bonus = float(young.legacy_bonus) + 15.0
 		add_news("🌟 %s %s is Young Boxer of the Year %d!" % [flag_of(young.nation), young.name, year])
+	# v3.8 expanded awards from tracked candidates.
+	for kind in ["fight", "ko", "upset"]:
+		var cand: Dictionary = year_candidates.get(kind, {})
+		if cand.is_empty(): continue
+		var label = {"fight": "Fight of the Year", "ko": "Knockout of the Year", "upset": "Upset of the Year"}[kind]
+		var cx = by_id(int(cand.get("x_id", -1)))
+		if kind == "fight":
+			add_news("🌟 %s %d: %s vs %s. A war people will argue about for years." % [label, year, String(cand.x_name), String(cand.y_name)])
+			for zid in [int(cand.x_id), int(cand.y_id)]:
+				var z = by_id(zid)
+				if not z.is_empty():
+					z.awards = int(z.awards) + 1
+					z.accolades.append("%s (%d)" % [label, year])
+					add_footnote(z, "Shared the %s with %s." % [label, String(cand.y_name) if zid == int(cand.x_id) else String(cand.x_name)])
+		elif not cx.is_empty():
+			cx.awards = int(cx.awards) + 1
+			cx.accolades.append("%s (%d)" % [label, year])
+			cx.legacy_bonus = float(cx.legacy_bonus) + 12.0
+			add_news("🌟 %s %d: %s %s, for the %s of %s." % [label, year, flag_of(String(cx.nation)), String(cx.name), String(cand.method), String(cand.y_name)])
+	year_candidates = {}
 	for b in boxers:
 		b.earnings_prev = int(b.earnings_year)
 		b.earnings_year = 0
@@ -4532,6 +5248,24 @@ func sandbox_move_division(b: Dictionary, target: int) -> bool:
 	if not bout.is_empty(): cancel_booking(bout, "🧪 Sandbox moves %s." % b.name)
 	return move_division(b, target, "🧪 Sandbox decree")
 
+## Sandbox record edits keep the record page matching the totals with
+## greyed invented rows (no real opponent is falsely credited).
+func _sandbox_record_rows(b: Dictionary, result: String, delta: int) -> void:
+	if delta > 0:
+		for i in delta:
+			b.history.append({"opp_id": -1, "opp_name": random_name(String(NATIONS[rng.randi() % NATIONS.size()])),
+				"opp_nation": String(b.nation), "opp_w": rng.randi_range(0, 12), "opp_l": rng.randi_range(0, 12), "opp_d": 0,
+				"result": result, "method": "KO" if result == "W" else "Unanimous Decision", "round": rng.randi_range(1, 8),
+				"rounds_total": 8, "week": week, "year": year, "title": false, "div": DIVISIONS[int(b.div)],
+				"venue": "", "belts": [], "purse": 0, "scores": "", "referee": "", "uid": 0, "notes": "Sandbox edit."})
+	elif delta < 0:
+		var remove_n = -delta
+		for i in range(b.history.size() - 1, -1, -1):
+			if remove_n <= 0: break
+			var h: Dictionary = b.history[i]
+			if int(h.get("opp_id", -1)) == -1 and String(h.get("result", "")) == result:
+				b.history.remove_at(i); remove_n -= 1
+
 func sandbox_edit(b: Dictionary, what: String, delta: int) -> void:
 	match what:
 		"attrs":
@@ -4550,8 +5284,10 @@ func sandbox_edit(b: Dictionary, what: String, delta: int) -> void:
 		"win":
 			b.wins = maxi(0, int(b.wins) + delta)
 			if delta > 0: b.kos = mini(int(b.wins), int(b.kos) + delta)
+			_sandbox_record_rows(b, "W", delta)
 		"loss":
 			b.losses = maxi(0, int(b.losses) + delta)
+			_sandbox_record_rows(b, "L", delta)
 	if what in ["win", "loss"]:
 		b.points = seed_canvas_points(b)
 		b["boxrec_points"] = seed_boxrec(b)
@@ -4605,7 +5341,9 @@ func save_game(path: String = "user://canvas_slot1.json") -> bool:
 		"oldest_champion": oldest_champion, "regional_champions": regional_champions,
 		"booked_bouts": booked_bouts, "custom_belts": custom_belts,
 		"custom_venues": custom_venues, "promoters": promoters, "offers": offers,
-		"next_bout_id": next_bout_id, "settings": settings, "ppv_counter": ppv_counter, "version": "3.7h", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library}
+		"next_bout_id": next_bout_id, "next_record_uid": next_record_uid, "credibility": credibility, "credibility_ledger": credibility_ledger,
+		"fighter_requests": fighter_requests, "promises": promises, "callouts": callouts,
+		"world_era": world_era, "year_candidates": year_candidates, "next_request_id": next_request_id, "settings": settings, "ppv_counter": ppv_counter, "version": "3.8", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library}
 	# Binary variant encoding is far faster than JSON.stringify on a
 	# 642-boxer world and roughly half the size; load detects the magic.
 	var raw_bytes = var_to_bytes(data)
@@ -4767,6 +5505,15 @@ func load_game(path: String = "user://canvas_slot1.json") -> bool:
 			clean_offers.append(o)
 	offers = clean_offers
 	next_bout_id = int(data.get("next_bout_id", 1))
+	next_record_uid = int(data.get("next_record_uid", 1))
+	credibility = float(data.get("credibility", 50.0))
+	credibility_ledger = data.get("credibility_ledger", [])
+	fighter_requests = data.get("fighter_requests", [])
+	promises = data.get("promises", [])
+	callouts = data.get("callouts", [])
+	world_era = data.get("world_era", {})
+	year_candidates = data.get("year_candidates", {})
+	next_request_id = int(data.get("next_request_id", 1))
 	apply_settings(data.get("settings", {}))
 	ppv_counter = int(data.get("ppv_counter", 0))
 	gym_level = int(data.get("gym_level", 1)); staff = data.get("staff", staff)
@@ -4783,6 +5530,9 @@ func load_game(path: String = "user://canvas_slot1.json") -> bool:
 	for b in boxers:
 		_normalise_boxer(b)
 	_fix_name_nations()
+	var repaired_rows = repair_record_symmetry()
+	if repaired_rows > 0:
+		add_news("📒 Record books reconciled: %d bout(s) that were missing from one man's record have been written onto both." % repaired_rows)
 	regional_champions = {}
 	for k in (data.get("regional_champions", {}) as Dictionary).keys():
 		regional_champions[String(k)] = int(data.regional_champions[k])
@@ -4896,7 +5646,7 @@ func _ensure_champions() -> void:
 ## and circuit levels are assigned by standing. Your stable keeps its
 ## level; nobody in it is demoted to the regional circuit.
 func _migrate_to_17(data: Dictionary) -> bool:
-	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.7h"]:
+	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.7h", "3.8"]:
 		return false
 	for b in boxers:
 		b.div = div_for_weight(float(b.weight_kg))
@@ -5054,6 +5804,7 @@ func _normalise_boxer(b: Dictionary) -> void:
 		h["opp_weight_kg"] = float(h.get("opp_weight_kg", b.get("weight_kg", 0.0)))
 		if not h.has("notes"): h["notes"] = ""
 		if not h.has("venue_city"): h["venue_city"] = ""
+	_ensure_v38(b)
 
 ## --- v3.0 Public -------------------------------------------------------
 const FEMALE_FIRST := ["Katie","Amanda","Claressa","Mikaela","Alycia","Savannah","Delfine","Cecilia","Seniesa","Chantelle","Jessica","Natasha","Ebanie","Shadasia","Franchon","Mary","Holly","Layla","Ann","Christy","Lucia","Mia","Regina","Susi","Yessica","Kenia","Naoko","Momo","Etsuko","Tomoko"]
@@ -5206,12 +5957,15 @@ func _camp_week(b: Dictionary) -> void:
 		b.morale = clampi(int(b.morale) + 1, 0, 100)
 
 func gate_for(a: Dictionary, b: Dictionary, capacity: int, price: int) -> int:
+	_ensure_v38(a); _ensure_v38(b)
 	var demand = 0.25 + float(bout_stars(a, b)) * 0.13 + float(int(a.get("hype", 0)) + int(b.get("hype", 0))) / 300.0
+	demand *= era_gate_mult() * credibility_mult()
+	demand *= 0.85 + float(int(a.pop_home) + int(b.pop_home)) / 650.0 # hometown heroes fill halls
 	demand *= clampf(60.0 / float(maxi(10, price)), 0.35, 1.6)
 	return int(float(capacity) * clampf(demand, 0.05, 1.0) * float(price))
 
 func upgrade_gym(what: String) -> Dictionary:
-	var costs = {"gym": 150000, "cutman": 60000, "physio": 70000, "nutritionist": 50000, "head_coach": 90000}
+	var costs = {"gym": 150000, "cutman": 60000, "physio": 70000, "nutritionist": 50000, "head_coach": 90000, "scout": 55000}
 	var cost = int(costs.get(what, 0)) * (gym_level if what == "gym" else int(staff.get(what, 0)) + 1)
 	if cost == 0 or money < cost: return {"ok": false, "reason": "Not enough money."}
 	money -= cost
@@ -5496,6 +6250,7 @@ func import_real_fighter(name_query: String, mode: String = "Seeded") -> Diction
 	nb["free_agent_since"] = abs_week(); nb["pro_since_abs"] = abs_week()
 	for body in bodies() + ["RING"]: nb.body_points[body] = float(nb.points)
 	boxers.append(nb); _index_dirty = true; _invalidate_caches()
+	if mode != "0-0": _link_imported_records(nb)
 	add_news("⭐ %s %s has been brought into this career at %s, %s. Free agent, signable now." % [flag_of(nb.nation), nb.name, DIVISIONS[int(nb.div)], "0-0" if mode == "0-0" else "record seeded to %d" % year])
 	return {"ok": true, "boxer": nb}
 
@@ -5515,6 +6270,7 @@ func import_from_library(index: int) -> Dictionary:
 	nb["booked_bout"] = -1; nb["booked_opp"] = -1; nb["free_agent_since"] = abs_week()
 	_normalise_boxer(nb)
 	boxers.append(nb); _index_dirty = true; _invalidate_caches()
+	_link_imported_records(nb)
 	add_news("💾 %s imported from your fighter library (saved from %s). Free agent, signable now." % [nb.name, String(entry.get("from", "a previous career"))])
 	return {"ok": true, "boxer": nb}
 

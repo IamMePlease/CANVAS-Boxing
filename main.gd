@@ -2,7 +2,7 @@ extends Control
 ## CANVAS - Boxing Management. Portrait mobile UI, all built in code.
 
 const SimScript := preload("res://sim.gd")
-const VERSION := "3.7h" # keep synced with export_presets.cfg version/name
+const VERSION := "3.8" # keep synced with export_presets.cfg version/name
 const DIV_SHORT := ["Minimum", "Lt Fly", "Fly", "Sup Fly", "Bantam", "Sup Bantam",
 	"Feather", "Sup Feather", "Light", "Sup Light", "Welter", "Sup Welter",
 	"Middle", "Sup Middle", "Lt Heavy", "Cruiser", "Bridger", "Heavy"]
@@ -443,7 +443,7 @@ func _stat_chip(parent: GridContainer, title: String, val: int, suffix: String =
 	v.add_theme_constant_override("separation", 4)
 	p.add_child(v)
 	var col = GREEN if val >= 85 else (Color(0.95, 0.80, 0.25) if val >= 70 else (RED if val < 45 else TXT))
-	v.add_child(_label("%s  %d%s" % [title, val, suffix], 24, col))
+	v.add_child(_label(title if suffix == "range" else "%s  %d%s" % [title, val, suffix], 24, col))
 	var bar = ProgressBar.new()
 	bar.min_value = 0; bar.max_value = 100; bar.value = val
 	bar.show_percentage = false
@@ -880,6 +880,7 @@ func _screen_howto() -> void:
 		"📨 CPU camps and promoters now offer your fighters bouts: title shots, eliminators, step-up tests, grudge rematches and short-notice money. Check the Offers inbox, negotiate the purse up if you dare, but push too hard and they walk away. Offers expire.",
 		"⭐ Real roster: ALL real — every signable man is a real boxer of the era at his true age and form, champions and journeymen alike, no generated fill. Mixed keeps the real stars with generated fill. Real + Journeymen keeps every real boxer and fills the lower ranks of every division with capped generated club journeymen (marked 🧱), so prospects learn on them instead of becoming champions in three fights. Contracts expire and promoters release men, so real free agents hit the market and anyone can sign them.",
 		"📅 Fight activity (Career Settings, or Gym & Business mid-career): Rare, Low, Normal, Busy or Very Busy sets how often fighters fight. It bends the probability — rest between fights, card size, booking volume and offer rate — while each man still chooses his own layoff by age, commitment, money, appeal and accumulated damage. Champions fight less than prospects at every level. Injuries, drug bans and other unavailability are never shortened or lengthened by it, and your own men can always be booked manually.",
+		"📖 v3.8: every record is mirrored on both fighters' pages. Boxers have personas, marketability, heat and regional popularity; biographies and career footnotes write themselves. Opponents' attributes are scouted ranges until your scout knows them. Walking weight and the cut cost stamina. Your men make requests and hold you to promises; gym credibility moves gates; call-outs carry crowd interest; fights are rated for excitement with Fight of the Night bonuses and expanded yearly awards; eras boom and crash; retired men become trainers, cutmen, judges and promoters.",
 		"🔙 Comebacks: retired fighters can return after at least six months away — yours, CPU men and legends. They come back older, slower, chin and timing dulled, ranking cut, rusty for the first fights, and the first fight back is against a journeyman. Invite your own retired fighter back from his Career tab, or accept a comeback offer in the inbox. He may refuse. A second retirement is final, doctors' retirements never return, and Hall of Fame voting waits three years after retirement — coming back restarts that clock.",
 		"📊 Ratings setting: CANVAS sanctioning-body points, or BoxRec ratings where points reward opponent quality, inactivity bleeds them, and bouts carry a star rating. Records read like BoxRec: date, opponent, his w-l-d, W-KO badge, rounds — tap a row for venue, belts, judges and purse.",
 		"🥊 Knockdowns bring the referee's count. Flash knockdowns rise quick, heavy ones beat it wobbly at eight or nine, and some men do not beat it at all. Three knockdowns in a round ends it.",
@@ -1156,6 +1157,12 @@ func _screen_legacy() -> void:
 		var id: int = b.id
 		_boxer_card(b, "View  ›", func() -> void: open_boxer(id),
 			"GOAT #%d · Legacy %d · %s" % [i + 1, int(sim.legacy_score(b)), "Retired" if b.retired else "Active"])
+	var alumni = sim.alumni_list()
+	if not alumni.is_empty():
+		content.add_child(_label("🎓 Alumni — second careers", 28, GOLD))
+		var alv = _panel()
+		for ab in alumni.slice(0, 10):
+			alv.add_child(_label("%s %s — now %s" % [sim.flag_of(String(ab.nation)), String(ab.name), String(ab.alumni_role)], 22))
 	content.add_child(_label("Hall of Fame (retired greats)", 28, GOLD))
 	var hof = sim.hall_of_fame()
 	if hof.is_empty():
@@ -1423,6 +1430,35 @@ func _screen_boxer() -> void:
 			sim.flag_of(b.nation) + " " if String(prof.residence) != "" else "", String(prof.residence) if String(prof.residence) != "" else "—",
 			sim.flag_of(b.nation) + " " if String(prof.birthplace) != "" else "", String(prof.birthplace) if String(prof.birthplace) != "" else "—"], 22, TXT))
 		content.add_child(_label("🗺️ %s circuit • Home region: %s • Circuit wins: %d%s" % [sim.circuit_label(b), String(b.get("region", sim.region_of(String(b.nation)))), int(b.get("circuit_wins", 0)), " • 🏆 Circuit champion" if not sim.regional_champion(int(b.div), String(b.get("region", ""))).is_empty() and int(sim.regional_champion(int(b.div), String(b.get("region", ""))).id) == int(b.id) else ""], 24, GOLD))
+		var bio_v = _panel()
+		bio_v.add_child(_label("📖 Biography", 26, GOLD))
+		bio_v.add_child(_label(sim.organic_bio(b), 22))
+		var market: Dictionary = b.get("market", {})
+		bio_v.add_child(_label("Persona %s · Heat %d · Marketability %d (charisma %d · menace %d · interviews %d · aura %d)\nPopularity: home %d · world %d · Walking weight %.1f kg, cut skill %d" % [
+			String(b.get("persona", "Respectful")), int(b.get("heat", 0)), sim.marketability(b),
+			int(market.get("charisma", 50)), int(market.get("menace", 50)), int(market.get("interviews", 50)), int(market.get("aura", 50)),
+			int(b.get("pop_home", 0)), int(b.get("pop_world", 0)), float(b.get("walking_kg", b.weight_kg)), int(b.get("cut_skill", 50))], 22, DIM))
+		var notes: Array = b.get("footnotes", [])
+		if not notes.is_empty():
+			bio_v.add_child(_label("Career footnotes\n• " + "\n• ".join(notes.slice(maxi(0, notes.size() - 8))), 22, GOLD))
+		if b.mine and not b.retired:
+			var hype_btn = _button("📣 Hype him (gamble: win soars, lose craters)", func() -> void:
+				var res = sim.hype_fighter(sim.by_id(int(b.id)))
+				if not bool(res.get("ok", false)): sim.add_news(String(res.get("reason", "")))
+				autosave(); refresh(), PANEL, "gold")
+			hype_btn.custom_minimum_size = Vector2(0, 64)
+			bio_v.add_child(hype_btn)
+		for c in sim.callouts:
+			if int(c.to_id) == int(b.id) and b.mine:
+				var caller = sim.by_id(int(c.from_id))
+				if caller.is_empty(): continue
+				var cid: int = int(c.id)
+				var co_btn = _button("📣 Answer %s's call-out (crowd interest %d)" % [String(caller.name), int(c.interest)], func() -> void:
+					var res = sim.accept_callout(cid)
+					if not bool(res.get("ok", false)): sim.add_news(String(res.get("reason", "Cannot book that.")))
+					autosave(); refresh(), Color(0.45, 0.16, 0.16))
+				co_btn.custom_minimum_size = Vector2(0, 64)
+				bio_v.add_child(co_btn)
 		content.add_child(_label("%s • Age %d (peak %d) • Potential %d\nDominant hand: %s • Weight %d st. %d lb. (%d lb.)\nHeight %d' %.1f\" • Reach %.1f\"\nFitness %d%% • Morale %d%% • Commitment %d%% • Appeal %d%%" % [
 			Sim.DIVISIONS[b.div], b.age, b.peak_age, b.potential, String(b.dominant_hand),
 			stones, lbs, int(round(lb)), feet, inches, float(b.reach_cm) / 2.54,
@@ -1479,9 +1515,18 @@ func _screen_boxer() -> void:
 					Sim.DIVISIONS[bro.div], sim.rank_of(bro), bro.wins, bro.losses, bro.draws], 24, GOLD))
 				var bid: int = bro.id
 				bv.add_child(_button("View brother", func() -> void: sel_boxer = bid; refresh()))
-	if boxer_tab == "Attributes":
+	if boxer_tab == "Attrs":
 		var v = _panel()
-		v.add_child(_label("Attributes (arrows = recent change)", 26, GOLD))
+		var scout_lvl = sim.scout_level(b)
+		v.add_child(_label("Attributes" + (" (arrows = recent change)" if b.mine else " — scouted ranges, level %d/10" % scout_lvl), 26, GOLD))
+		if not b.mine:
+			v.add_child(_label("🔭 " + sim.scout_report(b), 22, DIM))
+			var scout_btn = _button("🔭 Scout him properly", func() -> void:
+				var res = sim.scout_fighter(sim.by_id(int(b.id)))
+				if not bool(res.get("ok", false)): sim.add_news(String(res.get("reason", "")))
+				autosave(); refresh(), PANEL, "ghost")
+			scout_btn.custom_minimum_size = Vector2(0, 64)
+			v.add_child(scout_btn)
 		var agrid = GridContainer.new()
 		agrid.columns = 2
 		agrid.add_theme_constant_override("h_separation", 10)
@@ -1496,7 +1541,11 @@ func _screen_boxer() -> void:
 			var arrow = ""
 			if delta > 0: arrow = " ⬆%d" % delta
 			elif delta < 0: arrow = " ⬇%d" % absi(delta)
-			_stat_chip(agrid, k.capitalize().replace("_", " ") + arrow, val)
+			if b.mine or scout_lvl >= 10:
+				_stat_chip(agrid, k.capitalize().replace("_", " ") + arrow, val)
+			else:
+				var band = sim.attr_range(b, k)
+				_stat_chip(agrid, "%s  %d-%d" % [k.capitalize().replace("_", " "), int(band[0]), int(band[1])], int((int(band[0]) + int(band[1])) / 2), "range")
 		var pv = _panel()
 		pv.add_child(_label("Personality", 26, GOLD))
 		var pgrid = GridContainer.new()
@@ -2272,7 +2321,7 @@ func _screen_gym() -> void:
 	var ugrid = GridContainer.new(); ugrid.columns = 2
 	ugrid.add_theme_constant_override("h_separation", 8); ugrid.add_theme_constant_override("v_separation", 8)
 	content.add_child(ugrid)
-	for what in ["gym", "cutman", "physio", "nutritionist", "head_coach"]:
+	for what in ["gym", "cutman", "physio", "nutritionist", "head_coach", "scout"]:
 		var w: String = what
 		var ub = _button("⬆ %s" % w.replace("_", " ").capitalize(), func() -> void:
 			var res = sim.upgrade_gym(w)
@@ -2280,6 +2329,32 @@ func _screen_gym() -> void:
 			autosave(); refresh(), PANEL, "ghost")
 		ub.custom_minimum_size = Vector2(0, 64)
 		ugrid.add_child(ub)
+	var cred_v = _panel()
+	cred_v.add_child(_label("🏛️ Gym credibility %d/100%s" % [int(sim.credibility),
+		" · Era: " + String(sim.world_era.get("name", "Steady years")) if not sim.world_era.is_empty() else ""], 26, GOLD))
+	cred_v.add_child(_label("Real title fights and thrillers raise it. Soft touches, broken promises and scandals sink it. It moves your gates.", 22, DIM))
+	var ledger: Array = sim.credibility_ledger.duplicate()
+	ledger.reverse()
+	for e in ledger.slice(0, 8):
+		cred_v.add_child(_label("%s %s (%d)" % ["▲" if float(e.delta) >= 0 else "▼", String(e.text), int(e.get("year", sim.year))], 22,
+			GREEN if float(e.delta) >= 0 else RED))
+	for r in sim.fighter_requests:
+		cred_v.add_child(_label("🗣️ " + String(r.text), 23, GOLD))
+		var rid: int = int(r.id)
+		var rrow = GridContainer.new(); rrow.columns = 3
+		rrow.add_theme_constant_override("h_separation", 8); rrow.add_theme_constant_override("v_separation", 8)
+		cred_v.add_child(rrow)
+		for pair in [["Agree", "agree"], ["Promise (6 mo)", "promise"], ["Refuse", "refuse"]]:
+			var how: String = String(pair[1])
+			var rb = _button(String(pair[0]), func() -> void:
+				var res = sim.respond_request(rid, how)
+				if not bool(res.get("ok", false)): sim.add_news(String(res.get("reason", "")))
+				autosave(); refresh(), PANEL, "ghost")
+			rb.custom_minimum_size = Vector2(0, 64)
+			rrow.add_child(rb)
+	for p in sim.promises:
+		var pb = sim.by_id(int(p.boxer_id))
+		cred_v.add_child(_label("🤝 Promised %s: %s by %s" % [String(pb.name) if not pb.is_empty() else "?", String(p.kind), sim.fmt_date_abs(int(p.deadline_abs))], 22, DIM))
 	content.add_child(_button("📺 Sign best broadcast deal for this era", func() -> void:
 		sim.broadcast_offer(); autosave(); refresh(), Color(0.16, 0.35, 0.20)))
 	_option_row("Ticket price", ["£25 — fill the hall", "£50 — standard", "£100 — premium", "£200 — ringside money"],

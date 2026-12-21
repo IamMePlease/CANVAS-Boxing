@@ -283,3 +283,46 @@ godot --headless --script test_sim.gd
 - Jhon Orobio (Colombian super lightweight, 20-0 with 18 knockouts,
   El Tigre) and Conor Benn (British welterweight, 25-2 with 14
   knockouts, The Destroyer) join the real database.
+
+## v3.8 — mirrored records, personas, scouting and credibility
+
+- **Records are mirrored.** Every bout now appears on both fighters'
+  records with the result inverted and the same date, venue and rounds.
+  Seeded histories are paired between real fighters in the world instead
+  of borrowing a name one-sidedly, live bouts share one bout ID, imports
+  are re-linked into the current career, sandbox record edits add greyed
+  invented rows, and existing saves are repaired on load: missing mirror
+  rows are written in once, without duplicates. Invented seeded opponents
+  who cannot be paired stay greyed and non-clickable.
+- Researched from Grey Dog's forum, the WMMA5 Developer's Journal and
+  Leather's update history (Reddit was unreachable from the build
+  environment), a batch of management systems lands:
+  - **Organic biographies and career footnotes** that rewrite themselves
+    as a career develops: rivalries, first titles, upsets, disputed
+    decisions, comebacks, knockout milestones.
+  - **Persona vs personality** (Aggressive, Braggart, Joker, Quiet,
+    Respectful, Annoying, Troll), a **marketability split** (charisma,
+    menace, interviews, aura), **heat**, and **regional popularity**:
+    hometown heroes fill halls, travelling attractions sell everywhere.
+  - **Hype gambles**: push your man and a win soars while a loss to a
+    nobody craters in public. **Call-outs** are stored with a crowd
+    interest rating and can be answered from your fighter's page.
+  - **Scouting fog**: opponents' attributes are ranges that narrow as
+    they fight in public and as your scout (new staff upgrade) watches
+    them, with a plain-English scout report. Your own men stay exact.
+  - **Walking weight and the cut**: a brutal cut costs stamina on the
+    night, softened by cut skill and worsened by age.
+  - **Talk to fighter**: your men ask for title shots, rematches, weight
+    moves, bonuses and activity. Agree, promise with a deadline, or
+    refuse. Kept promises build loyalty; broken ones are remembered.
+  - **Gym credibility ledger**: real title fights and thrillers raise
+    it, soft touches and broken promises sink it, and it moves your
+    gates. Every change is listed with its reason.
+  - **Fight excitement ratings**, Fight of the Night bonuses, and
+    expanded yearly awards: Fight, Knockout and Upset of the Year join
+    Boxer and Young Boxer of the Year.
+  - **World narratives and eras**: broadcast booms, recessions, promoter
+    bankruptcies dumping rosters into free agency, and golden
+    generations change the conditions of the sport.
+  - **Alumni second careers**: retired men become trainers, cutmen,
+    judges, promoters or pundits, listed on the Legacy screen.
