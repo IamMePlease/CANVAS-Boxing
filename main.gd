@@ -2,7 +2,7 @@ extends Control
 ## CANVAS - Boxing Management. Portrait mobile UI, all built in code.
 
 const SimScript := preload("res://sim.gd")
-const VERSION := "3.8" # keep synced with export_presets.cfg version/name
+const VERSION := "3.8h" # keep synced with export_presets.cfg version/name
 const DIV_SHORT := ["Minimum", "Lt Fly", "Fly", "Sup Fly", "Bantam", "Sup Bantam",
 	"Feather", "Sup Feather", "Light", "Sup Light", "Welter", "Sup Welter",
 	"Middle", "Sup Middle", "Lt Heavy", "Cruiser", "Bridger", "Heavy"]
@@ -880,6 +880,7 @@ func _screen_howto() -> void:
 		"📨 CPU camps and promoters now offer your fighters bouts: title shots, eliminators, step-up tests, grudge rematches and short-notice money. Check the Offers inbox, negotiate the purse up if you dare, but push too hard and they walk away. Offers expire.",
 		"⭐ Real roster: ALL real — every signable man is a real boxer of the era at his true age and form, champions and journeymen alike, no generated fill. Mixed keeps the real stars with generated fill. Real + Journeymen keeps every real boxer and fills the lower ranks of every division with capped generated club journeymen (marked 🧱), so prospects learn on them instead of becoming champions in three fights. Contracts expire and promoters release men, so real free agents hit the market and anyone can sign them.",
 		"📅 Fight activity (Career Settings, or Gym & Business mid-career): Rare, Low, Normal, Busy or Very Busy sets how often fighters fight. It bends the probability — rest between fights, card size, booking volume and offer rate — while each man still chooses his own layoff by age, commitment, money, appeal and accumulated damage. Champions fight less than prospects at every level. Injuries, drug bans and other unavailability are never shortened or lengthened by it, and your own men can always be booked manually.",
+		"👑 GOAT ranking (Legacy screen): quality over quantity. Wins are priced by who was beaten — rating and belt status on fight night — with diminishing returns, so farming journeymen cannot make a GOAT. A 30-0 man who beat champions outranks a 70-win club fighter. Undisputed reigns, divisions conquered and title defences count heavily; raw wins and longevity are capped. Losing to a journeyman hurts far more than losing to the best.",
 		"📖 v3.8: every record is mirrored on both fighters' pages. Boxers have personas, marketability, heat and regional popularity; biographies and career footnotes write themselves. Opponents' attributes are scouted ranges until your scout knows them. Walking weight and the cut cost stamina. Your men make requests and hold you to promises; gym credibility moves gates; call-outs carry crowd interest; fights are rated for excitement with Fight of the Night bonuses and expanded yearly awards; eras boom and crash; retired men become trainers, cutmen, judges and promoters.",
 		"🔙 Comebacks: retired fighters can return after at least six months away — yours, CPU men and legends. They come back older, slower, chin and timing dulled, ranking cut, rusty for the first fights, and the first fight back is against a journeyman. Invite your own retired fighter back from his Career tab, or accept a comeback offer in the inbox. He may refuse. A second retirement is final, doctors' retirements never return, and Hall of Fame voting waits three years after retirement — coming back restarts that clock.",
 		"📊 Ratings setting: CANVAS sanctioning-body points, or BoxRec ratings where points reward opponent quality, inactivity bleeds them, and bouts carry a star rating. Records read like BoxRec: date, opponent, his w-l-d, W-KO badge, rounds — tap a row for venue, belts, judges and purse.",
@@ -1150,13 +1151,17 @@ func _screen_legacy() -> void:
 	var oc: Dictionary = rec.oldest_champion
 	if int(oc.get("age", 0)) > 0:
 		rv.add_child(_label("👴 Oldest world champion: %s — %d years old (%s)" % [String(oc.name), int(oc.age), String(oc.div)], 23))
-	content.add_child(_label("GOAT ranking (legacy score)", 28, GOLD))
+	content.add_child(_label("GOAT ranking — quality over quantity", 28, GOLD))
+	content.add_child(_label("Wins are priced by who was beaten. A 30-0 man who beat the best outranks a 70-win journeyman farmer.", 21, DIM))
 	var goat = sim.goat_ranking()
 	for i in mini(10, goat.size()):
 		var b: Dictionary = goat[i]
 		var id: int = b.id
+		var bd = sim.goat_breakdown(b)
 		_boxer_card(b, "View  ›", func() -> void: open_boxer(id),
-			"GOAT #%d · Legacy %d · %s" % [i + 1, int(sim.legacy_score(b)), "Retired" if b.retired else "Active"])
+			"GOAT #%d · Legacy %d · %s\n%s\nQuality %d · Titles %d · Longevity %d%s" % [i + 1, int(bd.total), "Retired" if b.retired else "Active",
+			" · ".join((bd.reasons as Array).slice(0, 3)), int(bd.quality), int(bd.titles), int(bd.longevity),
+			" · Unbeaten %d" % int(bd.unbeaten) if float(bd.unbeaten) > 0.0 else ""])
 	var alumni = sim.alumni_list()
 	if not alumni.is_empty():
 		content.add_child(_label("🎓 Alumni — second careers", 28, GOLD))

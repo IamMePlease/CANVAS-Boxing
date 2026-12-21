@@ -326,3 +326,24 @@ godot --headless --script test_sim.gd
     generations change the conditions of the sport.
   - **Alumni second careers**: retired men become trainers, cutmen,
     judges, promoters or pundits, listed on the Legacy screen.
+
+## v3.8h — GOAT means quality, not quantity
+
+- **Legacy/GOAT scoring rebuilt.** Wins are priced by who was beaten:
+  opponent rating and belt status are snapshotted on fight night, so
+  beating a reigning champion counts far more than beating a club
+  fighter, and stopping a quality man counts extra. Best wins count
+  in full with diminishing returns after that, so piling up
+  journeyman wins adds almost nothing and farming them can never
+  make a GOAT. A 30-0 fighter who beat the best outranks a 70-win
+  journeyman farmer; a padded 60-0 does not buy greatness either.
+- Undisputed reigns, divisions conquered, world title wins and title
+  defences carry heavy weight. Undefeated records only impress
+  against quality opposition. Longevity, raw win count and knockouts
+  still count, capped and secondary. Losing to a journeyman hurts far
+  more than losing to the best.
+- The Legacy screen shows the breakdown under every GOAT name:
+  champion wins, elite wins, undisputed divisions, defences, best
+  wins, and the quality/titles/longevity split. Seeded pre-career
+  wins are capped below elite, since their opponents were paired
+  after the fact rather than fought in your career.

@@ -1805,7 +1805,7 @@ func alumni_list() -> Array:
 	for b in boxers:
 		if bool(b.retired) and String(b.get("alumni_role", "")) != "":
 			out.append(b)
-	out.sort_custom(func(x, y): return legacy_score(x) > legacy_score(y))
+	out = _sorted_by_legacy(out)
 	return out.slice(0, 15)
 
 ## Weekly v3.8 heartbeat: heat cools, call-outs form, requests arrive,
@@ -1874,6 +1874,12 @@ func _mirror_row(b: Dictionary, h: Dictionary, opp: Dictionary) -> Dictionary:
 	m["opp_weight_kg"] = float(h.get("weight_kg", b.get("weight_kg", 0.0)))
 	m["div"] = DIVISIONS[int(opp.div)]
 	m["purse"] = int(h.get("purse", 0))
+	# v3.8h: quality snapshot now describes b, the mirrored opponent.
+	m["opp_ovr"] = overall(b)
+	m["opp_champion"] = is_champion(b)
+	m["opp_former_champion"] = bool(b.get("former_champion", false))
+	m["opp_title_wins"] = _title_wins_of(b)
+	m["opp_journeyman"] = is_generated_journeyman(b)
 	return m
 
 ## Signature identifying one bout from either side, for mirror matching
@@ -2217,28 +2223,173 @@ func accolades_of(b: Dictionary) -> Array:
 		out.append("Undisputed World Champion at %s" % div_name)
 	return out
 
-func legacy_score(b: Dictionary) -> float:
+## --- v3.8h GOAT / legacy scoring: quality over quantity --------------
+## Long's rule: anyone with a larger record can be GOAT, but quality is
+## what counts. A 30-0 man who beat the best outranks a 70-win man who
+## farmed journeymen. Wins are priced by who was beaten (rating and
+## belt status on fight night when snapshotted, current state for old
+## rows, record-only estimate for invented seeded names), sorted best
+## first with diminishing returns, so piling up club wins adds almost
+## nothing. Titles, undisputed reigns, divisions conquered and
+## defences carry real weight; longevity and raw wins are secondary
+## and capped; losses to journeymen hurt far more than losses to elite.
+
+func _title_wins_of(b: Dictionary) -> int:
+	var n = 0
+	for key in b.get("title_history", {}).keys():
+		n += int(b.title_history[key].get("times", 0))
+	return n
+
+## 0-100: how good the opponent in this record row was.
+func _opp_quality_at(h: Dictionary) -> float:
+	var ow = int(h.get("opp_w", 0)); var ol = int(h.get("opp_l", 0)); var od = int(h.get("opp_d", 0))
+	var fights = ow + ol + od
+	var win_pct = float(ow) / float(maxi(1, fights))
+	# Record quality: proven winners score, padded records are capped
+	# by the rating term below; a losing record cannot look elite.
+	var rec_q = clampf(38.0 + win_pct * 42.0 + minf(float(ow), 30.0) * 0.45 - float(ol) * 0.8, 15.0, 92.0)
+	var ovr = int(h.get("opp_ovr", 0))
+	if ovr <= 0:
+		var oid = int(h.get("opp_id", -1))
+		if oid > 0:
+			var opp = by_id(oid)
+			if not opp.is_empty(): ovr = overall(opp)
+	var q: float
+	if ovr > 0:
+		q = float(ovr) * 0.68 + rec_q * 0.32
+	else:
+		# Invented seeded name: record only, hard-capped below elite.
+		q = minf(rec_q * 0.85, 72.0)
+	if bool(h.get("opp_journeyman", false)): q = minf(q, 55.0)
+	# Seeded rows (no fight-night snapshot, no purse/scores/referee) were
+	# paired with a plausible opponent after the fact, so their quality
+	# is an estimate, never proven elite. Cap below the elite band so
+	# invented seeded wins cannot outrank real ones fought in-career.
+	if ovr > 0 and int(h.get("opp_ovr", 0)) <= 0 \
+			and int(h.get("purse", 0)) <= 0 and String(h.get("scores", "")) == "" \
+			and String(h.get("referee", "")) == "":
+		q = minf(q, 76.0)
+	if bool(h.get("opp_champion", false)): q += 7.0
+	elif int(h.get("opp_title_wins", 0)) > 0 or bool(h.get("opp_former_champion", false)): q += 3.5
+	elif bool(h.get("title", false)): q += 2.0
+	return clampf(q, 10.0, 99.0)
+
+## What one win is worth before diminishing returns. Elite wins pay
+## roughly twenty times a journeyman win.
+static func _win_value(q: float) -> float:
+	if q >= 90.0: return 46.0
+	if q >= 85.0: return 36.0
+	if q >= 80.0: return 27.0
+	if q >= 75.0: return 19.0
+	if q >= 70.0: return 13.0
+	if q >= 65.0: return 8.5
+	if q >= 60.0: return 5.0
+	if q >= 55.0: return 3.0
+	return 1.6
+
+func goat_breakdown(b: Dictionary) -> Dictionary:
+	var win_vals: Array = [] # [value, quality, opp_name]
+	var champion_wins = 0
+	var elite_wins = 0
+	var draw_pts = 0.0
+	var loss_penalty = 0.0
+	var quality_losses = 0
+	for h in b.get("history", []):
+		if bool(h.get("exhibition", false)): continue
+		var res = String(h.get("result", ""))
+		var q = _opp_quality_at(h)
+		if res == "W":
+			var v = _win_value(q)
+			if String(h.get("method", "")) in ["KO", "TKO", "RTD"] and q >= 70.0:
+				v *= 1.15 # stopping a quality man counts extra
+			win_vals.append([v, q, String(h.get("opp_name", ""))])
+			if bool(h.get("opp_champion", false)): champion_wins += 1
+			if q >= 80.0: elite_wins += 1
+		elif res == "D":
+			draw_pts += _win_value(q) * 0.35
+		elif res == "L":
+			# Losing to the best is cheap; losing to a club man is not.
+			loss_penalty += clampf((78.0 - q) * 0.55, 2.0, 26.0)
+			if q >= 80.0: quality_losses += 1
+	win_vals.sort_custom(func(x, y): return float(x[0]) > float(y[0]))
+	var quality_pts = 0.0
+	for i in win_vals.size():
+		# Best wins count in full; each further win counts a little
+		# less, so volume alone can never catch quality.
+		quality_pts += float(win_vals[i][0]) * pow(0.986, float(i))
+	loss_penalty = minf(loss_penalty, 160.0)
+	# Titles: world belts and divisions conquered, defences, undisputed.
 	var defences = 0
-	var title_times = 0
-	for key in b.title_history.keys():
-		defences += int(b.title_history[key].defences)
-		title_times += int(b.title_history[key].times)
-	return float(b.wins) * 3.0 + float(b.kos) * 2.0 - float(b.losses) * 4.0 \
-		+ float(title_times) * 25.0 + float(defences) * 12.0 \
-		+ float(b.awards) * 30.0 + float(b.tournament_wins) * 35.0 \
-		+ float(b.earnings) / 200000.0 + float(b.legacy_bonus)
+	var world_title_times = 0
+	var title_divs: Dictionary = {}
+	for key in b.get("title_history", {}).keys():
+		var parts = String(key).split(" ", false, 1)
+		var belt = parts[0]
+		var dname = parts[1] if parts.size() > 1 else ""
+		defences += int(b.title_history[key].get("defences", 0))
+		if is_world_belt(belt) or belt == "RING":
+			world_title_times += int(b.title_history[key].get("times", 0))
+			if dname != "": title_divs[dname] = true
+	var undisputed_n = (b.get("undisputed_divs", []) as Array).size()
+	var title_pts = float(world_title_times) * 22.0 \
+		+ float(maxi(0, title_divs.size() - 1)) * 55.0 \
+		+ float(undisputed_n) * 90.0 \
+		+ minf(float(defences), 25.0) * 7.0
+	# Undefeated only impresses against quality opposition.
+	var unbeaten_pts = 0.0
+	if int(b.losses) == 0 and int(b.wins) >= 12:
+		unbeaten_pts = minf(30.0 + float(elite_wins) * 9.0 + float(champion_wins) * 7.0, 150.0)
+	# Longevity and raw volume: real, secondary, capped hard.
+	var fights = int(b.wins) + int(b.losses) + int(b.draws)
+	var longevity_pts = minf(float(fights), 60.0) * 0.8 + minf(float(int(b.wins)), 50.0) * 0.5
+	var ko_pts = minf(float(int(b.kos)), 40.0) * 0.7
+	var honours_pts = float(int(b.get("awards", 0))) * 18.0 \
+		+ float(int(b.get("tournament_wins", 0))) * 25.0 \
+		+ minf(float(int(b.get("earnings", 0))) / 400000.0, 40.0) \
+		+ float(b.get("legacy_bonus", 0.0))
+	var total = quality_pts + draw_pts - loss_penalty + title_pts \
+		+ unbeaten_pts + longevity_pts + ko_pts + honours_pts
+	var best: Array = []
+	for i in win_vals.size():
+		if best.size() >= 3: break
+		if float(win_vals[i][1]) >= 70.0 and not best.has(String(win_vals[i][2])):
+			best.append(String(win_vals[i][2]))
+	var reasons: Array = []
+	if champion_wins > 0: reasons.append("%d win%s over reigning champions" % [champion_wins, "s" if champion_wins != 1 else ""])
+	if elite_wins > 0: reasons.append("%d elite win%s (80+ opposition)" % [elite_wins, "s" if elite_wins != 1 else ""])
+	if undisputed_n > 0: reasons.append("undisputed in %d division%s" % [undisputed_n, "s" if undisputed_n != 1 else ""])
+	elif title_divs.size() > 1: reasons.append("world champion in %d divisions" % title_divs.size())
+	elif world_title_times > 0: reasons.append("%d world title win%s" % [world_title_times, "s" if world_title_times != 1 else ""])
+	if defences > 0: reasons.append("%d title defence%s" % [defences, "s" if defences != 1 else ""])
+	if int(b.losses) == 0 and int(b.wins) >= 12: reasons.append("undefeated %d-0" % int(b.wins))
+	if not best.is_empty(): reasons.append("best wins: " + ", ".join(best))
+	if reasons.is_empty(): reasons.append("built on volume, few quality wins")
+	return {"total": total, "quality": quality_pts, "titles": title_pts,
+		"unbeaten": unbeaten_pts, "longevity": longevity_pts + ko_pts,
+		"honours": honours_pts, "loss_penalty": loss_penalty,
+		"champion_wins": champion_wins, "elite_wins": elite_wins,
+		"quality_losses": quality_losses, "defences": defences,
+		"title_divs": title_divs.size(), "undisputed": undisputed_n,
+		"best_wins": best, "reasons": reasons}
+
+func legacy_score(b: Dictionary) -> float:
+	return float(goat_breakdown(b).total)
+
+func _sorted_by_legacy(list: Array) -> Array:
+	var scores: Dictionary = {}
+	for b in list: scores[int(b.id)] = legacy_score(b)
+	var out = list.duplicate()
+	out.sort_custom(func(x, y): return float(scores[int(x.id)]) > float(scores[int(y.id)]))
+	return out
 
 func hall_of_fame() -> Array:
 	var out: Array = []
 	for b in boxers:
 		if b.retired: out.append(b)
-	out.sort_custom(func(x, y): return legacy_score(x) > legacy_score(y))
-	return out
+	return _sorted_by_legacy(out)
 
 func goat_ranking() -> Array:
-	var out: Array = boxers.duplicate()
-	out.sort_custom(func(x, y): return legacy_score(x) > legacy_score(y))
-	return out
+	return _sorted_by_legacy(boxers)
 
 func legacy_records() -> Dictionary:
 	var rec = {"most_wins": {}, "most_kos": {}, "most_fights": {}, "most_earnings": {}}
@@ -3180,10 +3331,11 @@ func _round_commentary(f: Dictionary, a: Dictionary, b: Dictionary, ctx: Diction
 	# Template pools can run dry in a one-sided fight. Factual fallback
 	# lines keep every round called, unique by round and numbers.
 	if parts.size() < 2:
-		parts.append("Round %d belongs to %s on the cards in most eyes, %d clean shots landed against %d for %s, and the pattern of the fight is set." % [
+		parts.append("Round %d belongs to %s on the cards in most eyes, %d clean shots landed against %d for %s in a one-sided spell." % [
 			int(f.round), String(w.name), int(ctx.landed_w), int(ctx.landed_l), String(l.name)])
 	if parts.size() < 2:
-		parts.append("%s keeps his shape behind the jab while %s looks for a way inside, feinting, stepping, and finding the door closed again." % [String(w.name), String(l.name)])
+		parts.append("In round %d %s keeps his shape behind the jab while %s, down %d clean shots to %d, looks for a way inside and finds the door closed again." % [
+			int(f.round), String(w.name), String(l.name), int(ctx.landed_l), int(ctx.landed_w)])
 	return " ".join(parts)
 
 func fight_round(f: Dictionary, tactic_a: String, tactic_b: String) -> String:
@@ -3497,7 +3649,12 @@ func _record_history(x: Dictionary, opp: Dictionary, result: String, method: Str
 		"weight_kg": float(extra.get("weight_kg", x.get("weight_kg", 0.0))),
 		"opp_weight_kg": float(extra.get("opp_weight_kg", opp.get("weight_kg", 0.0))),
 		"venue_city": String(extra.get("venue_city", "")), "notes": String(extra.get("notes", "")),
-		"uid": int(extra.get("uid", 0)), "exhibition": bool(extra.get("exhibition", false))}
+		"uid": int(extra.get("uid", 0)), "exhibition": bool(extra.get("exhibition", false)),
+		"opp_ovr": int(extra.get("opp_ovr", overall(opp))),
+		"opp_champion": bool(extra.get("opp_champion", is_champion(opp))),
+		"opp_former_champion": bool(extra.get("opp_former_champion", bool(opp.get("former_champion", false)))),
+		"opp_title_wins": int(extra.get("opp_title_wins", _title_wins_of(opp))),
+		"opp_journeyman": bool(extra.get("opp_journeyman", is_generated_journeyman(opp)))}
 	x.history.append(row)
 	if x.history.size() > 140: x.history = x.history.slice(x.history.size() - 140)
 
@@ -3872,8 +4029,17 @@ func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 	if a.mine or b.mine: money += int(gate * 0.25)
 	var res = {"purse": purse, "title": title, "winner": winner, "method": method, "ped_nc": ped_nc, "stakes": stakes, "gate": gate}
 	# Fight-night snapshots for the BoxRec record rows.
-	var snap_a = {"opp_w": int(b.wins), "opp_l": int(b.losses), "opp_d": int(b.draws)}
-	var snap_b = {"opp_w": int(a.wins), "opp_l": int(a.losses), "opp_d": int(a.draws)}
+	# v3.8h: snapshot who the opponent WAS on fight night (rating, belt
+	# status, title pedigree) so GOAT scoring judges quality at the time,
+	# not whoever he later became or faded into.
+	var snap_a = {"opp_w": int(b.wins), "opp_l": int(b.losses), "opp_d": int(b.draws),
+		"opp_ovr": overall(b), "opp_champion": is_champion(b),
+		"opp_former_champion": bool(b.get("former_champion", false)),
+		"opp_title_wins": _title_wins_of(b), "opp_journeyman": is_generated_journeyman(b)}
+	var snap_b = {"opp_w": int(a.wins), "opp_l": int(a.losses), "opp_d": int(a.draws),
+		"opp_ovr": overall(a), "opp_champion": is_champion(a),
+		"opp_former_champion": bool(a.get("former_champion", false)),
+		"opp_title_wins": _title_wins_of(a), "opp_journeyman": is_generated_journeyman(a)}
 	var totals = judge_totals(f)
 	var score_text = "  ".join(totals.map(func(t): return "%d-%d" % [int(t[0]), int(t[1])]))
 	var venue_name = String(f.get("venue", ""))
@@ -5343,7 +5509,7 @@ func save_game(path: String = "user://canvas_slot1.json") -> bool:
 		"custom_venues": custom_venues, "promoters": promoters, "offers": offers,
 		"next_bout_id": next_bout_id, "next_record_uid": next_record_uid, "credibility": credibility, "credibility_ledger": credibility_ledger,
 		"fighter_requests": fighter_requests, "promises": promises, "callouts": callouts,
-		"world_era": world_era, "year_candidates": year_candidates, "next_request_id": next_request_id, "settings": settings, "ppv_counter": ppv_counter, "version": "3.8", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library}
+		"world_era": world_era, "year_candidates": year_candidates, "next_request_id": next_request_id, "settings": settings, "ppv_counter": ppv_counter, "version": "3.8h", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library}
 	# Binary variant encoding is far faster than JSON.stringify on a
 	# 642-boxer world and roughly half the size; load detects the magic.
 	var raw_bytes = var_to_bytes(data)
@@ -5646,7 +5812,7 @@ func _ensure_champions() -> void:
 ## and circuit levels are assigned by standing. Your stable keeps its
 ## level; nobody in it is demoted to the regional circuit.
 func _migrate_to_17(data: Dictionary) -> bool:
-	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.7h", "3.8"]:
+	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.7h", "3.8", "3.8h"]:
 		return false
 	for b in boxers:
 		b.div = div_for_weight(float(b.weight_kg))
@@ -6198,7 +6364,7 @@ func hof_eligible(b: Dictionary) -> bool:
 	if hof_inducted.has(b.name): return false
 	var elig_abs = int(b.get("hof_eligible_abs", -1))
 	if elig_abs >= 0 and abs_week() < elig_abs and int(b.age) < 55: return false
-	return legacy_score(b) > 700.0
+	return legacy_score(b) > 420.0
 
 func hof_vote() -> Array:
 	var inducted: Array = []
