@@ -2,7 +2,7 @@ extends Control
 ## CANVAS - Boxing Management. Portrait mobile UI, all built in code.
 
 const SimScript := preload("res://sim.gd")
-const VERSION := "4.2" # keep synced with export_presets.cfg version/name
+const VERSION := "4.2h" # keep synced with export_presets.cfg version/name
 const DIV_SHORT := ["Minimum", "Lt Fly", "Fly", "Sup Fly", "Bantam", "Sup Bantam",
 	"Feather", "Sup Feather", "Light", "Sup Light", "Welter", "Sup Welter",
 	"Middle", "Sup Middle", "Lt Heavy", "Cruiser", "Bridger", "Heavy"]

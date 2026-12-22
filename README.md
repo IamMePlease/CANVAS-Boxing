@@ -432,3 +432,13 @@ godot --headless --script test_sim.gd
   early careers carry a maturity discount. A 5-0 or 12-0 undisputed
   champion is promising, not an all-time great yet. A proven 30-0
   elite-slayer still builds a real GOAT case.
+
+## v4.2h — Rivalry discount
+
+- GOAT quality no longer pays full value twice for beating the same
+  man. The best win over an opponent counts in full, a rematch win
+  pays 40 percent, and further wins over him pay 15 percent. Repeat
+  draws fade the same way.
+- Title and unbeaten bonuses count unique elite opponents and unique
+  champions beaten. The displayed champion-win and elite-win counts
+  still report the actual wins.

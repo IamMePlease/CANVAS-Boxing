@@ -2392,9 +2392,12 @@ static func _win_value(q: float) -> float:
 	return 1.6
 
 func goat_breakdown(b: Dictionary) -> Dictionary:
-	var win_vals: Array = [] # [value, quality, opp_name]
+	var win_vals: Array = [] # [value, quality, opp_name, opp_key]
 	var champion_wins = 0
 	var elite_wins = 0
+	var champion_opps: Dictionary = {} # unique reigning champions beaten
+	var elite_opps: Dictionary = {} # unique elite opponents beaten
+	var draw_counts: Dictionary = {}
 	var draw_pts = 0.0
 	var loss_penalty = 0.0
 	var quality_losses = 0
@@ -2402,25 +2405,40 @@ func goat_breakdown(b: Dictionary) -> Dictionary:
 		if bool(h.get("exhibition", false)): continue
 		var res = String(h.get("result", ""))
 		var q = _opp_quality_at(h)
+		var opp_key = str(int(h.get("opp_id", -1))) if int(h.get("opp_id", -1)) > 0 else String(h.get("opp_name", ""))
 		if res == "W":
 			var v = _win_value(q)
 			if String(h.get("method", "")) in ["KO", "TKO", "RTD"] and q >= 70.0:
 				v *= 1.15 # stopping a quality man counts extra
-			win_vals.append([v, q, String(h.get("opp_name", ""))])
-			if bool(h.get("opp_champion", false)): champion_wins += 1
-			if q >= 80.0: elite_wins += 1
+			win_vals.append([v, q, String(h.get("opp_name", "")), opp_key])
+			if bool(h.get("opp_champion", false)):
+				champion_wins += 1
+				champion_opps[opp_key] = true
+			if q >= 80.0:
+				elite_wins += 1
+				elite_opps[opp_key] = true
 		elif res == "D":
-			draw_pts += _win_value(q) * 0.35
+			# Repeat draws with the same man fade like repeat wins.
+			var dn = int(draw_counts.get(opp_key, 0))
+			draw_counts[opp_key] = dn + 1
+			draw_pts += _win_value(q) * 0.35 * (1.0 if dn == 0 else (0.4 if dn == 1 else 0.15))
 		elif res == "L":
 			# Losing to the best is cheap; losing to a club man is not.
 			loss_penalty += clampf((78.0 - q) * 0.55, 2.0, 26.0)
 			if q >= 80.0: quality_losses += 1
 	win_vals.sort_custom(func(x, y): return float(x[0]) > float(y[0]))
 	var quality_pts = 0.0
+	var win_counts: Dictionary = {}
 	for i in win_vals.size():
 		# Best wins count in full; each further win counts a little
 		# less, so volume alone can never catch quality.
-		quality_pts += float(win_vals[i][0]) * pow(0.986, float(i))
+		# Beating the same man again is a rivalry settled, not a new
+		# scalp: the rematch win pays 40 percent, further wins 15.
+		var key = String(win_vals[i][3])
+		var n = int(win_counts.get(key, 0))
+		win_counts[key] = n + 1
+		var rivalry_factor = 1.0 if n == 0 else (0.4 if n == 1 else 0.15)
+		quality_pts += float(win_vals[i][0]) * rivalry_factor * pow(0.986, float(i))
 	loss_penalty = minf(loss_penalty, 160.0)
 	# Titles: world belts and divisions conquered, defences, undisputed.
 	var defences = 0
@@ -2441,12 +2459,12 @@ func goat_breakdown(b: Dictionary) -> Dictionary:
 		+ minf(float(defences), 25.0) * 5.0
 	# Belts won early in a thin division are promise, not all-time proof.
 	# Title legacy scales with the quality actually beaten.
-	var title_quality_factor = clampf((quality_pts + float(elite_wins) * 20.0 + float(champion_wins) * 25.0) / 220.0, 0.15, 1.0)
+	var title_quality_factor = clampf((quality_pts + float(elite_opps.size()) * 20.0 + float(champion_opps.size()) * 25.0) / 220.0, 0.15, 1.0)
 	var title_pts = raw_title_pts * title_quality_factor
 	# Undefeated only impresses against quality opposition.
 	var unbeaten_pts = 0.0
 	if int(b.losses) == 0 and int(b.wins) >= 12:
-		unbeaten_pts = minf(30.0 + float(elite_wins) * 9.0 + float(champion_wins) * 7.0, 150.0)
+		unbeaten_pts = minf(30.0 + float(elite_opps.size()) * 9.0 + float(champion_opps.size()) * 7.0, 150.0)
 	# Longevity and raw volume: real, secondary, capped hard.
 	var fights = int(b.wins) + int(b.losses) + int(b.draws)
 	var longevity_pts = minf(float(fights), 60.0) * 0.8 + minf(float(int(b.wins)), 50.0) * 0.5
@@ -6219,7 +6237,7 @@ func save_game(path: String = "user://canvas_slot1.json") -> bool:
 		"custom_venues": custom_venues, "promoters": promoters, "offers": offers,
 		"next_bout_id": next_bout_id, "next_record_uid": next_record_uid, "credibility": credibility, "credibility_ledger": credibility_ledger,
 		"fighter_requests": fighter_requests, "promises": promises, "callouts": callouts,
-		"world_era": world_era, "year_candidates": year_candidates, "next_request_id": next_request_id, "settings": settings, "ppv_counter": ppv_counter, "version": "4.2", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library, "saved_fightplans": saved_fightplans}
+		"world_era": world_era, "year_candidates": year_candidates, "next_request_id": next_request_id, "settings": settings, "ppv_counter": ppv_counter, "version": "4.2h", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library, "saved_fightplans": saved_fightplans}
 	# Binary variant encoding is far faster than JSON.stringify on a
 	# 642-boxer world and roughly half the size; load detects the magic.
 	var raw_bytes = var_to_bytes(data)
@@ -6529,7 +6547,7 @@ func _ensure_champions() -> void:
 ## and circuit levels are assigned by standing. Your stable keeps its
 ## level; nobody in it is demoted to the regional circuit.
 func _migrate_to_17(data: Dictionary) -> bool:
-	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.7h", "3.8", "3.8h", "3.9", "3.9h", "4.0", "4.1", "4.2"]:
+	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.7h", "3.8", "3.8h", "3.9", "3.9h", "4.0", "4.1", "4.2", "4.2h"]:
 		return false
 	for b in boxers:
 		b.div = div_for_weight(float(b.weight_kg))
