@@ -376,3 +376,13 @@ godot --headless --script test_sim.gd
 - **Throw in the towel** between rounds, then see the full earnings
   breakdown: gross purse, each share, gate, gym gate share and total
   paid to your gym. Draws now split the purse equally.
+
+## v3.9h — Offer acceptance fix
+
+- Accepted offers now book whichever way round the sanctioning bodies allow.
+  A higher-ranked camp calling out your man no longer collapses just because
+  your man could not challenge upward himself.
+- Rest, injury, bans and outside-life unavailability are checked against the
+  fight date. A man recovering now can accept a bout dated after he is clear.
+- The Offers screen now shows the result of accepting, declining or a
+  collapsed deal instead of leaving the reason buried in News.

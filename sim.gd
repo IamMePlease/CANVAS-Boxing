@@ -265,6 +265,7 @@ var custom_belts: Array = []
 var custom_venues: Array = []
 var promoters: Array = []
 var offers: Array = []
+var last_offer_msg: String = ""
 var next_bout_id: int = 1
 var next_record_uid: int = 1
 var credibility: float = 50.0
@@ -2687,21 +2688,21 @@ func booked_bout_of(b: Dictionary) -> Dictionary:
 		if int(bout.id) == int(b.get("booked_bout", -1)): return bout
 	return {}
 
-func unavailable_reason(b: Dictionary) -> String:
+func unavailable_reason(b: Dictionary, weeks_ahead: int = 0) -> String:
 	if b.retired: return "Retired"
-	if int(b.banned_weeks) > 0: return "🚫 Drug ban, %d wks left" % int(b.banned_weeks)
-	if int(b.get("unavailable_weeks", 0)) > 0: return "⚖️ Unavailable (outside life), %d wks" % int(b.unavailable_weeks)
-	if int(b.injured_weeks) > 0: return "🤕 Injured, %d wks out" % int(b.injured_weeks)
+	if int(b.banned_weeks) > weeks_ahead: return "🚫 Drug ban, %d wks left" % int(b.banned_weeks)
+	if int(b.get("unavailable_weeks", 0)) > weeks_ahead: return "⚖️ Unavailable (outside life), %d wks" % int(b.unavailable_weeks)
+	if int(b.injured_weeks) > weeks_ahead: return "🤕 Injured, %d wks out" % int(b.injured_weeks)
 	var bout = booked_bout_of(b)
 	if not bout.is_empty():
 		var opp = by_id(int(bout.b) if int(bout.a) == int(b.id) else int(bout.a))
 		var when = int(bout.week_abs) - abs_week()
 		return "📅 Booked vs %s in %d wk%s" % [opp.name if not opp.is_empty() else "TBA", maxi(0, when), "s" if when != 1 else ""]
-	if int(b.rest_weeks) > 0: return "😴 In camp/recovery, %d wks" % int(b.rest_weeks)
+	if int(b.rest_weeks) > weeks_ahead: return "😴 In camp/recovery, %d wks" % int(b.rest_weeks)
 	return ""
 
 ## Hierarchy: who may challenge whom. Returns ok/reason/rounds/kind/stakes.
-func challenge_check(a: Dictionary, b: Dictionary, superfight: bool = false) -> Dictionary:
+func challenge_check(a: Dictionary, b: Dictionary, superfight: bool = false, weeks_ahead: int = 0) -> Dictionary:
 	if String(a.get("gender", "M")) != String(b.get("gender", "M")):
 		return {"ok": false, "reason": "Men and women box in their own divisions.", "rounds": 0, "kind": "", "stakes": []}
 	var stakes = stakes_for(a, b) if int(a.div) == int(b.div) else []
@@ -2715,7 +2716,7 @@ func challenge_check(a: Dictionary, b: Dictionary, superfight: bool = false) -> 
 	if brothers_refuse(a, b):
 		return {"ok": false, "reason": "👬 The brothers refuse to fight each other.", "rounds": 0, "kind": "", "stakes": stakes}
 	for x in [a, b]:
-		var why = unavailable_reason(x)
+		var why = unavailable_reason(x, weeks_ahead)
 		if why != "":
 			return {"ok": false, "reason": "%s is unavailable: %s" % [x.name, why], "rounds": 0, "kind": "", "stakes": stakes}
 	var ra = rank_of(a); var rb = rank_of(b)
@@ -2862,7 +2863,7 @@ func add_custom_venue(venue_name: String, city: String, nation: String, stars: i
 	return v
 
 func book_bout(a: Dictionary, b: Dictionary, weeks_ahead: int, kind: String = "", purse_mult: float = 1.0, promoter_id: int = -1, superfight: bool = false) -> Dictionary:
-	var check = challenge_check(a, b, superfight)
+	var check = challenge_check(a, b, superfight, weeks_ahead)
 	if not bool(check.ok): return {}
 	var venue = pick_venue(4 if superfight or String(check.kind) == "World Title" else 1)
 	if not superfight and mini(circuit_of(a), circuit_of(b)) == 0:
@@ -5240,6 +5241,8 @@ func _promoter_week() -> void:
 			var purse = int(purse_for(mine, opp) * rng.randf_range(3.0, 6.0)) + int(pr.wealth) / 500
 			var sf_weeks = rng.randi_range(5, 8)
 			var sf_venue = pick_venue(4)
+			if not bool(challenge_check(mine, opp, int(opp.div) != int(mine.div), sf_weeks).ok) and not bool(challenge_check(opp, mine, int(opp.div) != int(mine.div), sf_weeks).ok):
+				continue
 			offers.append({"id": next_bout_id, "promoter_id": int(pr.id), "mine_id": int(mine.id),
 				"opp_id": int(opp.id), "purse": purse, "weeks": sf_weeks,
 				"expires_abs": abs_week() + 4, "superfight": int(opp.div) != int(mine.div),
@@ -5330,7 +5333,7 @@ func generate_cpu_offer(force: bool = false) -> Dictionary:
 			for o in offers:
 				if int(o.mine_id) == int(mine.id) and int(o.opp_id) == int(opp.id): dup = true
 			if dup: continue
-			if bool(challenge_check(mine, opp).ok) or bool(challenge_check(opp, mine).ok):
+			if bool(challenge_check(mine, opp, false, 4).ok) or bool(challenge_check(opp, mine, false, 4).ok):
 				pool.append(opp)
 		if pool.is_empty(): continue
 		# Prefer grudge rematches, title men, undefeated tests, then near ranks.
@@ -5346,8 +5349,8 @@ func generate_cpu_offer(force: bool = false) -> Dictionary:
 		pool.sort_custom(func(x, y): return float(scores[int(x.id)]) > float(scores[int(y.id)]))
 		var opp: Dictionary = pool[rng.randi() % mini(4, pool.size())]
 		var stakes = stakes_for(mine, opp)
-		var check = challenge_check(mine, opp)
-		if not bool(check.ok): check = challenge_check(opp, mine)
+		var check = challenge_check(mine, opp, false, 4)
+		if not bool(check.ok): check = challenge_check(opp, mine, false, 4)
 		var short_notice = rng.randf() < 0.18 and stakes.is_empty()
 		var kind = "Keep-Busy"
 		var mult = rng.randf_range(0.85, 1.15)
@@ -5400,6 +5403,8 @@ func generate_cpu_offer(force: bool = false) -> Dictionary:
 			"Step-Up Test": "They think your man is a name they can build their fighter on. Prove them wrong.",
 			"Undefeated Test": "Somebody's 0 has got to go, and they are paying to find out whose.",
 			"Keep-Busy": "A date, a purse, and rounds in the bank."}
+		if not bool(challenge_check(mine, opp, false, weeks).ok) and not bool(challenge_check(opp, mine, false, weeks).ok):
+			continue
 		var offer = {"id": next_bout_id, "promoter_id": promoter_id, "mine_id": int(mine.id),
 			"opp_id": int(opp.id), "purse": purse, "weeks": weeks,
 			"expires_abs": abs_week() + (1 if short_notice else rng.randi_range(2, 4)),
@@ -5514,13 +5519,16 @@ func negotiate_offer(offer_id: int) -> Dictionary:
 			String(o.get("from_name", "The other camp")), mine.name, opp.name, int(o.purse)])
 		return {"ok": true, "walked": false, "purse": int(o.purse),
 			"msg": "Purse raised to £%d. Push again and they might walk." % int(o.purse)}
-	return {"ok": false, "walked": false, "purse": 0, "msg": "Offer no longer exists."}
+	last_offer_msg = "That offer no longer exists."
+	return {"ok": false, "walked": false, "purse": 0, "msg": last_offer_msg}
 
 func accept_offer(offer_id: int) -> bool:
 	for o in offers.duplicate():
 		if int(o.id) != offer_id: continue
 		var mine = by_id(int(o.mine_id)); var opp = by_id(int(o.opp_id))
 		if mine.is_empty() or opp.is_empty():
+			last_offer_msg = "The fight collapsed: one of the fighters is no longer available."
+			add_news("📨 " + last_offer_msg)
 			offers.erase(o)
 			return false
 		# v3.6 comeback offer: unretire him first, then book. A legend
@@ -5530,11 +5538,14 @@ func accept_offer(offer_id: int) -> bool:
 		if comeback_id != -1:
 			var returning = by_id(comeback_id)
 			if returning.is_empty() or not returning.retired:
+				last_offer_msg = "The comeback collapsed: he is no longer retired and waiting."
+				add_news("📨 " + last_offer_msg)
 				offers.erase(o)
 				return false
 			var elig = comeback_eligibility(returning)
 			if not bool(elig.ok):
-				add_news("📨 The comeback collapsed: %s" % String(elig.reason))
+				last_offer_msg = "The comeback collapsed: %s" % String(elig.reason)
+				add_news("📨 " + last_offer_msg)
 				offers.erase(o)
 				return false
 			_activate_comeback(returning, int(o.purse) / 2, "comeback offer accepted")
@@ -5549,11 +5560,19 @@ func accept_offer(offer_id: int) -> bool:
 		var base_purse = maxi(1, purse_for(mine, opp))
 		var mult = clampf(float(o.purse) / float(base_purse), 0.5, 9.0) if not is_super else 4.0
 		var kind = "SUPERFIGHT" if is_super else String(o.get("kind", "Bout"))
+		# Matchmaking is directional. A higher-ranked camp can call out
+		# your man even when he cannot challenge upward himself, so an
+		# accepted offer books whichever way round the bodies allow.
 		var bout = book_bout(mine, opp, int(o.weeks), kind, mult, int(o.promoter_id), is_super)
 		if bout.is_empty():
-			var why = String(challenge_check(mine, opp, is_super).reason)
-			if why == "": why = String(challenge_check(opp, mine, is_super).reason)
-			add_news("📨 The fight collapsed: %s" % why)
+			bout = book_bout(opp, mine, int(o.weeks), kind, mult, int(o.promoter_id), is_super)
+		if bout.is_empty():
+			var why = String(challenge_check(mine, opp, is_super, int(o.weeks)).reason)
+			var why2 = String(challenge_check(opp, mine, is_super, int(o.weeks)).reason)
+			if why == "" or (why2 != "" and why2.length() < why.length()): why = why2
+			if why == "": why = "The sanctioning bodies refused it."
+			last_offer_msg = "The fight collapsed: %s" % why
+			add_news("📨 " + last_offer_msg)
 			return false
 		# honour the offered venue where the deal was made
 		if String(o.get("venue", "")) != "":
@@ -5561,13 +5580,17 @@ func accept_offer(offer_id: int) -> bool:
 			bout["venue_flag"] = String(o.get("venue_flag", bout.venue_flag))
 			bout["stars"] = int(o.get("stars", bout.stars))
 		money += int(o.purse) / 4 # signing money up front
+		last_offer_msg = "Offer accepted. %s vs %s is booked for %s at %s. Signing money banked: £%d." % [
+			mine.name, opp.name, fmt_date_abs(int(bout.week_abs)), String(bout.venue), int(o.purse) / 4]
 		add_news("📨 Offer accepted (%s). %s vs %s is on at %s. Signing money banked: £%d." % [
 			kind, mine.name, opp.name, String(bout.venue), int(o.purse) / 4])
 		offers.erase(o)
 		return true
+	last_offer_msg = "That offer no longer exists."
 	return false
 
 func decline_offer(offer_id: int) -> void:
+	last_offer_msg = "Offer declined."
 	for o in offers.duplicate():
 		if int(o.id) == offer_id:
 			var mine2 = by_id(int(o.mine_id)); var opp2 = by_id(int(o.opp_id))
@@ -5995,7 +6018,7 @@ func save_game(path: String = "user://canvas_slot1.json") -> bool:
 		"custom_venues": custom_venues, "promoters": promoters, "offers": offers,
 		"next_bout_id": next_bout_id, "next_record_uid": next_record_uid, "credibility": credibility, "credibility_ledger": credibility_ledger,
 		"fighter_requests": fighter_requests, "promises": promises, "callouts": callouts,
-		"world_era": world_era, "year_candidates": year_candidates, "next_request_id": next_request_id, "settings": settings, "ppv_counter": ppv_counter, "version": "3.9", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library, "saved_fightplans": saved_fightplans}
+		"world_era": world_era, "year_candidates": year_candidates, "next_request_id": next_request_id, "settings": settings, "ppv_counter": ppv_counter, "version": "3.9h", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library, "saved_fightplans": saved_fightplans}
 	# Binary variant encoding is far faster than JSON.stringify on a
 	# 642-boxer world and roughly half the size; load detects the magic.
 	var raw_bytes = var_to_bytes(data)
@@ -6302,7 +6325,7 @@ func _ensure_champions() -> void:
 ## and circuit levels are assigned by standing. Your stable keeps its
 ## level; nobody in it is demoted to the regional circuit.
 func _migrate_to_17(data: Dictionary) -> bool:
-	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.7h", "3.8", "3.8h", "3.9"]:
+	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.7h", "3.8", "3.8h", "3.9", "3.9h"]:
 		return false
 	for b in boxers:
 		b.div = div_for_weight(float(b.weight_kg))

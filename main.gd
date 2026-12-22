@@ -2,7 +2,7 @@ extends Control
 ## CANVAS - Boxing Management. Portrait mobile UI, all built in code.
 
 const SimScript := preload("res://sim.gd")
-const VERSION := "3.9" # keep synced with export_presets.cfg version/name
+const VERSION := "3.9h" # keep synced with export_presets.cfg version/name
 const DIV_SHORT := ["Minimum", "Lt Fly", "Fly", "Sup Fly", "Bantam", "Sup Bantam",
 	"Feather", "Sup Feather", "Light", "Sup Light", "Welter", "Sup Welter",
 	"Middle", "Sup Middle", "Lt Heavy", "Cruiser", "Bridger", "Heavy"]
@@ -2033,6 +2033,9 @@ var ui_open: Dictionary = {} # v3.2 expandable sections
 
 func _screen_promoters() -> void:
 	_section("📨 Offers", "Accept, decline, or negotiate and risk them walking.")
+	if String(sim.get("last_offer_msg")) != "":
+		var msg_panel = _panel()
+		msg_panel.add_child(_label(String(sim.last_offer_msg), 24, GOLD))
 	if sim.offers.is_empty():
 		content.add_child(_label("No offers right now. Advance the calendar, win fights, and the phone will ring. Champions and undefeated men get the biggest calls.", 24, DIM))
 	else:
