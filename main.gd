@@ -2,7 +2,7 @@ extends Control
 ## CANVAS - Boxing Management. Portrait mobile UI, all built in code.
 
 const SimScript := preload("res://sim.gd")
-const VERSION := "4.0" # keep synced with export_presets.cfg version/name
+const VERSION := "4.1" # keep synced with export_presets.cfg version/name
 const DIV_SHORT := ["Minimum", "Lt Fly", "Fly", "Sup Fly", "Bantam", "Sup Bantam",
 	"Feather", "Sup Feather", "Light", "Sup Light", "Welter", "Sup Welter",
 	"Middle", "Sup Middle", "Lt Heavy", "Cruiser", "Bridger", "Heavy"]
@@ -1814,6 +1814,8 @@ func _screen_boxer() -> void:
 				# Cross-division superfight + weight move
 				content.add_child(_label("⚖️ Weight & superfights", 28, GOLD))
 				content.add_child(_label("Former/current champions can cross divisions to challenge a champion there. It takes promoter money: check Promoters for offers, or pay the sanctioning fee yourself.", 22, DIM))
+				var frame_bounds = sim.frame_div_bounds(b)
+				content.add_child(_label("Frame: natural %s, can carry %s to %s. Division moves need 78 weeks between them." % [Sim.DIVISIONS[sim.natural_div_of(b)], Sim.DIVISIONS[int(frame_bounds[0])], Sim.DIVISIONS[int(frame_bounds[1])]], 22, DIM))
 				var mv = GridContainer.new(); mv.columns = 2
 				mv.add_theme_constant_override("h_separation", 10)
 				mv.add_theme_constant_override("v_separation", 10)

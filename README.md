@@ -401,3 +401,19 @@ godot --headless --script test_sim.gd
 - Pure Real stays all-real with no generated fill. Its Regional men may
   travel to neighbouring real scenes so a thin local division cannot
   stall their progression.
+
+## v4.1 — Weight Reality
+
+- Every fighter has a natural frame division. A normal career moves at
+  most two divisions up and one down from it. Three up is reserved for
+  rare tall elite fighters. Welterweights no longer bulk into
+  heavyweights.
+- CPU camps manage diet around the frame instead of bulking or cutting
+  forever. Weight drift mean-reverts toward the division limit and is
+  clamped to a realistic band.
+- Division moves need 78 weeks between them, and CPU weight moves are
+  much rarer.
+- Existing generated fighters who already drifted far beyond their
+  height frame are repaired to a division their body can carry when a
+  save loads. Real fighters keep their real division. Sandbox decree
+  can still override the frame.

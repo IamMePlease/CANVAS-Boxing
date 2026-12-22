@@ -932,7 +932,7 @@ func make_boxer(div: int, tier: float, age: int, nation_override: String = "") -
 		"farewell": false, "forced_retirement": "", "investigated": false, "generated_journeyman": false,
 		"retired_abs": -1, "retirements": 0, "comebacks": 0, "comeback_rust": 0, "comeback_pending": false, "hof_eligible_abs": -1, "comeback_whisper_abs": -999,
 		"region": region_of(nation), "circuit": 0, "circuit_wins": 0, "boxrec_points": 0.0, "free_agent_since": -1,
-		"pro_since_abs": -1, "debut_year": 0, "residence": "", "birthplace": "", "gender": "M", "camp": "Home gym", "sparring": "Club level", "cutman": 50, "hype": 0, "div_move_abs": -999, "exhibition": false,
+		"pro_since_abs": -1, "debut_year": 0, "residence": "", "birthplace": "", "gender": "M", "camp": "Home gym", "sparring": "Club level", "cutman": 50, "hype": 0, "div_move_abs": -999, "exhibition": false, "natural_div": div, "natural_kg": weight, "div_moves": 0,
 	}
 	b["birthplace"] = city_for(nation)
 	b["residence"] = b["birthplace"] if rng.randf() < 0.55 else city_for(nation)
@@ -2998,14 +2998,69 @@ func _schedule_cpu_bout(weeks_ahead: int) -> bool:
 		return not book_bout(x, y, weeks_ahead).is_empty()
 	return false
 
+
+## --- v4.1 weight reality ----------------------------------------------
+## A frame has a natural division. Normal careers move at most two
+## divisions up and one down from it. Three up is a rare tall elite
+## exception. Nobody bulks from welterweight to heavyweight.
+func natural_div_of(b: Dictionary) -> int:
+	var nd = int(b.get("natural_div", -1))
+	if nd < 0:
+		nd = int(b.div)
+		b["natural_div"] = nd
+	return clampi(nd, 0, DIVISIONS.size() - 1)
+
+func expected_div_for_height(height_cm: float) -> int:
+	return clampi(int(round((height_cm - 155.0) / 2.2)), 0, DIVISIONS.size() - 1)
+
+func frame_div_bounds(b: Dictionary) -> Array:
+	var nd = natural_div_of(b)
+	var up = 2
+	# Rare three-division climb: tall for the natural weight and proven
+	# elite, the Pacquiao/Crawford shape of career, not a diet accident.
+	if expected_div_for_height(float(b.get("height_cm", 175.0))) >= nd + 2 and (overall(b) >= 85 or is_champion(b) or bool(b.get("former_champion", false))):
+		up = 3
+	return [maxi(0, nd - 1), mini(DIVISIONS.size() - 1, nd + up)]
+
+func frame_allows_div(b: Dictionary, target: int) -> bool:
+	var bounds = frame_div_bounds(b)
+	return target >= int(bounds[0]) and target <= int(bounds[1])
+
+## Repair pre-v4.1 generated fighters whose division is wildly beyond
+## their height frame. Real fighters keep their real division.
+func repair_absurd_weights() -> int:
+	var repaired = 0
+	for b in boxers:
+		if b.retired or bool(b.get("real", false)) or int(b.get("booked_bout", -1)) != -1: continue
+		var expected = expected_div_for_height(float(b.get("height_cm", 175.0)))
+		if int(b.div) - expected < 4: continue
+		_strip_title_at(int(b.div), b)
+		b["natural_div"] = expected
+		b.div = mini(DIVISIONS.size() - 1, expected + 2)
+		var wr = div_weight_range(int(b.div))
+		b.weight_kg = clampf(float(b.weight_kg), float(wr[0]) + 0.3, float(wr[1]) - 0.3)
+		b["natural_kg"] = float(b.weight_kg)
+		b.points = float(b.points) * 0.6
+		repaired += 1
+	if repaired > 0:
+		_index_dirty = true
+		_rank_cache.clear(); _rank_of_cache.clear(); _ovr_cache.clear(); _rank_cache_week = -999
+		add_news("⚖️ Weight reality: %d fighters who had drifted far beyond their frame return to divisions their bodies can actually carry." % repaired)
+	return repaired
+
 func move_division(b: Dictionary, target: int, reason: String = "") -> bool:
 	target = clampi(target, 0, DIVISIONS.size() - 1)
 	if target == int(b.div) or int(b.booked_bout) != -1: return false
 	if absi(target - int(b.div)) > 1: target = int(b.div) + (1 if target > int(b.div) else -1) # one division at a time
-	if abs_week() - int(b.get("div_move_abs", -999)) < 39:
-		add_news("⚖️ %s cannot jump weight again yet: bodies need time to settle (39 weeks between division moves)." % b.name)
+	if not reason.contains("Sandbox") and not frame_allows_div(b, target):
+		var bounds = frame_div_bounds(b)
+		add_news("⚖️ %s has a %s frame. His body can carry %s to %s, no further." % [b.name, DIVISIONS[natural_div_of(b)], DIVISIONS[int(bounds[0])], DIVISIONS[int(bounds[1])]])
+		return false
+	if abs_week() - int(b.get("div_move_abs", -999)) < 78:
+		add_news("⚖️ %s cannot jump weight again yet: bodies need time to settle (78 weeks between division moves)." % b.name)
 		return false
 	b["div_move_abs"] = abs_week()
+	b["div_moves"] = int(b.get("div_moves", 0)) + 1
 	var old = int(b.div)
 	_strip_title_at(old, b)
 	b.div = target
@@ -3022,13 +3077,13 @@ func _smart_weight_moves() -> void:
 	if week % 13 != 0: return # weight moves are slow, quarterly at most
 	for b in boxers:
 		if b.retired or b.mine or int(b.booked_bout) != -1 or is_champion(b): continue
-		if abs_week() - int(b.get("div_move_abs", -999)) < 52: continue
+		if abs_week() - int(b.get("div_move_abs", -999)) < 104: continue
 		var d = int(b.div)
 		var big = float(b.height_cm) > 160.0 + float(d) * 2.2 + 7.0
 		var struggling = int(b.losses) >= 3 and int(b.age) <= 27
-		if d < DIVISIONS.size() - 1 and big and struggling and rng.randf() < 0.10:
+		if d < DIVISIONS.size() - 1 and big and struggling and frame_allows_div(b, d + 1) and rng.randf() < 0.015:
 			move_division(b, d + 1, "too big and drained at the weight")
-		elif d > 0 and int(b.age) >= 32 and rank_of(b) > 18 and rng.randf() < 0.05:
+		elif d > 0 and int(b.age) >= 32 and rank_of(b) > 18 and frame_allows_div(b, d - 1) and rng.randf() < 0.01:
 			move_division(b, d - 1, "chasing one last run at a lower weight")
 
 ## --- Fight simulation ---
@@ -4793,8 +4848,26 @@ func _circuit_progress(x: Dictionary, won: bool, stakes: Array) -> void:
 
 ## --- Weekly world simulation ---
 func _apply_diet(b: Dictionary, scale: float = 1.0) -> int:
+	# CPU camps manage the weight. A stored Bulk Up or Lean Cut no longer
+	# runs forever until the man has crossed half the divisions.
+	if not b.mine:
+		var bounds0 = frame_div_bounds(b)
+		var wr0 = div_weight_range(int(b.div))
+		if int(b.div) >= int(bounds0[1]) and float(b.weight_kg) > float(wr0[1]) - 1.0:
+			b.diet = "Lean Cut"
+		elif int(b.div) <= int(bounds0[0]) and float(b.weight_kg) < float(wr0[0]) + 1.0:
+			b.diet = "Bulk Up"
+		elif String(b.diet) in ["Bulk Up", "Lean Cut", "Strict Weight Cut"] and rng.randf() < 0.08:
+			b.diet = "Balanced"
 	var info = diet_info(String(b.diet))
-	b.weight_kg = float(b.weight_kg) + float(info.weight) * 0.45 * scale + rng.randf_range(-0.03, 0.03) * scale # slow drift v3.0
+	var wr = div_weight_range(int(b.div))
+	var target_kg = float(wr[1]) - 0.7 if int(b.div) < DIVISIONS.size() - 1 else clampf(float(b.get("natural_kg", b.weight_kg)), 102.0, 125.0)
+	var drift = float(info.weight) * 0.16 * scale + (target_kg - float(b.weight_kg)) * 0.012 * scale + rng.randf_range(-0.015, 0.015) * scale
+	b.weight_kg = float(b.weight_kg) + drift
+	if int(b.div) < DIVISIONS.size() - 1:
+		b.weight_kg = clampf(float(b.weight_kg), float(wr[0]) - 0.6, float(wr[1]) + 1.0)
+	else:
+		b.weight_kg = clampf(float(b.weight_kg), 101.0, maxf(112.0, float(b.get("natural_kg", 112.0)) + 14.0))
 	b.fitness = clampi(b.fitness + int(info.fitness), 0, 100)
 	b.morale = clampi(b.morale + int(info.morale), 0, 100)
 	if int(info.stamina) != 0 and rng.randf() < 0.25:
@@ -4806,7 +4879,7 @@ func _apply_diet(b: Dictionary, scale: float = 1.0) -> int:
 	# Slow weight movement (v3.0): sustained weight beyond the limit,
 	# 39-week cooldown, one division at a time, ranking penalty.
 	b["weight_weeks_over"] = int(b.get("weight_weeks_over", 0)) + 1 if (div < DIVISIONS.size() - 1 and float(b.weight_kg) > float(DIV_LIMITS[div]) + 1.2) or (div > 0 and float(b.weight_kg) < float(DIV_LIMITS[div - 1]) - 1.2) else 0
-	if int(b.get("weight_weeks_over", 0)) >= 10 and abs_week() - int(b.get("div_move_abs", -999)) >= 39:
+	if int(b.get("weight_weeks_over", 0)) >= 26 and abs_week() - int(b.get("div_move_abs", -999)) >= 78:
 		if div < DIVISIONS.size() - 1 and float(b.weight_kg) > float(DIV_LIMITS[div]) + 1.2:
 			b["weight_weeks_over"] = 0
 			move_division(b, div + 1, "outgrew the weight over months")
@@ -6104,7 +6177,7 @@ func save_game(path: String = "user://canvas_slot1.json") -> bool:
 		"custom_venues": custom_venues, "promoters": promoters, "offers": offers,
 		"next_bout_id": next_bout_id, "next_record_uid": next_record_uid, "credibility": credibility, "credibility_ledger": credibility_ledger,
 		"fighter_requests": fighter_requests, "promises": promises, "callouts": callouts,
-		"world_era": world_era, "year_candidates": year_candidates, "next_request_id": next_request_id, "settings": settings, "ppv_counter": ppv_counter, "version": "4.0", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library, "saved_fightplans": saved_fightplans}
+		"world_era": world_era, "year_candidates": year_candidates, "next_request_id": next_request_id, "settings": settings, "ppv_counter": ppv_counter, "version": "4.1", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library, "saved_fightplans": saved_fightplans}
 	# Binary variant encoding is far faster than JSON.stringify on a
 	# 642-boxer world and roughly half the size; load detects the magic.
 	var raw_bytes = var_to_bytes(data)
@@ -6370,6 +6443,7 @@ func load_game(path: String = "user://canvas_slot1.json") -> bool:
 	for b in boxers:
 		if booked_bout_of(b).is_empty():
 			b.booked_bout = -1; b.booked_opp = -1; b.booked_abs = 0
+	repair_absurd_weights()
 	ensure_local_scene()
 	return true
 
@@ -6412,7 +6486,7 @@ func _ensure_champions() -> void:
 ## and circuit levels are assigned by standing. Your stable keeps its
 ## level; nobody in it is demoted to the regional circuit.
 func _migrate_to_17(data: Dictionary) -> bool:
-	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.7h", "3.8", "3.8h", "3.9", "3.9h", "4.0"]:
+	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.7h", "3.8", "3.8h", "3.9", "3.9h", "4.0", "4.1"]:
 		return false
 	for b in boxers:
 		b.div = div_for_weight(float(b.weight_kg))
@@ -6506,7 +6580,7 @@ func _normalise_boxer(b: Dictionary) -> void:
 		"am_wins": 0, "am_losses": 0, "am_medal": "", "am_titles": 0, "pedigree": 0,
 		"damage": 0.0, "training_injuries": 0, "unavailable_weeks": 0, "life_events": 0,
 		"farewell": false, "forced_retirement": "", "investigated": false,
-		"gender": "M", "camp": "Home gym", "sparring": "Club level", "cutman": 50, "hype": 0, "div_move_abs": -999, "weight_weeks_over": 0, "region": "", "circuit": 3, "circuit_wins": 0, "real": false, "real_name": "", "boxrec_points": -1.0, "free_agent_since": -1, "pro_since_abs": -1, "debut_year": 0, "residence": "", "birthplace": "", "icon_url": "", "icon_data": "", "generated_journeyman": false, "retired_abs": -1, "retirements": 0, "comebacks": 0, "comeback_rust": 0, "comeback_pending": false, "hof_eligible_abs": -1, "comeback_whisper_abs": -999}
+		"gender": "M", "camp": "Home gym", "sparring": "Club level", "cutman": 50, "hype": 0, "div_move_abs": -999, "weight_weeks_over": 0, "region": "", "circuit": 3, "circuit_wins": 0, "real": false, "real_name": "", "boxrec_points": -1.0, "free_agent_since": -1, "pro_since_abs": -1, "debut_year": 0, "residence": "", "birthplace": "", "icon_url": "", "icon_data": "", "generated_journeyman": false, "retired_abs": -1, "retirements": 0, "comebacks": 0, "comeback_rust": 0, "comeback_pending": false, "hof_eligible_abs": -1, "comeback_whisper_abs": -999, "natural_div": -1, "natural_kg": 0.0, "div_moves": 0}
 	for k in defaults.keys():
 		if not b.has(k): b[k] = defaults[k]
 	if bool(b.get("retired", false)) and int(b.get("retirements", 0)) == 0:
@@ -6526,6 +6600,10 @@ func _normalise_boxer(b: Dictionary) -> void:
 	if int(b.get("promoter_id", -1)) == -1 and not bool(b.get("mine", false)) and b.free_agent_since == -1:
 		b.free_agent_since = abs_week()
 	b.weight_kg = float(b.weight_kg)
+	if int(b.get("natural_div", -1)) < 0: b["natural_div"] = int(b.div)
+	b["natural_div"] = clampi(int(b.natural_div), 0, DIVISIONS.size() - 1)
+	if float(b.get("natural_kg", 0.0)) <= 0.0: b["natural_kg"] = float(b.weight_kg)
+	b["div_moves"] = int(b.get("div_moves", 0))
 	b.height_cm = float(b.height_cm)
 	b.reach_cm = float(b.reach_cm)
 	b.legacy_bonus = float(b.legacy_bonus)
@@ -6855,6 +6933,9 @@ func _activate_comeback(b: Dictionary, purse: int, source: String) -> Dictionary
 	b.morale = clampi(int(b.morale) + 15, 0, 100)
 	b.rest_weeks = maxi(int(b.rest_weeks), 4) # a real camp first
 	b.weight_kg = float(b.weight_kg) + layoff_y * rng.randf_range(0.4, 1.1)
+	var cwr = div_weight_range(int(b.div))
+	if int(b.div) < DIVISIONS.size() - 1:
+		b.weight_kg = clampf(float(b.weight_kg), float(cwr[0]) + 0.2, float(cwr[1]) + 0.8)
 	# Ranking re-earned: points and body points cut hard, BoxRec halved.
 	b.points = float(b.points) * 0.35
 	for body in bodies() + ["RING"]:
