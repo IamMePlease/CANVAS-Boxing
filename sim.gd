@@ -712,8 +712,11 @@ func circuit_allows(a: Dictionary, b: Dictionary) -> bool:
 	var ra = String(a.get("region", region_of(String(a.nation))))
 	var rb = String(b.get("region", region_of(String(b.nation))))
 	if ra == rb: return true
-	if lvl == 0: return false
 	var near: Array = REGION_NEIGHBOURS.get(ra, [])
+	# Pure Real has no generated local fill by design. A Regional man may
+	# travel to a neighbouring real scene rather than stall for lack of
+	# local opponents in his division.
+	if lvl == 0: return is_real_mode() and near.has(rb)
 	if near.has(rb): return true
 	if lvl == 1: return false
 	# Continental: anywhere on the same broad landmass group.
@@ -1008,8 +1011,8 @@ func make_boxer(div: int, tier: float, age: int, nation_override: String = "") -
 ## v3.6 generated club journeyman: capped attributes/potential/appeal and
 ## a losing record, so he is a learning fight and an undercard living,
 ## never a champion in waiting. Points are capped too (see apply_result).
-func make_journeyman(div: int, gender: String = "M") -> Dictionary:
-	var b = make_boxer(div, rng.randf_range(0.02, 0.30), rng.randi_range(23, 38))
+func make_journeyman(div: int, gender: String = "M", nation_override: String = "") -> Dictionary:
+	var b = make_boxer(div, rng.randf_range(0.02, 0.30), rng.randi_range(23, 38), nation_override)
 	b["generated_journeyman"] = true
 	b["gender"] = gender
 	if gender == "F":
@@ -1040,6 +1043,63 @@ func make_journeyman(div: int, gender: String = "M") -> Dictionary:
 	b["boxrec_points"] = 0.0 # unrated: beating him pays almost nothing
 	b["circuit"] = rng.randi_range(0, 1)
 	return b
+
+
+## --- v4.0 local scene -------------------------------------------------
+## Every division needs enough men and women around home for a Regional
+## fighter to build a record. Generated, Mixed and Real + Journeymen
+## careers top thin division-region cells up with club fighters. Pure
+## Real never invents a fighter; circuit_allows() lets its Regional men
+## travel to neighbouring real scenes instead.
+func nations_in_region(region: String) -> Array:
+	var out: Array = []
+	for nation in NATION_REGION.keys():
+		if String(NATION_REGION[nation]) == region: out.append(String(nation))
+	return out
+
+func local_pool_count(div: int, region: String, gender: String = "M") -> int:
+	var n = 0
+	for b in boxers:
+		if int(b.div) == div and not b.retired and String(b.get("region", "")) == region and String(b.get("gender", "M")) == gender:
+			n += 1
+	return n
+
+func ensure_local_scene() -> int:
+	if is_real_mode(): return 0
+	var added = 0
+	var genders: Array = ["M"]
+	if women_mode() != "Off": genders.append("F")
+	for d in DIVISIONS.size():
+		for region in REGIONS:
+			var nations = nations_in_region(region)
+			if nations.is_empty(): continue
+			for gender in genders:
+				var target = 6 if gender == "M" else 4
+				while local_pool_count(d, region, gender) < target:
+					var nation = String(nations[rng.randi() % nations.size()])
+					var local = make_journeyman(d, gender, nation)
+					local["region"] = region
+					local["circuit"] = rng.randi_range(0, 1)
+					local["contract_weeks"] = 0
+					local["promoter_id"] = -1
+					local["free_agent_since"] = abs_week()
+					local["pro_since_abs"] = abs_week() - rng.randi_range(26, 260)
+					for body in bodies() + ["RING"]:
+						local.body_points[body] = minf(float(local.points) + rng.randf_range(-8.0, 8.0), 30.0)
+					boxers.append(local)
+					added += 1
+	if added > 0:
+		_index_dirty = true
+		_rank_cache.clear(); _rank_of_cache.clear(); _ovr_cache.clear(); _rank_cache_week = -999
+	return added
+
+func local_offer_score(mine: Dictionary, opp: Dictionary) -> float:
+	var mine_region = String(mine.get("region", region_of(String(mine.nation))))
+	var opp_region = String(opp.get("region", region_of(String(opp.nation))))
+	if String(mine.nation) == String(opp.nation): return 90.0
+	if mine_region == opp_region: return 70.0
+	if (REGION_NEIGHBOURS.get(mine_region, []) as Array).has(opp_region): return 35.0
+	return 0.0
 
 ## --- Real boxers -----------------------------------------------------
 ## Rows: Name|Nation|Div|Birth|Debut|LastActive|Rating|Power|Speed|Chin|
@@ -1244,6 +1304,7 @@ func generate_world(per_division: int = 40, career_settings: Dictionary = {}) ->
 			b.body_points[body] = float(b.points) + rng.randf_range(-18.0, 18.0)
 			if is_generated_journeyman(b):
 				b.body_points[body] = minf(float(b.body_points[body]), 30.0)
+	ensure_local_scene()
 	# Circuit level by standing: the top of each division lives at world
 	# level, the bottom still fights around home.
 	for d in DIVISIONS.size():
@@ -2761,7 +2822,12 @@ func challenge_check(a: Dictionary, b: Dictionary, superfight: bool = false, wee
 			if early_career(pair[0]) and not early_opponent_ok(pair[0], pair[1]):
 				return {"ok": false, "reason": "🌱 %s has %d pro fights. Early careers are built on journeymen and fellow novices first, not established winning records. A few more learning fights, then step up." % [pair[0].name, total_fights(pair[0])], "rounds": 0, "kind": "", "stakes": stakes}
 	# Step-up limits: you climb the ladder, you do not teleport up it.
-	if not superfight:
+	# Local club exception: a Regional/National man can always take a
+	# home journeyman for rounds, even when the world rankings put them
+	# far apart. That is how local scenes actually work.
+	var same_region = String(a.get("region", region_of(String(a.nation)))) == String(b.get("region", region_of(String(b.nation))))
+	var local_club_fight = same_region and mini(circuit_of(a), circuit_of(b)) <= 1 and (is_journeyman(a) or is_journeyman(b))
+	if not superfight and not local_club_fight:
 		var limit = 8
 		if is_elite_amateur(a) and total_fights(a) < 10: limit = 14 # pedigree helps matchmaking, never skips the record
 		elif ra <= 5: limit = 40
@@ -5321,14 +5387,22 @@ func generate_cpu_offer(force: bool = false) -> Dictionary:
 			stable.append(mine)
 	if stable.is_empty(): return {}
 	if not force and rng.randf() > clampf(0.8 * activity_mult(), 0.12, 1.0): return {}
-	stable.shuffle()
+	# Local men first. Regional and National fighters are the ones who can
+	# stall for lack of dates, so their camps ring before World names.
+	var stable_order = {}
+	for man in stable: stable_order[int(man.id)] = rng.randf()
+	stable.sort_custom(func(x, y):
+		if circuit_of(x) != circuit_of(y): return circuit_of(x) < circuit_of(y)
+		return float(stable_order[int(x.id)]) < float(stable_order[int(y.id)]))
 	for mine in stable:
 		var pool: Array = []
 		for opp in rankings(int(mine.div), "", String(mine.get("gender", "M"))):
 			if opp.mine or opp.id == mine.id: continue
 			if int(opp.booked_bout) != -1 or int(opp.banned_weeks) > 0 or int(opp.injured_weeks) > 0: continue
 			if not force and not activity_wants_fight(opp): continue # his camp is in no rush at this activity level
-			if absi(rank_of(opp) - rank_of(mine)) > 18: continue
+			var local_score = local_offer_score(mine, opp)
+			var rank_window = 100 if local_score >= 70.0 else (28 if local_score >= 35.0 else 18)
+			if absi(rank_of(opp) - rank_of(mine)) > rank_window: continue
 			var dup = false
 			for o in offers:
 				if int(o.mine_id) == int(mine.id) and int(o.opp_id) == int(opp.id): dup = true
@@ -5336,10 +5410,18 @@ func generate_cpu_offer(force: bool = false) -> Dictionary:
 			if bool(challenge_check(mine, opp, false, 4).ok) or bool(challenge_check(opp, mine, false, 4).ok):
 				pool.append(opp)
 		if pool.is_empty(): continue
+		# Local fighters first. A Regional or National man takes a home
+		# opponent when one is eligible, then a neighbouring scene, and
+		# only then the wider world.
+		if circuit_of(mine) <= 1:
+			var home_pool = pool.filter(func(c): return local_offer_score(mine, c) >= 70.0)
+			var near_pool = pool.filter(func(c): return local_offer_score(mine, c) >= 35.0)
+			if not home_pool.is_empty(): pool = home_pool
+			elif not near_pool.is_empty(): pool = near_pool
 		# Prefer grudge rematches, title men, undefeated tests, then near ranks.
 		var scores = {}
 		for cand in pool:
-			var sc = rng.randf_range(0.0, 18.0)
+			var sc = rng.randf_range(0.0, 18.0) + local_offer_score(mine, cand)
 			if early_career(mine) and is_journeyman(cand): sc += 35.0 # learning fight money
 			if opinion_of(mine, cand.id) <= -1: sc += 30.0
 			if is_champion(cand): sc += 25.0
@@ -5381,6 +5463,8 @@ func generate_cpu_offer(force: bool = false) -> Dictionary:
 		elif is_undefeated(opp) and int(opp.wins) >= 8:
 			kind = "Undefeated Test"
 			mult = rng.randf_range(1.1, 1.4)
+		var is_local_show = local_offer_score(mine, opp) >= 70.0 and circuit_of(mine) <= 1
+		if is_local_show and kind == "Keep-Busy": kind = "Local Show"
 		var weeks = rng.randi_range(1, 2) if short_notice else rng.randi_range(4, 8)
 		var venue = pick_venue(4 if kind in ["World Title Shot", "Title Defence", "Eliminator"] else 1)
 		var promoter_id = int(opp.get("promoter_id", -1))
@@ -5402,7 +5486,8 @@ func generate_cpu_offer(force: bool = false) -> Dictionary:
 			"Eliminator": "Win this and a title shot follows. They know it too.",
 			"Step-Up Test": "They think your man is a name they can build their fighter on. Prove them wrong.",
 			"Undefeated Test": "Somebody's 0 has got to go, and they are paying to find out whose.",
-			"Keep-Busy": "A date, a purse, and rounds in the bank."}
+			"Keep-Busy": "A date, a purse, and rounds in the bank.",
+			"Local Show": "A home crowd, a local rival and rounds in the bank. Win in front of your own people and the next door opens."}
 		if not bool(challenge_check(mine, opp, false, weeks).ok) and not bool(challenge_check(opp, mine, false, weeks).ok):
 			continue
 		var offer = {"id": next_bout_id, "promoter_id": promoter_id, "mine_id": int(mine.id),
@@ -5775,6 +5860,7 @@ func _age_everyone() -> void:
 				boxers.append(nb2)
 				add_news("🌍 %s %s turns professional at %s, 0-0 off a %s amateur career. He is a free agent — sign him before a promoter does." % [flag_of(nb2.nation), nb2.name, DIVISIONS[int(nb2.div)], amateur_label(nb2)])
 		_index_dirty = true
+	ensure_local_scene()
 
 func just_turned_pro(b: Dictionary) -> bool:
 	return total_fights(b) == 0 and int(b.get("pro_since_abs", -1)) >= 0 and abs_week() - int(b.get("pro_since_abs", -999)) <= 104
@@ -6018,7 +6104,7 @@ func save_game(path: String = "user://canvas_slot1.json") -> bool:
 		"custom_venues": custom_venues, "promoters": promoters, "offers": offers,
 		"next_bout_id": next_bout_id, "next_record_uid": next_record_uid, "credibility": credibility, "credibility_ledger": credibility_ledger,
 		"fighter_requests": fighter_requests, "promises": promises, "callouts": callouts,
-		"world_era": world_era, "year_candidates": year_candidates, "next_request_id": next_request_id, "settings": settings, "ppv_counter": ppv_counter, "version": "3.9h", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library, "saved_fightplans": saved_fightplans}
+		"world_era": world_era, "year_candidates": year_candidates, "next_request_id": next_request_id, "settings": settings, "ppv_counter": ppv_counter, "version": "4.0", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library, "saved_fightplans": saved_fightplans}
 	# Binary variant encoding is far faster than JSON.stringify on a
 	# 642-boxer world and roughly half the size; load detects the magic.
 	var raw_bytes = var_to_bytes(data)
@@ -6284,6 +6370,7 @@ func load_game(path: String = "user://canvas_slot1.json") -> bool:
 	for b in boxers:
 		if booked_bout_of(b).is_empty():
 			b.booked_bout = -1; b.booked_opp = -1; b.booked_abs = 0
+	ensure_local_scene()
 	return true
 
 ## Crown any vacant belt (purge, migration, new body) from the rankings.
@@ -6325,7 +6412,7 @@ func _ensure_champions() -> void:
 ## and circuit levels are assigned by standing. Your stable keeps its
 ## level; nobody in it is demoted to the regional circuit.
 func _migrate_to_17(data: Dictionary) -> bool:
-	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.7h", "3.8", "3.8h", "3.9", "3.9h"]:
+	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.7h", "3.8", "3.8h", "3.9", "3.9h", "4.0"]:
 		return false
 	for b in boxers:
 		b.div = div_for_weight(float(b.weight_kg))

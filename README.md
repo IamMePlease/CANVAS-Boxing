@@ -386,3 +386,18 @@ godot --headless --script test_sim.gd
   fight date. A man recovering now can accept a bout dated after he is clear.
 - The Offers screen now shows the result of accepting, declining or a
   collapsed deal instead of leaving the reason buried in News.
+
+## v4.0 — Local Scene
+
+- Every division-region keeps a local scene: at least six men and four
+  women in Generated, Mixed and Real + Journeymen careers. Thin scenes
+  are topped up with club fighters on new careers, yearly intake and
+  when an existing save loads.
+- Offers come from local fighters first. Regional and National men are
+  offered home opponents before neighbouring regions and the wider
+  world, and their camps are contacted before World-level names.
+- A Regional or National fighter can always take a home journeyman for
+  rounds, even when the world rankings put them far apart.
+- Pure Real stays all-real with no generated fill. Its Regional men may
+  travel to neighbouring real scenes so a thin local division cannot
+  stall their progression.

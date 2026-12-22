@@ -2,7 +2,7 @@ extends Control
 ## CANVAS - Boxing Management. Portrait mobile UI, all built in code.
 
 const SimScript := preload("res://sim.gd")
-const VERSION := "3.9h" # keep synced with export_presets.cfg version/name
+const VERSION := "4.0" # keep synced with export_presets.cfg version/name
 const DIV_SHORT := ["Minimum", "Lt Fly", "Fly", "Sup Fly", "Bantam", "Sup Bantam",
 	"Feather", "Sup Feather", "Light", "Sup Light", "Welter", "Sup Welter",
 	"Middle", "Sup Middle", "Lt Heavy", "Cruiser", "Bridger", "Heavy"]
@@ -928,7 +928,7 @@ func _screen_howto() -> void:
 		"👬 Brothers turn up in the ranks. Loyal brothers refuse to fight each other. Fighters remember opponents: grudges sell rematches.",
 		"📅 Fight cards run through the calendar at named venues: main events, title fights, tournaments, callouts and mandatory challengers. Advance the date and read the card.",
 		"🏆 Four sanctioning bodies plus Regional and Intercontinental belts. Unify them all to become undisputed. In Real/Mixed careers they are the real WBA, WBC, IBF (from 1983) and WBO (from 1988), with The Ring champion, IBO and area titles (EBU, British/Commonwealth, NABF, OPBF) underneath, real venues, referees and promoters of the era.",
-		"📨 CPU camps and promoters now offer your fighters bouts: title shots, eliminators, step-up tests, grudge rematches and short-notice money. Check the Offers inbox, negotiate the purse up if you dare, but push too hard and they walk away. Offers expire.",
+		"📨 CPU camps and promoters now offer your fighters bouts, local fighters first for Regional and National men: local shows, title shots, eliminators, step-up tests, grudge rematches and short-notice money. Check the Offers inbox, negotiate the purse up if you dare, but push too hard and they walk away. Offers expire.",
 		"⭐ Real roster: ALL real — every signable man is a real boxer of the era at his true age and form, champions and journeymen alike, no generated fill. Mixed keeps the real stars with generated fill. Real + Journeymen keeps every real boxer and fills the lower ranks of every division with capped generated club journeymen (marked 🧱), so prospects learn on them instead of becoming champions in three fights. Contracts expire and promoters release men, so real free agents hit the market and anyone can sign them.",
 		"📅 Fight activity (Career Settings, or Gym & Business mid-career): Rare, Low, Normal, Busy or Very Busy sets how often fighters fight. It bends the probability — rest between fights, card size, booking volume and offer rate — while each man still chooses his own layoff by age, commitment, money, appeal and accumulated damage. Champions fight less than prospects at every level. Injuries, drug bans and other unavailability are never shortened or lengthened by it, and your own men can always be booked manually.",
 		"👑 GOAT ranking (Legacy screen): quality over quantity. Wins are priced by who was beaten — rating and belt status on fight night — with diminishing returns, so farming journeymen cannot make a GOAT. A 30-0 man who beat champions outranks a 70-win club fighter. Undisputed reigns, divisions conquered and title defences count heavily; raw wins and longevity are capped. Losing to a journeyman hurts far more than losing to the best.",
@@ -945,7 +945,7 @@ func _screen_howto() -> void:
 		"🧑‍⚖️ Every fight has a named referee. Strict refs stop fights early, deduct points fast and count hurt men out sooner. Lenient refs let them fight.",
 		"👋 You can recommend a stable fighter retire, with or without a farewell fight. He may refuse. Accumulated damage and training injuries can also force a rare life-changing retirement.",
 		"⚖️ All eighteen weight classes, minimumweight to heavyweight, bridgerweight (224lb) included between cruiserweight and heavyweight. Diet moves men between neighbouring divisions.",
-		"🗺️ Regional circuits: every fighter has a home region. On a Regional start your men fight around home for small purses in local halls, chase the circuit title, and graduate National → Continental → World as they win. Check the Regional tab in Rankings.",
+		"🗺️ Regional circuits: every fighter has a home region and every division keeps a local scene. On a Regional start your men fight around home for small purses in local halls, chase the circuit title, and graduate National → Continental → World as they win. Check the Regional tab in Rankings.",
 		"🌃 Outside life can wreck or inspire a career: accidents, arrests, investigations, overturned results, fame and family. Promoters even trade fighters between stables, and superfights headline numbered PPVs.",
 		"⏩ AUTO button (top of the screen): the calendar rolls by itself, a week at a time, at 1x, 2x or 4x. It pauses itself for a new fight offer, a title shot, fight night for one of your men, an injury, outside-life trouble or a retirement. Tap AUTO again to stop it.",
 	]
