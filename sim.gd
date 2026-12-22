@@ -123,6 +123,18 @@ const PERSONALITY := ["aggression","discipline","confidence","loyalty","temper"]
 const STYLES := ["Outboxer","Swarmer","Slugger","Boxer-Puncher","Counterpuncher"]
 const NICKS := ["The Hammer","Silk","The Professor","No Mercy","The Surgeon","Iron","The Ghost","Dynamite","The Viper","Tank","The Artist","Bulldog","The Sniper","Chaos","The Wall","Lightning","The Professor","El Toro","The Cobra","Stone Hands"]
 const TACTICS := ["Balanced","Pressure","Counter","Outside","Body Attack","All-Out Pace","Cover Up"]
+## v3.9 fightplans: a full corner system rather than one tactic button.
+const PLAN_STANCES := ["Natural", "Orthodox", "Southpaw", "Switch-hitter"]
+const PLAN_RANGES := ["Long", "Mid", "Close", "Adaptive"]
+const PLAN_MENTALITIES := ["Neutral", "Front Foot", "Back Foot", "Measured", "Relentless"]
+const PLAN_CRISIS := ["Same Plan", "Clinch & Recover", "Cover & Counter", "Trade Through", "Retreat & Reset"]
+const PLAN_ADVANTAGE := ["Same Plan", "Press the Finish", "Stay Disciplined", "Body Breakdown", "Head Hunt"]
+const PLAN_CLINCH := ["Avoid", "Opportunistic", "Rest & Wrestle", "Smother & Maul"]
+const PLAN_SHOTS := ["Balanced", "Jab Heavy", "Cross Heavy", "Hooks", "Uppercuts", "Combinations", "Single Shots"]
+const PLAN_TEMPOS := ["Low", "Medium", "High", "Bursts"]
+const PLAN_TARGETS := ["Balanced", "Head", "Body", "Cuts & Swelling"]
+const PLAN_RESPONSES := ["Cover Up", "Clinch", "Counter", "Slip & Roll", "Step Off", "Trade"]
+const PLAN_PRESETS := ["Balanced", "Outside Technician", "Inside Pressure", "Counterpuncher", "Body Snatcher", "Volume Storm", "Survival Shell", "Finisher"]
 const TRAINING := ["Balanced","Power","Speed","Defence","Stamina","Ring IQ","Rest & Recover"]
 const DIETS := ["Balanced","Bulk Up","Lean Cut","Premium Camp","Cheap & Cheerful","Strict Weight Cut"]
 const OPINION_LABELS := {-2: "Negative", -1: "Slightly negative", 0: "Indifferent", 1: "Slightly positive", 2: "Positive"}
@@ -274,6 +286,7 @@ var broadcast: Dictionary = {"deal": "Local TV", "weekly": 0, "until_year": 0}
 var ticket_price: int = 50
 var hof_inducted: Array = []
 var fighter_library: Array = []
+var saved_fightplans: Array = [] # v3.9 player-saved corner plans
 var _id_index: Dictionary = {}
 var _name_index: Dictionary = {}
 var _div_index: Dictionary = {}
@@ -2972,6 +2985,401 @@ func tactic_mods(t: String) -> Dictionary:
 		"Cover Up": return {"atk": -6.0, "def": 8.0, "drain": 0.5, "body": 0.0, "ko": 0.3}
 		_: return {"atk": 0.0, "def": 0.0, "drain": 1.0, "body": 0.1, "ko": 1.0}
 
+## --- v3.9 fightplans ----------------------------------------------------
+## A plan is deliberately readable data: stance, preferred range, three
+## mental states, clinch behaviour, and separate instructions for long,
+## mid and close range. Old tactic strings still work everywhere.
+func _fp(name: String, stance: String, range_name: String, mentality: String, crisis: String, advantage: String, clinch: String, long_r: Array, mid_r: Array, close_r: Array) -> Dictionary:
+	return {"name": name, "stance": stance, "range": range_name, "mentality": mentality,
+		"crisis": crisis, "advantage": advantage, "clinch": clinch,
+		"long_shots": long_r[0], "long_tempo": long_r[1], "long_target": long_r[2], "long_response": long_r[3],
+		"mid_shots": mid_r[0], "mid_tempo": mid_r[1], "mid_target": mid_r[2], "mid_response": mid_r[3],
+		"close_shots": close_r[0], "close_tempo": close_r[1], "close_target": close_r[2], "close_response": close_r[3]}
+
+static var _fightplan_presets_cache: Dictionary = {}
+
+func fightplan_presets() -> Dictionary:
+	if not _fightplan_presets_cache.is_empty():
+		return _fightplan_presets_cache
+	_fightplan_presets_cache = {
+		"Balanced": _fp("Balanced", "Natural", "Adaptive", "Neutral", "Clinch & Recover", "Stay Disciplined", "Opportunistic",
+			["Balanced", "Medium", "Balanced", "Step Off"], ["Balanced", "Medium", "Balanced", "Counter"], ["Hooks", "Medium", "Balanced", "Clinch"]),
+		"Outside Technician": _fp("Outside Technician", "Natural", "Long", "Back Foot", "Retreat & Reset", "Stay Disciplined", "Avoid",
+			["Jab Heavy", "Medium", "Head", "Step Off"], ["Cross Heavy", "Medium", "Head", "Counter"], ["Single Shots", "Low", "Head", "Clinch"]),
+		"Inside Pressure": _fp("Inside Pressure", "Natural", "Close", "Front Foot", "Trade Through", "Press the Finish", "Smother & Maul",
+			["Jab Heavy", "High", "Body", "Trade"], ["Hooks", "High", "Body", "Trade"], ["Uppercuts", "High", "Body", "Trade"]),
+		"Counterpuncher": _fp("Counterpuncher", "Natural", "Mid", "Measured", "Cover & Counter", "Head Hunt", "Opportunistic",
+			["Single Shots", "Low", "Head", "Slip & Roll"], ["Cross Heavy", "Bursts", "Head", "Counter"], ["Uppercuts", "Bursts", "Head", "Counter"]),
+		"Body Snatcher": _fp("Body Snatcher", "Natural", "Close", "Front Foot", "Clinch & Recover", "Body Breakdown", "Rest & Wrestle",
+			["Jab Heavy", "Medium", "Body", "Step Off"], ["Hooks", "High", "Body", "Trade"], ["Hooks", "High", "Body", "Clinch"]),
+		"Volume Storm": _fp("Volume Storm", "Natural", "Mid", "Relentless", "Trade Through", "Press the Finish", "Avoid",
+			["Combinations", "High", "Balanced", "Trade"], ["Combinations", "High", "Balanced", "Trade"], ["Hooks", "High", "Balanced", "Trade"]),
+		"Survival Shell": _fp("Survival Shell", "Natural", "Long", "Back Foot", "Clinch & Recover", "Stay Disciplined", "Rest & Wrestle",
+			["Jab Heavy", "Low", "Head", "Step Off"], ["Single Shots", "Low", "Head", "Cover Up"], ["Single Shots", "Low", "Body", "Clinch"]),
+		"Finisher": _fp("Finisher", "Natural", "Mid", "Front Foot", "Trade Through", "Press the Finish", "Opportunistic",
+			["Cross Heavy", "Bursts", "Head", "Counter"], ["Combinations", "High", "Head", "Trade"], ["Uppercuts", "High", "Head", "Trade"])}
+	return _fightplan_presets_cache
+
+func default_fightplan(name: String = "Balanced") -> Dictionary:
+	var presets = fightplan_presets()
+	return (presets.get(name, presets["Balanced"]) as Dictionary).duplicate(true)
+
+func plan_from_tactic(tactic: String) -> Dictionary:
+	match tactic:
+		"Pressure": return default_fightplan("Inside Pressure")
+		"Counter": return default_fightplan("Counterpuncher")
+		"Outside": return default_fightplan("Outside Technician")
+		"Body Attack": return default_fightplan("Body Snatcher")
+		"All-Out Pace": return default_fightplan("Volume Storm")
+		"Cover Up": return default_fightplan("Survival Shell")
+		_: return default_fightplan("Balanced")
+
+func normalize_fightplan(value: Variant) -> Dictionary:
+	if typeof(value) == TYPE_STRING:
+		return plan_from_tactic(String(value))
+	var base = default_fightplan("Balanced")
+	if typeof(value) != TYPE_DICTIONARY:
+		return base
+	var src: Dictionary = value
+	for k in base.keys():
+		if src.has(k):
+			base[k] = src[k]
+	base["name"] = String(base.get("name", "Custom Plan")).strip_edges()
+	if String(base["name"]) == "": base["name"] = "Custom Plan"
+	var checks = {"stance": PLAN_STANCES, "range": PLAN_RANGES, "mentality": PLAN_MENTALITIES,
+		"crisis": PLAN_CRISIS, "advantage": PLAN_ADVANTAGE, "clinch": PLAN_CLINCH}
+	for k in checks.keys():
+		if not (checks[k] as Array).has(String(base.get(k, ""))):
+			base[k] = default_fightplan("Balanced")[k]
+	for prefix in ["long", "mid", "close"]:
+		if not PLAN_SHOTS.has(String(base.get(prefix + "_shots", ""))): base[prefix + "_shots"] = "Balanced"
+		if not PLAN_TEMPOS.has(String(base.get(prefix + "_tempo", ""))): base[prefix + "_tempo"] = "Medium"
+		if not PLAN_TARGETS.has(String(base.get(prefix + "_target", ""))): base[prefix + "_target"] = "Balanced"
+		if not PLAN_RESPONSES.has(String(base.get(prefix + "_response", ""))): base[prefix + "_response"] = "Counter"
+	return base
+
+func fightplan_summary(plan_value: Variant) -> String:
+	var p = normalize_fightplan(plan_value)
+	return "%s · %s range · %s · clinch: %s" % [String(p.name), String(p.range), String(p.mentality), String(p.clinch)]
+
+func recommended_fightplan(b: Dictionary, opp: Dictionary = {}) -> Dictionary:
+	var plan: Dictionary
+	match style_of(b):
+		"Outboxer", "Slick Boxer": plan = default_fightplan("Outside Technician")
+		"Swarmer": plan = default_fightplan("Inside Pressure")
+		"Slugger": plan = default_fightplan("Finisher")
+		"Counterpuncher": plan = default_fightplan("Counterpuncher")
+		"Volume Puncher": plan = default_fightplan("Volume Storm")
+		_: plan = default_fightplan("Balanced")
+	if not opp.is_empty():
+		var reach_edge = float(b.get("reach_cm", 175.0)) - float(opp.get("reach_cm", 175.0))
+		if reach_edge >= 7.0 and String(plan.range) == "Adaptive":
+			plan["range"] = "Long"
+		elif reach_edge <= -7.0 and String(plan.range) == "Adaptive":
+			plan["range"] = "Close"
+		if _at(opp, "chin") <= 52.0 and _at(b, "power") >= 72.0:
+			plan["advantage"] = "Press the Finish"
+		if _at(b, "stamina") <= 52.0:
+			plan["mentality"] = "Measured"
+			plan["long_tempo"] = "Low"
+			plan["mid_tempo"] = "Bursts"
+	return plan
+
+## The opposing corner is not a random tactic. It starts from the man's
+## style and body, then adapts to score, damage, energy and what landed.
+func ai_fightplan(f: Dictionary, b: Dictionary, opp: Dictionary, side: int) -> Dictionary:
+	var plan = recommended_fightplan(b, opp)
+	if f.is_empty():
+		return plan
+	var hp = float(f.get("hp_a" if side == 0 else "hp_b", 80.0))
+	var opp_hp = float(f.get("hp_b" if side == 0 else "hp_a", 80.0))
+	var stam = float(f.get("stam_a" if side == 0 else "stam_b", 80.0))
+	var score = int(f.get("score_a" if side == 0 else "score_b", 0))
+	var opp_score = int(f.get("score_b" if side == 0 else "score_a", 0))
+	var round_now = int(f.get("round", 0))
+	var rounds_total = int(f.get("rounds_total", 12))
+	if hp < 34.0 or stam < 24.0:
+		plan = default_fightplan("Survival Shell")
+		plan["name"] = "Survive and Steal"
+	elif opp_hp < 38.0:
+		plan = default_fightplan("Finisher")
+		plan["name"] = "Finish Him"
+	elif round_now >= rounds_total - 3 and score < opp_score:
+		plan = default_fightplan("Volume Storm" if _at(b, "stamina") >= 62.0 else "Finisher")
+		plan["name"] = "Need the Rounds"
+	elif round_now >= rounds_total - 3 and score > opp_score + 2 and _at(b, "ring_iq") >= 62.0:
+		plan = default_fightplan("Outside Technician")
+		plan["name"] = "Bank the Lead"
+	var last: Dictionary = f.get("last_round", {})
+	if not last.is_empty():
+		var taken = int(last.get("landed_b" if side == 0 else "landed_a", 0))
+		var dealt = int(last.get("landed_a" if side == 0 else "landed_b", 0))
+		var body_taken = float(last.get("body_to_a" if side == 0 else "body_to_b", 0.0))
+		if taken >= dealt + 8 and hp >= 40.0:
+			plan["range"] = "Close" if String(plan.range) == "Long" else "Long"
+			plan["name"] = "Change the Picture"
+		if body_taken > 4.0:
+			plan["clinch"] = "Rest & Wrestle"
+			plan["close_response"] = "Clinch"
+	return normalize_fightplan(plan)
+
+func _range_preference(plan: Dictionary, b: Dictionary, opp: Dictionary) -> Array:
+	match String(plan.range):
+		"Long": return [0.64, 0.27, 0.09]
+		"Mid": return [0.24, 0.52, 0.24]
+		"Close": return [0.08, 0.27, 0.65]
+		_:
+			var reach_edge = float(b.get("reach_cm", 175.0)) - float(opp.get("reach_cm", 175.0))
+			if reach_edge >= 6.0 or style_of(b) in ["Outboxer", "Slick Boxer"]:
+				return [0.52, 0.34, 0.14]
+			if reach_edge <= -6.0 or style_of(b) in ["Swarmer", "Slugger"]:
+				return [0.12, 0.34, 0.54]
+			return [0.30, 0.44, 0.26]
+
+func _range_shares(f: Dictionary, a: Dictionary, b: Dictionary, pa: Dictionary, pb: Dictionary) -> Dictionary:
+	var pref_a = _range_preference(pa, a, b)
+	var pref_b = _range_preference(pb, b, a)
+	var ring = float(f.get("ring_size", 20))
+	var scores: Array = []
+	for i in 3:
+		var ability_a = 0.0
+		var ability_b = 0.0
+		if i == 0:
+			ability_a = (_at(a, "footwork") + _at(a, "jab") + clampf(float(a.get("reach_cm", 175.0)) - float(b.get("reach_cm", 175.0)), -15.0, 15.0) * 1.4) / 3.0
+			ability_b = (_at(b, "footwork") + _at(b, "jab") + clampf(float(b.get("reach_cm", 175.0)) - float(a.get("reach_cm", 175.0)), -15.0, 15.0) * 1.4) / 3.0
+		elif i == 1:
+			ability_a = (_at(a, "footwork") + _at(a, "ring_iq") + _at(a, "dexterity")) / 3.0
+			ability_b = (_at(b, "footwork") + _at(b, "ring_iq") + _at(b, "dexterity")) / 3.0
+		else:
+			ability_a = (_at(a, "aggression") + _at(a, "strength") + _at(a, "hook")) / 3.0
+			ability_b = (_at(b, "aggression") + _at(b, "strength") + _at(b, "hook")) / 3.0
+		var ring_adj = 0.0
+		if i == 0: ring_adj = (ring - 20.0) * 0.012
+		elif i == 2: ring_adj = (20.0 - ring) * 0.014
+		scores.append(maxf(0.03, (float(pref_a[i]) + float(pref_b[i])) * 0.5 + (ability_a - ability_b) * 0.0018 + ring_adj))
+	var total = float(scores[0]) + float(scores[1]) + float(scores[2])
+	var shares = [float(scores[0]) / total, float(scores[1]) / total, float(scores[2]) / total]
+	var control_a = 0.5
+	for i in 3:
+		control_a += float(shares[i]) * (float(pref_a[i]) - float(pref_b[i])) * 0.42
+	return {"shares": shares, "control_a": clampf(control_a, 0.08, 0.92), "control_b": clampf(1.0 - control_a, 0.08, 0.92)}
+
+func _plan_state(f: Dictionary, side: int) -> String:
+	var hp = float(f.get("hp_a" if side == 0 else "hp_b", 80.0))
+	var opp_hp = float(f.get("hp_b" if side == 0 else "hp_a", 80.0))
+	var stam = float(f.get("stam_a" if side == 0 else "stam_b", 80.0))
+	var kd_taken = int(f.get("kd_a" if side == 0 else "kd_b", 0))
+	var kd_dealt = int(f.get("kd_b" if side == 0 else "kd_a", 0))
+	if hp < 38.0 or stam < 22.0 or (kd_taken > kd_dealt and hp < 55.0):
+		return "crisis"
+	if opp_hp < 42.0 or kd_dealt > kd_taken:
+		return "advantage"
+	return "primary"
+
+func _single_plan_mods(f: Dictionary, b: Dictionary, opp: Dictionary, plan: Dictionary, shares: Array, side: int) -> Dictionary:
+	var m = {"atk": 0.0, "def": 0.0, "drain": 1.0, "body": 0.10, "ko": 1.0,
+		"volume": 1.0, "accuracy": 0.0, "damage_mult": 1.0, "jab_share": 0.0,
+		"power_share": 0.0, "cut": 0.0, "clinch_amount": 0.0, "range_control": 0.5}
+	match String(plan.mentality):
+		"Front Foot": m.atk += 3.2; m.def -= 1.6; m.drain *= 1.22; m.volume *= 1.10
+		"Back Foot": m.atk += 0.8; m.def += 3.0; m.drain *= 0.88; m.volume *= 0.88; m.ko *= 0.88
+		"Measured": m.atk += 0.6; m.def += 1.6; m.drain *= 0.84; m.volume *= 0.86; m.accuracy += 0.018
+		"Relentless": m.atk += 4.6; m.def -= 3.2; m.drain *= 1.48; m.volume *= 1.28; m.ko *= 1.08
+	match String(plan.clinch):
+		"Opportunistic": m.clinch_amount += 0.18
+		"Rest & Wrestle": m.clinch_amount += 0.46; m.def += 1.4; m.volume *= 0.90; m.drain *= 0.90
+		"Smother & Maul": m.clinch_amount += 0.72; m.atk += 1.2; m.def += 0.6; m.volume *= 0.94; m.drain *= 1.10
+	var prefixes = ["long", "mid", "close"]
+	for i in 3:
+		var w = float(shares[i])
+		var prefix = String(prefixes[i])
+		match String(plan.get(prefix + "_tempo", "Medium")):
+			"Low": m.volume *= lerpf(1.0, 0.72, w); m.drain *= lerpf(1.0, 0.74, w); m.atk -= 1.4 * w; m.def += 1.0 * w
+			"High": m.volume *= lerpf(1.0, 1.30, w); m.drain *= lerpf(1.0, 1.34, w); m.atk += 2.0 * w; m.def -= 1.5 * w
+			"Bursts": m.volume *= lerpf(1.0, 1.08, w); m.drain *= lerpf(1.0, 1.08, w); m.atk += 1.2 * w; m.ko *= lerpf(1.0, 1.10, w); m.accuracy -= 0.010 * w
+		match String(plan.get(prefix + "_shots", "Balanced")):
+			"Jab Heavy": m.jab_share += 0.20 * w; m.power_share -= 0.08 * w; m.volume *= lerpf(1.0, 1.08, w); m.accuracy += 0.026 * w; m.atk += 1.0 * w; m.def += 1.0 * w; m.ko *= lerpf(1.0, 0.82, w)
+			"Cross Heavy": m.power_share += 0.16 * w; m.volume *= lerpf(1.0, 0.92, w); m.ko *= lerpf(1.0, 1.13, w); m.atk += 1.1 * w
+			"Hooks": m.power_share += 0.10 * w; m.body += 0.10 * w; m.volume *= lerpf(1.0, 1.06, w); m.ko *= lerpf(1.0, 1.06, w); m.def -= 0.5 * w
+			"Uppercuts": m.power_share += 0.14 * w; m.volume *= lerpf(1.0, 0.94, w); m.accuracy -= 0.015 * w; m.ko *= lerpf(1.0, 1.15, w); m.atk += 0.8 * w
+			"Combinations": m.volume *= lerpf(1.0, 1.19, w); m.drain *= lerpf(1.0, 1.18, w); m.atk += 1.6 * w; m.def -= 1.0 * w; m.accuracy += 0.010 * w
+			"Single Shots": m.volume *= lerpf(1.0, 0.72, w); m.drain *= lerpf(1.0, 0.78, w); m.accuracy += 0.036 * w; m.ko *= lerpf(1.0, 1.18, w); m.atk += 0.5 * w; m.def += 1.0 * w
+		match String(plan.get(prefix + "_target", "Balanced")):
+			"Head": m.body -= 0.06 * w; m.ko *= lerpf(1.0, 1.07, w); m.cut += 0.05 * w; m.damage_mult *= lerpf(1.0, 1.03, w)
+			"Body": m.body += 0.82 * w; m.damage_mult *= lerpf(1.0, 0.96, w); m.ko *= lerpf(1.0, 0.94, w)
+			"Cuts & Swelling": m.cut += 0.18 * w; m.accuracy += 0.010 * w; m.ko *= lerpf(1.0, 0.96, w)
+			_: m.body += 0.08 * w
+		match String(plan.get(prefix + "_response", "Counter")):
+			"Cover Up": m.def += 4.0 * w; m.atk -= 3.0 * w; m.volume *= lerpf(1.0, 0.74, w); m.ko *= lerpf(1.0, 0.72, w)
+			"Clinch": m.def += 2.5 * w; m.clinch_amount += 0.36 * w; m.volume *= lerpf(1.0, 0.80, w)
+			"Counter": m.def += 3.0 * w; m.atk += 1.5 * w; m.ko *= lerpf(1.0, 1.18, w); m.volume *= lerpf(1.0, 0.86, w)
+			"Slip & Roll": m.def += 3.5 * w; m.atk += 0.5 * w; m.accuracy += 0.020 * w
+			"Step Off": m.def += 3.0 * w; m.volume *= lerpf(1.0, 0.90, w); m.drain *= lerpf(1.0, 0.94, w)
+			"Trade": m.atk += 3.0 * w; m.def -= 3.0 * w; m.volume *= lerpf(1.0, 1.12, w); m.ko *= lerpf(1.0, 1.12, w)
+	var state = _plan_state(f, side)
+	m["state"] = state
+	if state == "crisis":
+		match String(plan.crisis):
+			"Clinch & Recover": m.def += 3.0; m.atk -= 2.5; m.volume *= 0.72; m.clinch_amount += 0.45; m.drain *= 0.72
+			"Cover & Counter": m.def += 4.2; m.atk -= 0.5; m.volume *= 0.78; m.ko *= 1.18
+			"Trade Through": m.atk += 3.5; m.def -= 3.5; m.volume *= 1.16; m.drain *= 1.25; m.ko *= 1.12
+			"Retreat & Reset": m.def += 3.6; m.atk -= 1.5; m.volume *= 0.82; m.drain *= 0.82
+	elif state == "advantage":
+		match String(plan.advantage):
+			"Press the Finish": m.atk += 3.6; m.def -= 2.4; m.volume *= 1.18; m.drain *= 1.24; m.ko *= 1.18
+			"Stay Disciplined": m.def += 2.4; m.atk += 0.6; m.volume *= 0.92; m.accuracy += 0.018
+			"Body Breakdown": m.body += 0.65; m.atk += 1.6; m.volume *= 1.08; m.damage_mult *= 0.98
+			"Head Hunt": m.body -= 0.08; m.atk += 2.2; m.ko *= 1.16; m.cut += 0.08
+	var natural = String(b.get("stance", "Orthodox"))
+	if String(plan.stance) == "Switch-hitter":
+		if _at(b, "ring_iq") >= 70.0:
+			m.atk += 1.4; m.def += 1.2; m.accuracy += 0.012
+		else:
+			m.atk -= 1.2; m.def -= 1.4; m.accuracy -= 0.018
+	elif String(plan.stance) != "Natural" and String(plan.stance) != natural:
+		if _at(b, "ring_iq") >= 78.0:
+			m.atk += 0.7; m.def += 0.5
+		else:
+			m.atk -= 1.8; m.def -= 1.6; m.accuracy -= 0.020
+	if natural == "Southpaw" and String(opp.get("stance", "Orthodox")) == "Orthodox":
+		m.atk += 0.55
+	# Plan instructions are layered, so scale the summed attack/defence
+	# back to the old tactic range. Without this, pressure and volume
+	# plans stack into near-certain stoppages.
+	m.atk = clampf(float(m.atk) * 0.65, -6.0, 6.5)
+	m.def = clampf(float(m.def) * 0.65, -5.0, 6.5)
+	m.drain = clampf(float(m.drain), 0.45, 2.10)
+	m.body = clampf(float(m.body), 0.0, 1.45)
+	m.ko = clampf(float(m.ko), 0.55, 1.55)
+	m.volume = clampf(float(m.volume), 0.45, 1.65)
+	m.clinch_amount = clampf(float(m.clinch_amount), 0.0, 1.25)
+	return m
+
+func _plan_pair_mods(f: Dictionary, a: Dictionary, b: Dictionary, pa: Dictionary, pb: Dictionary) -> Array:
+	var range_info = _range_shares(f, a, b, pa, pb)
+	var shares: Array = range_info.shares
+	var ma = _single_plan_mods(f, a, b, pa, shares, 0)
+	var mb = _single_plan_mods(f, b, a, pb, shares, 1)
+	ma["range_control"] = float(range_info.control_a)
+	mb["range_control"] = float(range_info.control_b)
+	ma.atk += (float(range_info.control_a) - 0.5) * 3.2
+	mb.atk += (float(range_info.control_b) - 0.5) * 3.2
+	ma.def += (float(range_info.control_a) - 0.5) * 2.0
+	mb.def += (float(range_info.control_b) - 0.5) * 2.0
+	var ref_clinch = float(f.get("ref_clinch_tolerance", 0.65))
+	var suppress_a = clampf(float(mb.clinch_amount) * ref_clinch * 0.16, 0.0, 0.20)
+	var suppress_b = clampf(float(ma.clinch_amount) * ref_clinch * 0.16, 0.0, 0.20)
+	ma["clinch_suppress"] = suppress_b
+	mb["clinch_suppress"] = suppress_a
+	ma.damage_mult *= 1.0 - suppress_a
+	mb.damage_mult *= 1.0 - suppress_b
+	return [ma, mb, range_info]
+
+func _round_events(f: Dictionary, a: Dictionary, b: Dictionary, summary: Dictionary) -> Array:
+	if bool(f.get("fast", false)):
+		return []
+	var events: Array = []
+	var shares: Array = summary.get("range_shares", [0.33, 0.34, 0.33])
+	var range_names = ["long range", "mid range", "close range"]
+	var dominant = 0
+	for i in 3:
+		if float(shares[i]) > float(shares[dominant]): dominant = i
+	var landed_a = int(summary.get("landed_a", 0))
+	var landed_b = int(summary.get("landed_b", 0))
+	var leader = a if landed_a >= landed_b else b
+	var trailer = b if leader == a else a
+	var templates = [
+		"%s establishes the terms at %s." % [leader.name, range_names[dominant]],
+		"%s probes behind the jab while %s looks for the angle." % [a.name, b.name],
+		"%s steps in with a combination and forces %s to reset." % [leader.name, trailer.name],
+		"They trade in the pocket, neither man giving the centre away.",
+		"%s digs to the body and makes %s hold his feet." % [leader.name, trailer.name],
+		"%s slips outside and answers before %s can set again." % [trailer.name, leader.name],
+		"The referee separates a clinch and waves them back to work.",
+		"%s backs %s toward the ropes with straight punching." % [leader.name, trailer.name],
+		"%s covers up under fire, then fires back in a short burst." % [trailer.name],
+		"A clean right hand from %s snaps the head back." % [leader.name],
+		"%s circles off and steals the last exchange of the minute." % [trailer.name],
+		"The crowd rises as both men let their hands go."]
+	var pos_a = Vector2(0.24, 0.72)
+	var pos_b = Vector2(0.76, 0.28)
+	for i in templates.size():
+		var target = Vector2(0.5 + rng.randf_range(-0.24, 0.24), 0.5 + rng.randf_range(-0.24, 0.24))
+		var gap = lerpf(0.34, 0.10, float(shares[2]))
+		if dominant == 0: gap = 0.36
+		elif dominant == 1: gap = 0.24
+		var angle = rng.randf_range(0.0, TAU)
+		pos_a = (target + Vector2(cos(angle), sin(angle)) * gap * 0.5).clamp(Vector2(0.08, 0.08), Vector2(0.92, 0.92))
+		pos_b = (target - Vector2(cos(angle), sin(angle)) * gap * 0.5).clamp(Vector2(0.08, 0.08), Vector2(0.92, 0.92))
+		events.append({"at": float(i + 1) / float(templates.size() + 1), "text": templates[i],
+			"pos_a": [pos_a.x, pos_a.y], "pos_b": [pos_b.x, pos_b.y], "range": range_names[dominant]})
+	if int(summary.get("kd_a", 0)) > 0:
+		events.append({"at": 0.82, "text": "%s is down. The referee begins the count." % a.name, "pos_a": [0.42, 0.62], "pos_b": [0.72, 0.30], "range": "knockdown"})
+	if int(summary.get("kd_b", 0)) > 0:
+		events.append({"at": 0.84, "text": "%s is down. The referee begins the count." % b.name, "pos_a": [0.28, 0.70], "pos_b": [0.58, 0.38], "range": "knockdown"})
+	events.sort_custom(func(x, y): return float(x.at) < float(y.at))
+	return events
+
+## Corner advice from evidence, not generic flavour. It names the problem
+## and the adjustment the player can actually make before the next bell.
+func corner_advice(f: Dictionary, side: int) -> Dictionary:
+	var me = by_id(int(f.get("a" if side == 0 else "b", -1)))
+	var opp = by_id(int(f.get("b" if side == 0 else "a", -1)))
+	var advice: Array = []
+	var suggested = "Balanced"
+	var hp = float(f.get("hp_a" if side == 0 else "hp_b", 80.0))
+	var opp_hp = float(f.get("hp_b" if side == 0 else "hp_a", 80.0))
+	var stam = float(f.get("stam_a" if side == 0 else "stam_b", 80.0))
+	var score = int(f.get("score_a" if side == 0 else "score_b", 0))
+	var opp_score = int(f.get("score_b" if side == 0 else "score_a", 0))
+	var last: Dictionary = f.get("last_round", {})
+	if hp < 34.0 or stam < 24.0:
+		advice.append("Survival first: clinch, cover, and stop trading in the pocket.")
+		suggested = "Survival Shell"
+	elif opp_hp < 38.0:
+		advice.append("He is ready to go. Press with combinations, but do not square up.")
+		suggested = "Finisher"
+	if not last.is_empty():
+		var dealt = int(last.get("landed_a" if side == 0 else "landed_b", 0))
+		var taken = int(last.get("landed_b" if side == 0 else "landed_a", 0))
+		var thrown = int(last.get("thrown_a" if side == 0 else "thrown_b", 0))
+		var control = float(last.get("control_a" if side == 0 else "control_b", 0.5))
+		var body_dealt = float(last.get("body_to_b" if side == 0 else "body_to_a", 0.0))
+		if control < 0.40:
+			advice.append("You lost the range battle. Change the preferred range instead of repeating the same entries.")
+			suggested = "Inside Pressure" if float(me.get("reach_cm", 175.0)) < float(opp.get("reach_cm", 175.0)) else "Outside Technician"
+		if thrown >= 45 and dealt <= maxi(6, thrown / 5):
+			advice.append("Too many punches are hitting gloves. Shorten the combinations and pick single counters.")
+			suggested = "Counterpuncher"
+		if taken >= dealt + 8:
+			advice.append("He outlanded you clearly. Tighten the response after your own shots.")
+		if body_dealt > 4.5:
+			advice.append("The body work is telling. Keep investing downstairs before hunting the head.")
+			suggested = "Body Snatcher"
+	if int(f.get("round", 0)) >= int(f.get("rounds_total", 12)) - 3 and score < opp_score:
+		advice.append("You need rounds. Raise the tempo now rather than waiting for the last bell.")
+		suggested = "Volume Storm"
+	elif int(f.get("round", 0)) >= int(f.get("rounds_total", 12)) - 3 and score > opp_score + 2:
+		advice.append("Protect the lead with distance, jabs and clinches after exchanges.")
+		suggested = "Outside Technician"
+	if advice.is_empty():
+		advice.append("The plan is working. Keep the same range and make him solve it again.")
+		suggested = String(normalize_fightplan(f.get("plan_a" if side == 0 else "plan_b", {})).name)
+	return {"advice": advice.slice(0, 3), "suggested": suggested}
+
+func throw_towel(f: Dictionary, side: int) -> String:
+	if bool(f.get("done", false)):
+		return ""
+	var loser = by_id(int(f.get("a" if side == 0 else "b", -1)))
+	var winner = by_id(int(f.get("b" if side == 0 else "a", -1)))
+	f["done"] = true
+	f["winner"] = int(winner.id)
+	f["method"] = "RTD"
+	var line = "R%d: %s's corner throws in the towel. %s wins by retirement." % [int(f.get("round", 0)), loser.name, winner.name]
+	(f.log as Array).append(line)
+	return line
+
+
 ## --- v3.4 fight engine ---------------------------------------------------
 ## Endings are decided by every stat, not power alone. Offence (punch
 ## skills, speed, accuracy, IQ, volume) vs defence (guarding, reflexes,
@@ -3050,6 +3458,20 @@ func new_fight(a: Dictionary, b: Dictionary, rounds_total: int, stakes: Array = 
 		var ref = assign_referee()
 		opts["referee"] = ref.name
 		opts["ref_sensitivity"] = ref.sensitivity
+	var ring_size = int(opts.get("ring_size", 0))
+	if ring_size <= 0:
+		if not stakes.is_empty(): ring_size = [20, 22, 24][rng.randi() % 3]
+		elif rounds_total >= 10: ring_size = [20, 22][rng.randi() % 2]
+		elif rounds_total <= 6: ring_size = [16, 18, 20][rng.randi() % 3]
+		else: ring_size = [18, 20, 22][rng.randi() % 3]
+	var ref_level = String(opts.get("ref_sensitivity", "Standard"))
+	var judge_tastes = ["Damage", "Aggression", "Clean punching"]
+	judge_tastes.shuffle()
+	var judge_names = ["M. Alvarez", "J. Okafor", "E. Novak", "R. Castillo", "S. Whitaker", "T. Brennan"]
+	judge_names.shuffle()
+	var judge_profiles: Array = []
+	for j in 3:
+		judge_profiles.append({"name": judge_names[j], "taste": judge_tastes[j]})
 	return {"a": a.id, "b": b.id, "rounds_total": rounds_total, "round": 0,
 		"hp_a": _durability(a), "hp_b": _durability(b), "stam_a": _cut_stamina(a), "stam_b": _cut_stamina(b),
 		"score_a": 0, "score_b": 0, "kd_a": 0, "kd_b": 0, "log": [],
@@ -3065,7 +3487,12 @@ func new_fight(a: Dictionary, b: Dictionary, rounds_total: int, stakes: Array = 
 		"three_kd_rule": bool(opts.get("three_kd_rule", true)), "count_out": false,
 		"bare_knuckle": is_bare_knuckle(), "round_minutes": 2 if is_bare_knuckle() else 3,
 		"referee": String(opts.get("referee", "")), "ref_sensitivity": String(opts.get("ref_sensitivity", "")), "fast": bool(opts.get("fast", false)),
-		"venue": String(opts.get("venue", "")), "venue_flag": String(opts.get("venue_flag", ""))}
+		"venue": String(opts.get("venue", "")), "venue_flag": String(opts.get("venue_flag", "")),
+		"ring_size": ring_size, "standing_count": false, "saved_by_bell": "final round only",
+		"ref_clinch_tolerance": clampf((0.88 if ref_level == "Lenient" else (0.38 if ref_level == "Strict" else 0.64)) + rng.randf_range(-0.08, 0.08), 0.20, 0.98),
+		"ref_injury_tolerance": clampf((0.82 if ref_level == "Lenient" else (0.34 if ref_level == "Strict" else 0.58)) + rng.randf_range(-0.08, 0.08), 0.15, 0.95),
+		"judge_profiles": judge_profiles, "plan_a": recommended_fightplan(a, b), "plan_b": recommended_fightplan(b, a),
+		"plan_history": [], "round_summaries": [], "last_round": {}}
 
 ## A brutal cut buys size and costs engine. Skill at cutting softens it.
 func _cut_stamina(b: Dictionary) -> float:
@@ -3082,18 +3509,16 @@ func punch_totals(stats: Dictionary) -> Array:
 		landed += int(stats[p][0]); thrown += int(stats[p][1])
 	return [landed, thrown]
 
-func _gen_punch_stats(f: Dictionary, a: Dictionary, b: Dictionary, dmg_to_b: float, dmg_to_a: float, tactic_a: String, tactic_b: String) -> void:
+func _gen_punch_stats(f: Dictionary, a: Dictionary, b: Dictionary, dmg_to_b: float, dmg_to_a: float, tactic_a: Variant, tactic_b: Variant, plan_mods: Array = []) -> void:
 	for side in 2:
 		var x = a if side == 0 else b
 		var y = b if side == 0 else a
 		var stats: Dictionary = f.stats_a if side == 0 else f.stats_b
-		var tactic = tactic_a if side == 0 else tactic_b
+		var plan = normalize_fightplan(tactic_a if side == 0 else tactic_b)
+		var mods: Dictionary = plan_mods[side] if plan_mods.size() > side else {}
 		var stam = float(f.stam_a) if side == 0 else float(f.stam_b)
 		var volume = 16.0 + float(x.attrs.aggression) * 0.20 + float(x.attrs.hand_speed) * 0.12
-		if tactic == "All-Out Pace": volume *= 1.45
-		elif tactic == "Pressure": volume *= 1.25
-		elif tactic == "Cover Up": volume *= 0.45
-		elif tactic == "Outside": volume *= 0.8
+		volume *= float(mods.get("volume", 1.0))
 		volume *= 0.55 + 0.45 * stam / 100.0
 		var total_thrown = maxi(4, int(round(volume * rng.randf_range(0.8, 1.2))))
 		var southpaw = String(x.stance) == "Southpaw"
@@ -3104,12 +3529,23 @@ func _gen_punch_stats(f: Dictionary, a: Dictionary, b: Dictionary, dmg_to_b: flo
 		if southpaw:
 			mix = {"jab_l": 0.01, "jab_r": 0.30, "cross_l": 0.14, "cross_r": 0.01,
 				"hook_l": 0.11, "hook_r": 0.17, "uppercut_l": 0.16, "uppercut_r": 0.10}
-		if tactic == "Body Attack":
-			mix["hook_l"] += 0.06; mix["uppercut_r"] += 0.04; mix["jab_l"] -= 0.05
+		var shares: Array = f.get("last_range_shares", [0.33, 0.34, 0.33])
+		var lead_jab = "jab_r" if southpaw else "jab_l"
+		var rear_cross = "cross_l" if southpaw else "cross_r"
+		mix[lead_jab] += float(mods.get("jab_share", 0.0)) + float(shares[0]) * 0.08 - float(shares[2]) * 0.07
+		mix[rear_cross] += float(mods.get("power_share", 0.0)) * 0.55 + float(shares[0]) * 0.03
+		mix["hook_l"] += float(shares[2]) * 0.07 + float(mods.get("body", 0.1)) * 0.035
+		mix["hook_r"] += float(shares[2]) * 0.05
+		mix["uppercut_l"] += float(shares[2]) * 0.04
+		mix["uppercut_r"] += float(shares[2]) * 0.05 + float(mods.get("power_share", 0.0)) * 0.30
+		for pk in mix.keys():
+			mix[pk] = maxf(0.0, float(mix[pk]))
 		var skill = {"jab": float(x.attrs.jab), "cross": float(x.attrs.cross),
 			"hook": float(x.attrs.hook), "uppercut": float(x.attrs.uppercut)}
+		var opp_mods: Dictionary = plan_mods[1 - side] if plan_mods.size() > 1 - side else {}
 		var acc_base = 0.16 + float(x.attrs.dexterity) / 420.0 + float(x.attrs.accuracy if x.attrs.has("accuracy") else x.attrs.dexterity) / 900.0 \
-			- float(y.attrs.guarding) / 650.0 - float(y.attrs.reflexes) / 900.0
+			- float(y.attrs.guarding) / 650.0 - float(y.attrs.reflexes) / 900.0 \
+			+ float(mods.get("accuracy", 0.0)) - float(opp_mods.get("def", 0.0)) * 0.0016
 		for p in PUNCHES:
 			var thrown = int(round(total_thrown * float(mix[p]) * rng.randf_range(0.7, 1.3)))
 			if float(mix[p]) <= 0.015: thrown = 0
@@ -3128,13 +3564,15 @@ func _eff(b: Dictionary, stam: float) -> float:
 	var ped = 1.07 if bool(b.ped_using) else 1.0
 	return float(overall(b)) * fit * mor * conf * ped * (0.55 + 0.45 * stam / 100.0)
 
-func _foul_chance(b: Dictionary, tactic: String, ref_level: String = "") -> float:
+func _foul_chance(b: Dictionary, tactic: Variant, ref_level: String = "") -> float:
 	# uncommon: roughly 0.4%-1.6% per round depending on temper/discipline
+	var plan = normalize_fightplan(tactic)
 	var c = 0.004
 	c += float(b.personality.temper) / 100.0 * 0.008
 	c += float(b.personality.aggression) / 100.0 * 0.004
 	c -= float(b.personality.discipline) / 100.0 * 0.006
-	if tactic == "Pressure" or tactic == "All-Out Pace": c += 0.003
+	if String(plan.mentality) in ["Front Foot", "Relentless"]: c += 0.003
+	if String(plan.clinch) == "Smother & Maul": c += 0.0025
 	return clampf(c * ref_factor(ref_level), 0.0005, 0.035)
 
 ## Pick a commentary template not yet used in this fight (no repeated lines).
@@ -3338,25 +3776,39 @@ func _round_commentary(f: Dictionary, a: Dictionary, b: Dictionary, ctx: Diction
 			int(f.round), String(w.name), String(l.name), int(ctx.landed_l), int(ctx.landed_w)])
 	return " ".join(parts)
 
-func fight_round(f: Dictionary, tactic_a: String, tactic_b: String) -> String:
+func fight_round(f: Dictionary, tactic_a: Variant, tactic_b: Variant) -> String:
 	if f.done: return ""
 	var a = by_id(f.a); var b = by_id(f.b)
+	var plan_a = normalize_fightplan(tactic_a)
+	var plan_b = normalize_fightplan(tactic_b)
+	f["plan_a"] = plan_a; f["plan_b"] = plan_b
+	if not bool(f.get("fast", false)):
+		(f.get("plan_history", []) as Array).append({"round": int(f.round) + 1, "a": plan_a.duplicate(true), "b": plan_b.duplicate(true)})
+	var pre_snapshot = {"hp_a": float(f.hp_a), "hp_b": float(f.hp_b), "stam_a": float(f.stam_a), "stam_b": float(f.stam_b),
+		"body_a": float(f.body_a), "body_b": float(f.body_b), "kd_a": int(f.kd_a), "kd_b": int(f.kd_b),
+		"fouls_a": int(f.fouls_a), "fouls_b": int(f.fouls_b),
+		"stats_a": (f.stats_a as Dictionary).duplicate(true), "stats_b": (f.stats_b as Dictionary).duplicate(true)}
 	f.round += 1
 	f["kd_round_a"] = 0; f["kd_round_b"] = 0
-	var ma = tactic_mods(tactic_a); var mb = tactic_mods(tactic_b)
+	var pair = _plan_pair_mods(f, a, b, plan_a, plan_b)
+	var ma: Dictionary = pair[0]; var mb: Dictionary = pair[1]
+	var range_info: Dictionary = pair[2]
+	f["last_range_shares"] = range_info.shares
+	f["last_control_a"] = float(range_info.control_a)
+	f["last_control_b"] = float(range_info.control_b)
 	var edge = style_edge(a, b)
 	# Landed quality: offence vs defence, every stat in the mix.
 	var qual_a = _offence(a, f.stam_a) - _defence_score(b, f.stam_b) + ma.atk - mb.def * 0.7 + edge + rng.randf_range(-6.5, 6.5)
 	var qual_b = _offence(b, f.stam_b) - _defence_score(a, f.stam_a) + mb.atk - ma.def * 0.7 - edge + rng.randf_range(-6.5, 6.5)
 	# Judging metric: clean work, volume, jab control, defence. A slick
 	# decision merchant banks rounds without hurting anyone.
-	var work_a = qual_a * 1.15 + _at(a, "aggression") * 0.045 + _at(a, "jab") * 0.05 + _at(a, "hand_speed", _at(a, "speed")) * 0.03
-	var work_b = qual_b * 1.15 + _at(b, "aggression") * 0.045 + _at(b, "jab") * 0.05 + _at(b, "hand_speed", _at(b, "speed")) * 0.03
+	var work_a = qual_a * 1.15 + _at(a, "aggression") * 0.045 + _at(a, "jab") * 0.05 + _at(a, "hand_speed", _at(a, "speed")) * 0.03 + (float(ma.volume) - 1.0) * 3.0 + (float(ma.range_control) - 0.5) * 4.0
+	var work_b = qual_b * 1.15 + _at(b, "aggression") * 0.045 + _at(b, "jab") * 0.05 + _at(b, "hand_speed", _at(b, "speed")) * 0.03 + (float(mb.volume) - 1.0) * 3.0 + (float(mb.range_control) - 0.5) * 4.0
 	var bk_mult = 1.38 if bool(f.get("bare_knuckle", false)) else 1.0 # no gloves: every shot cuts and concusses more
 	var div_mult = 0.95 + float(int(f.get("div", a.div))) * 0.005 # heavyweights hit harder, flyweights go rounds
 	if String(a.get("gender", "M")) == "F": div_mult *= 0.80
-	var dmg_to_b = _round_damage(a, b, qual_a, f.hp_b, f.stam_b, ma, div_mult * bk_mult)
-	var dmg_to_a = _round_damage(b, a, qual_b, f.hp_a, f.stam_a, mb, div_mult * bk_mult)
+	var dmg_to_b = _round_damage(a, b, qual_a, f.hp_b, f.stam_b, ma, div_mult * bk_mult) * float(ma.damage_mult)
+	var dmg_to_a = _round_damage(b, a, qual_b, f.hp_a, f.stam_a, mb, div_mult * bk_mult) * float(mb.damage_mult)
 	# Points fighting late: a man ahead on the cards with ring IQ boxes
 	# safe, dealing and taking less. Survival: a hurt, clever defender
 	# clinches and spoils instead of trading.
@@ -3368,8 +3820,8 @@ func fight_round(f: Dictionary, tactic_a: String, tactic_b: String) -> String:
 	f["work_a"] = work_a; f["work_b"] = work_b
 	f.body_b += dmg_to_b * ma.body; f.body_a += dmg_to_a * mb.body
 	f.hp_b -= dmg_to_b; f.hp_a -= dmg_to_a
-	var drain_a = 5.2 * ma.drain + _at(a, "aggression") * 0.022 + f.body_a * 0.045 + dmg_to_a * 0.16
-	var drain_b = 5.2 * mb.drain + _at(b, "aggression") * 0.022 + f.body_b * 0.045 + dmg_to_b * 0.16
+	var drain_a = 5.2 * ma.drain + _at(a, "aggression") * 0.022 + f.body_a * 0.045 + dmg_to_a * 0.16 - float(ma.clinch_amount) * 1.15 + float(mb.clinch_amount) * 0.75
+	var drain_b = 5.2 * mb.drain + _at(b, "aggression") * 0.022 + f.body_b * 0.045 + dmg_to_b * 0.16 - float(mb.clinch_amount) * 1.15 + float(ma.clinch_amount) * 0.75
 	f.stam_a = clampf(f.stam_a - drain_a + _at(a, "stamina") * 0.052, 0.0, 100.0)
 	f.stam_b = clampf(f.stam_b - drain_b + _at(b, "stamina") * 0.052, 0.0, 100.0)
 	# Corner work between rounds: a man not badly hurt recovers a little.
@@ -3425,7 +3877,7 @@ func fight_round(f: Dictionary, tactic_a: String, tactic_b: String) -> String:
 			f.done = true; f.winner = scorer.id; f.method = "TKO"
 			kd_texts.append("Three knockdowns in the round! The referee waves it off under the three-knockdown rule.")
 	if not fast:
-		_gen_punch_stats(f, a, b, dmg_to_b, dmg_to_a, tactic_a, tactic_b)
+		_gen_punch_stats(f, a, b, dmg_to_b, dmg_to_a, plan_a, plan_b, [ma, mb])
 		_update_fight_injuries(f, dmg_to_a, dmg_to_b)
 	var tot_a = [0, 0] if fast else punch_totals(f.stats_a)
 	var tot_b = [0, 0] if fast else punch_totals(f.stats_b)
@@ -3437,7 +3889,7 @@ func fight_round(f: Dictionary, tactic_a: String, tactic_b: String) -> String:
 	f["momentum"] = clampf(old_momentum * 0.6 + (dmg_to_b - dmg_to_a), -20.0, 20.0)
 	var a_winning = dmg_to_b >= dmg_to_a
 	var ctx = {"dmg_to_a": dmg_to_a, "dmg_to_b": dmg_to_b,
-		"tactic_w": tactic_a if a_winning else tactic_b, "tactic_l": tactic_b if a_winning else tactic_a,
+		"tactic_w": String(plan_a.name) if a_winning else String(plan_b.name), "tactic_l": String(plan_b.name) if a_winning else String(plan_a.name),
 		"landed_w": landed_a if a_winning else landed_b, "thrown_w": thrown_a if a_winning else thrown_b,
 		"landed_l": landed_b if a_winning else landed_a, "thrown_l": thrown_b if a_winning else thrown_a,
 		"jab_w": jab_a if a_winning else jab_b,
@@ -3458,29 +3910,38 @@ func fight_round(f: Dictionary, tactic_a: String, tactic_b: String) -> String:
 		text = _round_commentary(f, a, b, ctx)
 		if not kd_texts.is_empty():
 			text = " ".join(kd_texts) + " " + text
-	# three judges: mostly agree, close rounds can split them
-	var base_a = 10
-	var base_b = 10
-	if kd_b and not kd_a: base_a = 10; base_b = 8
-	elif kd_a and not kd_b: base_b = 10; base_a = 8
-	elif kd_a and kd_b: base_a = 9; base_b = 9
-	elif work_a > work_b + 1.1: base_a = 10; base_b = 9
-	elif work_b > work_a + 1.1: base_b = 10; base_a = 9
-	var close = absf(work_a - work_b) <= 4.2 and not kd_a and not kd_b
+	# Three judges with named tastes: damage, aggression and clean
+	# punching can honestly split a close round in different directions.
+	var acc_a = float(landed_a) / float(maxi(1, thrown_a))
+	var acc_b = float(landed_b) / float(maxi(1, thrown_b))
+	var profiles: Array = f.get("judge_profiles", [{"taste": "Damage"}, {"taste": "Aggression"}, {"taste": "Clean punching"}])
 	for j in 3:
-		var ja = base_a
-		var jb = base_b
+		var taste = String((profiles[j] as Dictionary).get("taste", "Damage")) if j < profiles.size() else "Damage"
+		var judge_work_a = work_a
+		var judge_work_b = work_b
+		match taste:
+			"Damage":
+				judge_work_a += dmg_to_b * 0.85
+				judge_work_b += dmg_to_a * 0.85
+			"Aggression":
+				judge_work_a += float(thrown_a) * 0.075 + float(ma.range_control) * 2.0
+				judge_work_b += float(thrown_b) * 0.075 + float(mb.range_control) * 2.0
+			"Clean punching":
+				judge_work_a += acc_a * 9.0 + float(jab_a) * 0.28
+				judge_work_b += acc_b * 9.0 + float(jab_b) * 0.28
+		var ja = 10
+		var jb = 10
+		if kd_b and not kd_a: ja = 10; jb = 8
+		elif kd_a and not kd_b: jb = 10; ja = 8
+		elif kd_a and kd_b: ja = 9; jb = 9
+		elif judge_work_a > judge_work_b + 1.1: ja = 10; jb = 9
+		elif judge_work_b > judge_work_a + 1.1: jb = 10; ja = 9
+		var close = absf(judge_work_a - judge_work_b) <= 4.2 and not kd_a and not kd_b
 		if close and int(f.get("bias_id", -1)) != -1 and rng.randf() < 0.45:
 			if int(f.bias_id) == int(a.id) and ja == 9: ja = 10; jb = 9
 			elif int(f.bias_id) == int(b.id) and jb == 9: jb = 10; ja = 9
 		elif close and rng.randf() < 0.06:
 			ja = 10; jb = 10
-		elif close and rng.randf() < 0.30:
-			if ja == 10 and jb == 9: ja = 9; jb = 10
-			elif jb == 10 and ja == 9: jb = 9; ja = 10
-			elif ja == 10 and jb == 10:
-				if rng.randf() < 0.5: jb = 9
-				else: ja = 9
 		f.judges[j].append([ja, jb])
 	_recalc_scores(f)
 	# fouls, DQs and accidental clashes (uncommon)
@@ -3488,7 +3949,7 @@ func fight_round(f: Dictionary, tactic_a: String, tactic_b: String) -> String:
 	for side in 2:
 		var offender = a if side == 0 else b
 		var victim = b if side == 0 else a
-		var tactic = tactic_a if side == 0 else tactic_b
+		var tactic = plan_a if side == 0 else plan_b
 		if rng.randf() < _foul_chance(offender, tactic, String(f.get("ref_sensitivity", ""))):
 			var fname = foul_names[rng.randi() % foul_names.size()]
 			if side == 0: f.fouls_a += 1
@@ -3520,7 +3981,7 @@ func fight_round(f: Dictionary, tactic_a: String, tactic_b: String) -> String:
 			text += " A cut from an accidental clash ends it early. We go to the cards."
 	# Referee stoppage: badly hurt, taking clean shots, offering little back.
 	if not f.done and f.round >= 2:
-		var stop_hp = 28.0 if String(f.get("ref_sensitivity", "Standard")) == "Strict" else (15.0 if String(f.get("ref_sensitivity", "Standard")) == "Lenient" else 26.0)
+		var stop_hp = lerpf(34.0, 14.0, float(f.get("ref_injury_tolerance", 0.58)))
 		if f.hp_b < stop_hp and dmg_to_b > 4.6 and work_b < work_a - 6.0 and rng.randf() < 0.38 * ref_factor(String(f.get("ref_sensitivity", ""))):
 			f.done = true; f.winner = a.id; f.method = "TKO"
 			text += " The referee steps in! %s was taking clean shots and offering nothing back. %s wins by stoppage." % [b.name, a.name]
@@ -3551,6 +4012,25 @@ func fight_round(f: Dictionary, tactic_a: String, tactic_b: String) -> String:
 			if dec2 > 0: f.winner = a.id; f.method = _decision_name(f, 1)
 			elif dec2 < 0: f.winner = b.id; f.method = _decision_name(f, -1)
 			else: f.winner = -1; f.method = _decision_name(f, 0)
+	var summary = {"round": int(f.round), "pre": pre_snapshot,
+		"hp_a": float(f.hp_a), "hp_b": float(f.hp_b), "stam_a": float(f.stam_a), "stam_b": float(f.stam_b),
+		"body_a": float(f.body_a), "body_b": float(f.body_b),
+		"dmg_to_a": dmg_to_a, "dmg_to_b": dmg_to_b,
+		"body_to_a": dmg_to_a * float(mb.body), "body_to_b": dmg_to_b * float(ma.body),
+		"landed_a": landed_a, "thrown_a": thrown_a, "landed_b": landed_b, "thrown_b": thrown_b,
+		"jab_a": jab_a, "jab_b": jab_b, "work_a": work_a, "work_b": work_b,
+		"range_shares": range_info.shares, "control_a": float(range_info.control_a), "control_b": float(range_info.control_b),
+		"plan_a": plan_a.duplicate(true), "plan_b": plan_b.duplicate(true),
+		"state_a": String(ma.get("state", "primary")), "state_b": String(mb.get("state", "primary")),
+		"kd_a": int(f.kd_round_a), "kd_b": int(f.kd_round_b),
+		"fouls_a": int(f.fouls_a) - int(pre_snapshot.fouls_a), "fouls_b": int(f.fouls_b) - int(pre_snapshot.fouls_b),
+		"stats_a": (f.stats_a as Dictionary).duplicate(true), "stats_b": (f.stats_b as Dictionary).duplicate(true),
+		"injuries_a": (f.injuries_a as Array).duplicate(), "injuries_b": (f.injuries_b as Array).duplicate(),
+		"text": text}
+	summary["events"] = _round_events(f, a, b, summary)
+	f["last_round"] = summary
+	if not bool(f.get("fast", false)):
+		(f.get("round_summaries", []) as Array).append(summary)
 	return line
 
 
@@ -4026,8 +4506,10 @@ func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 		winner = -1
 		method = "NC"
 	var gate = gate_for(a, b, int(f.get("capacity", 8000)), int(f.get("ticket_price", ticket_price)))
-	if a.mine or b.mine: money += int(gate * 0.25)
-	var res = {"purse": purse, "title": title, "winner": winner, "method": method, "ped_nc": ped_nc, "stakes": stakes, "gate": gate}
+	var gate_to_gym = int(gate * 0.25) if a.mine or b.mine else 0
+	money += gate_to_gym
+	var res = {"purse": purse, "title": title, "winner": winner, "method": method, "ped_nc": ped_nc, "stakes": stakes, "gate": gate,
+		"gate_to_gym": gate_to_gym, "share_a": 0, "share_b": 0, "total_to_gym": gate_to_gym}
 	# Fight-night snapshots for the BoxRec record rows.
 	# v3.8h: snapshot who the opponent WAS on fight night (rating, belt
 	# status, title pedigree) so GOAT scoring judges quality at the time,
@@ -4167,11 +4649,15 @@ func apply_result(f: Dictionary, quiet: bool = false) -> Dictionary:
 		elif int(x.age) <= 24: rest_base = rng.randi_range(5, 8)
 		else: rest_base = rng.randi_range(4, 7)
 		x.rest_weeks = activity_rest_weeks(x, rest_base)
-		var share = int(purse * (0.65 if winner == x.id else 0.35))
+		var share = int(purse * (0.50 if winner == -1 else (0.65 if winner == x.id else 0.35)))
 		if ped_nc and (caught_a and x.id == a.id or caught_b and x.id == b.id): share = int(share * 0.3)
+		if x.id == a.id: res["share_a"] = share
+		else: res["share_b"] = share
 		x.earnings += share
 		x.earnings_year = int(x.earnings_year) + share
-		if x.mine: money += share
+		if x.mine:
+			money += share
+			res["total_to_gym"] = int(res.get("total_to_gym", 0)) + share
 		var dmg_taken = (100.0 - float(f.hp_a)) if x.id == a.id else (100.0 - float(f.hp_b))
 		var kd_taken = int(f.kd_a) if x.id == a.id else int(f.kd_b)
 		x.damage = float(x.get("damage", 0.0)) + dmg_taken * 0.06 + float(kd_taken) * 2.2 + (3.0 if is_bare_knuckle() else 0.0)
@@ -4509,7 +4995,7 @@ func _sim_bout(x: Dictionary, y: Dictionary, rounds: int, quiet: bool = true, op
 	opts["fast"] = true # CPU bout: skip commentary + punch-stat generation nobody sees
 	var f = new_fight(x, y, rounds, opts.get("stakes", []), opts)
 	while not f.done:
-		fight_round(f, TACTICS[rng.randi() % TACTICS.size()], TACTICS[rng.randi() % TACTICS.size()])
+		fight_round(f, ai_fightplan(f, x, y, 0), ai_fightplan(f, y, x, 1))
 	var res = apply_result(f, quiet)
 	res["fight"] = f
 	return res
@@ -5509,7 +5995,7 @@ func save_game(path: String = "user://canvas_slot1.json") -> bool:
 		"custom_venues": custom_venues, "promoters": promoters, "offers": offers,
 		"next_bout_id": next_bout_id, "next_record_uid": next_record_uid, "credibility": credibility, "credibility_ledger": credibility_ledger,
 		"fighter_requests": fighter_requests, "promises": promises, "callouts": callouts,
-		"world_era": world_era, "year_candidates": year_candidates, "next_request_id": next_request_id, "settings": settings, "ppv_counter": ppv_counter, "version": "3.8h", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library}
+		"world_era": world_era, "year_candidates": year_candidates, "next_request_id": next_request_id, "settings": settings, "ppv_counter": ppv_counter, "version": "3.9", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library, "saved_fightplans": saved_fightplans}
 	# Binary variant encoding is far faster than JSON.stringify on a
 	# 642-boxer world and roughly half the size; load detects the magic.
 	var raw_bytes = var_to_bytes(data)
@@ -5685,6 +6171,10 @@ func load_game(path: String = "user://canvas_slot1.json") -> bool:
 	gym_level = int(data.get("gym_level", 1)); staff = data.get("staff", staff)
 	broadcast = data.get("broadcast", broadcast); ticket_price = int(data.get("ticket_price", 50))
 	hof_inducted = data.get("hof_inducted", []); fighter_library = data.get("fighter_library", [])
+	saved_fightplans = []
+	for saved_plan in data.get("saved_fightplans", []):
+		if typeof(saved_plan) == TYPE_DICTIONARY:
+			saved_fightplans.append(normalize_fightplan(saved_plan))
 	if is_real_mode():
 		# v1.9 ALL real: older Real saves carried generated fill. It goes.
 		# Your own stable (signed/created men) is the only exception.
@@ -5812,7 +6302,7 @@ func _ensure_champions() -> void:
 ## and circuit levels are assigned by standing. Your stable keeps its
 ## level; nobody in it is demoted to the regional circuit.
 func _migrate_to_17(data: Dictionary) -> bool:
-	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.7h", "3.8", "3.8h"]:
+	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.7h", "3.8", "3.8h", "3.9"]:
 		return false
 	for b in boxers:
 		b.div = div_for_weight(float(b.weight_kg))
@@ -6153,7 +6643,7 @@ func broadcast_offer() -> Dictionary:
 func exhibition_fight(a: Dictionary, b: Dictionary) -> Dictionary:
 	var f = new_fight(a, b, 8, [], {"exhibition": true, "kind": "Exhibition"})
 	while not f.done:
-		fight_round(f, "Balanced", "Balanced")
+		fight_round(f, ai_fightplan(f, a, b, 0), ai_fightplan(f, b, a, 1))
 	var res = apply_result(f, false)
 	add_news("🎭 EXHIBITION: %s vs %s, no record at stake, crowd entertained, gate shared." % [a.name, b.name])
 	return res

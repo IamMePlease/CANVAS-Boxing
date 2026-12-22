@@ -20,8 +20,8 @@ ask you to allow installing from your browser/files app.
   plus custom belts and stadiums you can add yourself
 - Realistic hierarchy: journeymen cannot challenge champions, fights are
   booked weeks ahead with training camps, and booked fighters are unavailable
-- Fight lengths by level (4/6/8/10/12 rounds), round-by-round corner
-  tactics, knockdown counts, punch statistics, three judges' scorecards,
+- Fight lengths by level (4/6/8/10/12 rounds), full fightplans, live ringside playback,
+  knockdown counts, punch statistics, three judges' scorecards,
   UD/SD/MD decisions and split/majority/unanimous draws, DQs and NCs
 - CPU camps, matchmakers and rich promoters offer your fighters bouts;
   negotiate purses, accept superfights, watch out for corruption
@@ -347,3 +347,32 @@ godot --headless --script test_sim.gd
   wins, and the quality/titles/longevity split. Seeded pre-career
   wins are capped below elite, since their opponents were paired
   after the fact rather than fought in your career.
+
+## v3.9 — Fightplans and Ringside
+
+- **Fight night now has a full flow:** Tale of the Tape, Bout Rules,
+  The Corner, live Ringside playback and Bout Earnings.
+- **Eight stock fightplans** plus fully custom plans: stance, preferred
+  range, mentality, separate instructions for when hurt or ahead,
+  clinching behaviour, and shot selection, work rate, targeting and
+  responses for long, mid and close range.
+- **Saved fightplans** live in the career save and can be loaded or
+  deleted from the corner. Older saves load with an empty plan library.
+- **Range is contested**, using reach, footwork, jab, strength,
+  aggression and ring size. Clinching can smother damage and steal
+  recovery, but strict referees tolerate less of it.
+- **The opposing corner adapts.** It starts from style and reach, then
+  changes plan when hurt, behind late, protecting a lead, or being
+  outlanded. CPU bouts use the same adaptive corners.
+- **Corner advice uses evidence** from the last round: range control,
+  accuracy, body work, score, health and energy, with a one-tap
+  suggested plan.
+- **Live Ringside** shows the round clock, moving fighters in the ring,
+  consciousness/core/energy, commentary events, total/jab/power punch
+  stats, work rate, accuracy and range control. Pause, skip, or watch
+  at 1x, 2x, 4x, 8x or 16x.
+- **Named judges have tastes** for damage, aggression or clean
+  punching. Referees have separate clinch and injury tolerances.
+- **Throw in the towel** between rounds, then see the full earnings
+  breakdown: gross purse, each share, gate, gym gate share and total
+  paid to your gym. Draws now split the purse equally.

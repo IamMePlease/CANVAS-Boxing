@@ -2,7 +2,7 @@ extends Control
 ## CANVAS - Boxing Management. Portrait mobile UI, all built in code.
 
 const SimScript := preload("res://sim.gd")
-const VERSION := "3.8h" # keep synced with export_presets.cfg version/name
+const VERSION := "3.9" # keep synced with export_presets.cfg version/name
 const DIV_SHORT := ["Minimum", "Lt Fly", "Fly", "Sup Fly", "Bantam", "Sup Bantam",
 	"Feather", "Sup Feather", "Light", "Sup Light", "Welter", "Sup Welter",
 	"Middle", "Sup Middle", "Lt Heavy", "Cruiser", "Bridger", "Heavy"]
@@ -22,6 +22,19 @@ var recruit_div: int = -1
 var fight: Dictionary = {}
 var my_tactic: String = "Balanced"
 var opp_tactic: String = "Balanced"
+# v3.9 fight night flow: tape -> rules -> corner -> ringside -> earnings.
+var fight_stage: String = "tape"
+var my_plan: Dictionary = {}
+var opp_plan: Dictionary = {}
+var plan_save_name: String = ""
+var fight_result: Dictionary = {}
+var playback_t: float = 0.0
+var playback_speed_idx: int = 1
+var playback_paused: bool = false
+var ringside_refs: Dictionary = {}
+var confirm_towel: bool = false
+const PLAYBACK_SPEEDS := [1, 2, 4, 8, 16]
+const PLAYBACK_SECONDS := 24.0
 var fight_mine_id: int = -1
 var pending_new_slot: int = -1
 var sel_body: String = ""
@@ -95,6 +108,37 @@ const DIM := Color(0.66, 0.68, 0.74)
 const RED := Color(0.90, 0.36, 0.36)
 const GREEN := Color(0.40, 0.84, 0.50)
 const SPACE := 10
+
+class RingView:
+	extends Control
+	var pos_a := Vector2(0.24, 0.72)
+	var pos_b := Vector2(0.76, 0.28)
+	var name_a := "A"
+	var name_b := "B"
+	var range_text := ""
+	func _draw() -> void:
+		var rect = Rect2(Vector2(18, 18), size - Vector2(36, 36))
+		draw_rect(rect, Color(0.88, 0.86, 0.80), true)
+		draw_rect(rect, Color(0.62, 0.13, 0.16), false, 5.0)
+		for i in range(1, 4):
+			var inset = float(i) * 9.0
+			draw_rect(rect.grow(-inset), Color(0.25, 0.28, 0.38, 0.55), false, 2.0)
+		draw_circle(rect.position + Vector2(10, rect.size.y - 10), 13.0, Color(0.72, 0.12, 0.14))
+		draw_circle(rect.position + Vector2(rect.size.x - 10, 10), 13.0, Color(0.08, 0.25, 0.62))
+		var pa = rect.position + pos_a * rect.size
+		var pb = rect.position + pos_b * rect.size
+		draw_line(pa, pb, Color(0.10, 0.10, 0.12, 0.20), 3.0)
+		draw_circle(pa + Vector2(3, 5), 27.0, Color(0, 0, 0, 0.22))
+		draw_circle(pb + Vector2(3, 5), 27.0, Color(0, 0, 0, 0.22))
+		draw_circle(pa, 27.0, Color(0.78, 0.16, 0.16))
+		draw_circle(pb, 27.0, Color(0.08, 0.30, 0.72))
+		draw_arc(pa, 27.0, 0.0, TAU, 40, Color.WHITE, 3.0)
+		draw_arc(pb, 27.0, 0.0, TAU, 40, Color.WHITE, 3.0)
+		var font = get_theme_default_font()
+		draw_string(font, pa + Vector2(-8, 8), name_a.left(1), HORIZONTAL_ALIGNMENT_LEFT, -1, 28, Color.WHITE)
+		draw_string(font, pb + Vector2(-8, 8), name_b.left(1), HORIZONTAL_ALIGNMENT_LEFT, -1, 28, Color.WHITE)
+		if range_text != "":
+			draw_string(font, rect.position + Vector2(16, 34), range_text.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.18, 0.18, 0.22))
 
 func _ready() -> void:
 	sim = SimScript.new()
@@ -643,6 +687,13 @@ func _process(delta: float) -> void:
 		_save_timer -= delta
 		if _save_timer <= 0.0:
 			autosave_now()
+	# v3.9 live ringside playback. The round is resolved by the sim, then
+	# revealed through the clock, ring position, stats and commentary.
+	if screen == "fight" and fight_stage == "ringside" and not fight.is_empty() and not playback_paused:
+		playback_t = minf(1.0, playback_t + delta * float(PLAYBACK_SPEEDS[playback_speed_idx]) / PLAYBACK_SECONDS)
+		_update_ringside()
+		if playback_t >= 1.0:
+			_finish_playback()
 	# dramatic knockdown count reveal, one number at a time
 	if screen == "fight" and not fight.is_empty() and count_step < 10:
 		var lc: Dictionary = fight.get("last_count", {})
@@ -870,7 +921,7 @@ func _screen_howto() -> void:
 		"📅 Fights are booked ahead by date with a training camp. A booked fighter cannot be challenged. Champions fight two or three times a year, prospects more often. Rounds grow with the record: four and six early, then eight, ten, and twelve at title level. Early opponents are journeymen until the record is built, elite amateurs excepted. Decisions come as UD, SD or MD, draws as split, majority or unanimous.",
 		"🎩 Rich promoters run the sport. They offer superfights, pay step-aside money, poach free agents, and the corrupt ones bend mandatories and judges. Former undisputed champions can cross divisions to challenge another champion, for serious money.",
 		"🏅 Create your own belts and stadiums in the editor. They enter the world, crown holders, and host cards.",
-		"🥊 Fights run round by round. Pick corner tactics each round: Pressure, Counter, Outside, Body Attack, All-Out Pace, Cover Up. Styles matter: Outboxer beats Slugger, Slugger beats Swarmer, Swarmer beats Outboxer.",
+		"🥊 Fight night runs Tale of the Tape, Bout Rules, The Corner and live Ringside. Build a full fightplan: stance, range, mentality, crisis and advantage instructions, clinch behaviour, plus separate shot selection, tempo, targeting and responses at long, mid and close range. Save plans, read corner advice, then watch the round at 1x to 16x.",
 		"🍽️ Diet costs money weekly and moves weight. Bulk up and he may outgrow the division. Cut hard and he can drop a division, drained.",
 		"💉 You can put a fighter on PEDs for a boost. Testing is random, post-fight tests included. Caught means a long ban, a stripped title, and the result overturned to a no contest.",
 		"⚠️ Fouls are rare. Warnings, point deductions, then disqualification. Accidental head clashes can end a fight as a no contest or technical decision.",
@@ -2085,6 +2136,28 @@ func _screen_editor() -> void:
 				sim.flag_of(String(v.nation)), "★".repeat(int(v.stars)), int(v.capacity)], 23, GOLD))
 	content.add_child(_button("← Back to Stable", func() -> void: screen = "stable"; refresh()))
 
+func _my_side() -> int:
+	return 0 if int(fight.get("a", -1)) == fight_mine_id else 1
+
+func _reset_fight_ui() -> void:
+	var a = sim.by_id(fight.a)
+	var b = sim.by_id(fight.b)
+	var mine = a if _my_side() == 0 else b
+	var opp = b if _my_side() == 0 else a
+	my_plan = sim.recommended_fightplan(mine, opp)
+	opp_plan = sim.ai_fightplan(fight, opp, mine, 1 - _my_side())
+	my_tactic = String(my_plan.name)
+	opp_tactic = String(opp_plan.name)
+	fight_stage = "tape"
+	fight_result = {}
+	playback_t = 0.0
+	playback_speed_idx = 1
+	playback_paused = false
+	confirm_towel = false
+	plan_save_name = ""
+	count_step = 99
+	count_round_seen = -1
+
 func _start_booked_fight(mine_id: int, opp_id: int) -> void:
 	_stop_auto()
 	var a = sim.by_id(mine_id); var b = sim.by_id(opp_id)
@@ -2092,14 +2165,13 @@ func _start_booked_fight(mine_id: int, opp_id: int) -> void:
 	if bout.is_empty():
 		_start_fight(mine_id, opp_id); return
 	var opts = {"stakes": bout.stakes, "div": int(bout.div), "purse_mult": float(bout.purse_mult),
-		"bias_id": int(bout.bias_id), "superfight": bool(bout.superfight), "kind": String(bout.kind)}
+		"bias_id": int(bout.bias_id), "superfight": bool(bout.superfight), "kind": String(bout.kind),
+		"venue": String(bout.get("venue", "")), "venue_flag": String(bout.get("venue_flag", ""))}
 	a.booked_bout = -1; b.booked_bout = -1; a.booked_opp = -1; b.booked_opp = -1
 	sim.booked_bouts.erase(bout)
 	fight = sim.new_fight(a, b, int(bout.rounds), bout.stakes, opts)
 	fight_mine_id = mine_id
-	my_tactic = "Balanced"
-	opp_tactic = Sim.TACTICS[randi() % Sim.TACTICS.size()]
-	count_step = 99; count_round_seen = -1
+	_reset_fight_ui()
 	screen = "fight"
 	refresh()
 
@@ -2109,34 +2181,114 @@ func _start_fight(mine_id: int, opp_id: int) -> void:
 	var rounds = sim.rounds_for(a, b, sim.stakes_for(a, b))
 	fight = sim.new_fight(a, b, rounds)
 	fight_mine_id = mine_id
-	my_tactic = "Balanced"
-	opp_tactic = Sim.TACTICS[randi() % Sim.TACTICS.size()]
-	count_step = 99; count_round_seen = -1
+	_reset_fight_ui()
 	screen = "fight"
 	refresh()
 
-func _screen_fight() -> void:
-	if fight.is_empty():
-		screen = "stable"; refresh(); return
-	var a = sim.by_id(fight.a); var b = sim.by_id(fight.b)
-	_section("The Corner")
+func _form_text(b: Dictionary) -> String:
+	var hist: Array = b.get("history", [])
+	if hist.is_empty():
+		return "-"
+	var out: Array = []
+	for h in hist.slice(maxi(0, hist.size() - 5)):
+		out.append(String((h as Dictionary).get("result", "-")))
+	return "".join(out)
+
+func _height_text(cm: float) -> String:
+	var inches = int(round(cm / 2.54))
+	return "%d'%d\" (%d cm)" % [inches / 12, inches % 12, int(round(cm))]
+
+func _fight_header(a: Dictionary, b: Dictionary, title: String) -> void:
+	_section(title)
 	var stakes: Array = fight.get("stakes", [])
 	content.add_child(_label("%s %s  vs  %s %s" % [sim.flag_of(a.nation), a.name, sim.flag_of(b.nation), b.name], 30, GOLD))
 	content.add_child(_label("%s • %d rounds x %d min%s%s" % [sim.div_name(int(fight.get("div", a.div))), fight.rounds_total, int(fight.get("round_minutes", 3)),
 		" • For the %s title(s)" % sim.belt_labels(stakes, a) if not stakes.is_empty() else "",
 		" • 👊 BARE KNUCKLE" if bool(fight.get("bare_knuckle", false)) else ""], 24, DIM))
-	content.add_child(_label("🧑‍⚖️ Referee: %s (%s)" % [String(fight.get("referee", "TBA")), String(fight.get("ref_sensitivity", "Standard"))], 23, DIM))
-	# health: consciousness / core / energy, injuries, knockdowns
+	if String(fight.get("venue", "")) != "":
+		content.add_child(_label("🏟️ %s" % String(fight.venue), 23, DIM))
+
+func _screen_fight_tape(a: Dictionary, b: Dictionary) -> void:
+	_fight_header(a, b, "Tale of the Tape")
+	var pv = _panel()
+	var grid = GridContainer.new(); grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 8)
+	pv.add_child(grid)
+	grid.add_child(_cell(a.name, 25, RED))
+	grid.add_child(_cell("", 21, DIM))
+	grid.add_child(_cell(b.name, 25, Color(0.45, 0.68, 1.0)))
+	var rows = [
+		[str(a.age), "AGE", str(b.age)],
+		[String(a.get("dominant_hand", "Left")), "HAND", String(b.get("dominant_hand", "Left"))],
+		[String(a.get("stance", "Orthodox")), "STANCE", String(b.get("stance", "Orthodox"))],
+		["%.1f kg (%.0f lb)" % [float(a.weight_kg), float(a.weight_kg) * 2.20462], "WEIGHT", "%.1f kg (%.0f lb)" % [float(b.weight_kg), float(b.weight_kg) * 2.20462]],
+		[_height_text(float(a.height_cm)), "HEIGHT", _height_text(float(b.height_cm))],
+		["%.0f\" (%d cm)" % [float(a.reach_cm) / 2.54, int(round(float(a.reach_cm)))], "REACH", "%.0f\" (%d cm)" % [float(b.reach_cm) / 2.54, int(round(float(b.reach_cm)))]],
+		["%d-%d-%d · %d KO" % [a.wins, a.losses, a.draws, a.kos], "RECORD", "%d-%d-%d · %d KO" % [b.wins, b.losses, b.draws, b.kos]],
+		[_form_text(a), "FORM", _form_text(b)],
+		["OVR %d · %s" % [sim.overall(a), sim.style_of(a)], "STYLE", "OVR %d · %s" % [sim.overall(b), sim.style_of(b)]]]
+	for row in rows:
+		grid.add_child(_cell(String(row[0]), 23, TXT))
+		grid.add_child(_cell(String(row[1]), 20, DIM))
+		grid.add_child(_cell(String(row[2]), 23, TXT))
+	var mine = a if _my_side() == 0 else b
+	var opp = b if _my_side() == 0 else a
+	var scout = _panel()
+	scout.add_child(_label("CORNER SCOUTING", 25, GOLD))
+	scout.add_child(_label("Your recommended plan: %s" % sim.fightplan_summary(my_plan), 23))
+	var reach_edge = float(mine.reach_cm) - float(opp.reach_cm)
+	if absf(reach_edge) >= 5.0:
+		scout.add_child(_label("%s has a %d cm reach edge. Range control will matter." % [mine.name if reach_edge > 0 else opp.name, int(round(absf(reach_edge)))], 22, DIM))
+	scout.add_child(_label("%s is a %s. Expect his corner to adapt if the first plan fails." % [opp.name, sim.style_of(opp)], 22, DIM))
+	content.add_child(_button("PROCEED TO BOUT RULES", func() -> void: fight_stage = "rules"; refresh(), Color(0.16, 0.35, 0.20)))
+	content.add_child(_button("SKIP TO THE CORNER", func() -> void: fight_stage = "corner"; refresh()))
+
+func _screen_fight_rules(a: Dictionary, b: Dictionary) -> void:
+	_fight_header(a, b, "Bout Rules")
+	var pv = _panel()
+	var clinch_tol = float(fight.get("ref_clinch_tolerance", 0.64))
+	var injury_tol = float(fight.get("ref_injury_tolerance", 0.58))
+	var lines = [
+		"This is a %d round contest." % int(fight.rounds_total),
+		"The ring size is %d feet." % int(fight.get("ring_size", 20)),
+		"There is no standing eight count.",
+		"The three-knockdown rule is in effect." if bool(fight.get("three_kd_rule", true)) else "The three-knockdown rule is not in effect.",
+		"Boxers can be saved by the bell in the last round only.",
+		"The referee can stop the fight at any time.",
+		"Referee: %s (%s)." % [String(fight.get("referee", "TBA")), String(fight.get("ref_sensitivity", "Standard"))],
+		"He has a %s tolerance for clinching and a %s tolerance for visible injuries." % [
+			"high" if clinch_tol >= 0.75 else ("low" if clinch_tol <= 0.45 else "moderate"),
+			"high" if injury_tol >= 0.72 else ("low" if injury_tol <= 0.42 else "moderate")]]
+	for line in lines:
+		pv.add_child(_label(line, 24))
+	var jv = _panel()
+	jv.add_child(_label("JUDGES", 25, GOLD))
+	var profiles: Array = fight.get("judge_profiles", [])
+	for j in profiles.size():
+		var jp: Dictionary = profiles[j]
+		jv.add_child(_label("Judge %d: %s — rewards %s." % [j + 1, String(jp.get("name", "Judge")), String(jp.get("taste", "clean work")).to_lower()], 23, DIM))
+	content.add_child(_button("PROCEED TO THE CORNER", func() -> void: fight_stage = "corner"; refresh(), Color(0.16, 0.35, 0.20)))
+
+func _health_values(hp: float, body: float, stam: float, side: int) -> Dictionary:
+	var fake = fight.duplicate(true)
+	if side == 0:
+		fake["hp_a"] = hp; fake["body_a"] = body; fake["stam_a"] = stam
+	else:
+		fake["hp_b"] = hp; fake["body_b"] = body; fake["stam_b"] = stam
+	return sim.corner_health(fake, side)
+
+func _fight_health_panel(a: Dictionary, b: Dictionary) -> void:
 	var hv = _panel()
 	hv.add_child(_label("HEALTH", 26, GOLD))
 	var ha = sim.corner_health(fight, 0)
 	var hb = sim.corner_health(fight, 1)
-	var names = GridContainer.new(); names.columns = 2
-	names.add_theme_constant_override("h_separation", 12)
+	var names = HBoxContainer.new()
+	names.add_theme_constant_override("separation", 12)
 	hv.add_child(names)
 	for nm in [a, b]:
-		var nc = _cell("%s\nOVR %d • %s" % [nm.name, sim.overall(nm), sim.style_of(nm)], 23, TXT)
-		nc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var nc = _label("%s\nOVR %d • %s" % [nm.name, sim.overall(nm), sim.style_of(nm)], 23, TXT)
+		nc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		names.add_child(nc)
 	for row in [["CONSCIOUSNESS", ha.consciousness, hb.consciousness], ["CORE", ha.core, hb.core], ["ENERGY", ha.energy, hb.energy]]:
 		var g = GridContainer.new(); g.columns = 3
@@ -2144,40 +2296,23 @@ func _screen_fight() -> void:
 		hv.add_child(g)
 		g.add_child(_cell("%d%%" % int(row[1]), 26, GREEN if int(row[1]) >= int(row[2]) else RED))
 		g.add_child(_cell(String(row[0]), 22, DIM))
-		g.add_child(_cell("%d%%" % int(row[2]), 26, GREEN if int(row[2]) > int(row[1]) else RED))
+		g.add_child(_cell("%d%%" % int(row[2]), 26, GREEN if int(row[2]) >= int(row[1]) else RED))
 	var inj_a = ", ".join(fight.injuries_a) if not fight.injuries_a.is_empty() else "None"
 	var inj_b = ", ".join(fight.injuries_b) if not fight.injuries_b.is_empty() else "None"
 	hv.add_child(_label("Injuries — %s: %s" % [a.name, inj_a], 22, DIM))
 	hv.add_child(_label("Injuries — %s: %s" % [b.name, inj_b], 22, DIM))
-	hv.add_child(_label("Knockdowns: %d – %d   •   Fouls: %d – %d   •   Three-knockdown rule in effect" % [fight.kd_a, fight.kd_b, int(fight.fouls_a), int(fight.fouls_b)], 22, DIM))
-	# dramatic referee count panel
-	var lc: Dictionary = fight.get("last_count", {})
-	if not lc.is_empty():
-		var cv = _panel()
-		var rise_at = int(lc.get("rise_at", 10))
-		var shown = mini(count_step, rise_at) if int(lc.get("round", -1)) == count_round_seen else rise_at
-		cv.add_child(_label("🥊 DOWN! %s is on the canvas (round %d)" % [String(lc.name), int(lc.round)], 28, RED))
-		var nums: Array = []
-		for n in range(1, shown + 1):
-			nums.append(str(n))
-		var count_label = _label("Referee's count:  " + ("... ".join(nums) if not nums.is_empty() else "..."), 34, GOLD)
-		count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		cv.add_child(count_label)
-		if shown >= rise_at:
-			cv.add_child(_label(String(lc.verdict), 24, GOLD if not bool(lc.counted_out) else RED))
-		else:
-			cv.add_child(_label("He is down... the referee is counting...", 24, DIM))
-			cv.add_child(_button("⏩ Skip the count", func() -> void: count_step = 99; refresh()))
-	# punch statistics landed / thrown by type and hand
+	hv.add_child(_label("Knockdowns: %d – %d   •   Fouls: %d – %d   •   Ring: %d ft" % [fight.kd_a, fight.kd_b, int(fight.fouls_a), int(fight.fouls_b), int(fight.get("ring_size", 20))], 22, DIM))
+
+func _fight_stats_panel(a: Dictionary, b: Dictionary) -> void:
 	var pv2 = _panel()
 	pv2.add_child(_label("PUNCH STATISTICS (LANDED / THROWN)", 24, GOLD))
 	var pg = GridContainer.new(); pg.columns = 3
 	pg.add_theme_constant_override("h_separation", 8)
 	pg.add_theme_constant_override("v_separation", 6)
 	pv2.add_child(pg)
-	pg.add_child(_cell(a.name.split(" ")[-1], 21, DIM))
+	pg.add_child(_cell(sim.surname_of(String(a.name)), 21, DIM))
 	pg.add_child(_cell("", 21, DIM))
-	pg.add_child(_cell(b.name.split(" ")[-1], 21, DIM))
+	pg.add_child(_cell(sim.surname_of(String(b.name)), 21, DIM))
 	for p in Sim.PUNCHES:
 		pg.add_child(_cell("%d / %d" % [int(fight.stats_a[p][0]), int(fight.stats_a[p][1])], 24))
 		pg.add_child(_cell(String(Sim.PUNCH_LABELS[p]).to_upper(), 21, DIM))
@@ -2187,9 +2322,13 @@ func _screen_fight() -> void:
 	pg.add_child(_cell("%d / %d" % [tot_a[0], tot_a[1]], 25, GOLD))
 	pg.add_child(_cell("TOTAL", 22, GOLD))
 	pg.add_child(_cell("%d / %d" % [tot_b[0], tot_b[1]], 25, GOLD))
-	# scorecards, three judges round by round
+
+func _fight_scorecards_panel() -> void:
 	var sv = _panel()
 	sv.add_child(_label("SCORECARDS", 26, GOLD))
+	var profiles: Array = fight.get("judge_profiles", [])
+	if profiles.size() == 3:
+		sv.add_child(_label("J1 %s · J2 %s · J3 %s" % [String(profiles[0].taste), String(profiles[1].taste), String(profiles[2].taste)], 20, DIM))
 	var sg = GridContainer.new(); sg.columns = 7
 	sg.add_theme_constant_override("h_separation", 4)
 	sg.add_theme_constant_override("v_separation", 6)
@@ -2208,14 +2347,173 @@ func _screen_fight() -> void:
 	sg.add_child(_cell("TOT", 20, GOLD))
 	for j in 3:
 		sg.add_child(_cell(str(int(totals[j][1])), 25, GOLD))
+
+func _plan_option(parent: Container, title: String, key: String, options: Array) -> void:
+	var selected = options.find(String(my_plan.get(key, "")))
+	_option_row(title, options, selected, func(i: int) -> void:
+		my_plan[key] = String(options[i])
+		if not Sim.PLAN_PRESETS.has(String(my_plan.get("name", ""))) or String(my_plan.name) != "Custom Plan":
+			my_plan["name"] = "Custom Plan"
+		refresh(), parent)
+
+func _fightplan_editor(a: Dictionary, b: Dictionary) -> void:
+	var mine = a if _my_side() == 0 else b
+	content.add_child(_label("FIGHTPLAN — %s, round %d" % [mine.name, int(fight.round) + 1], 27, GOLD))
+	content.add_child(_label(sim.fightplan_summary(my_plan), 22, DIM))
+	var grid = GridContainer.new(); grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	content.add_child(grid)
+	for preset in Sim.PLAN_PRESETS:
+		var pname: String = preset
+		var btn = _button(pname, func() -> void:
+			my_plan = sim.default_fightplan(pname)
+			refresh(), Color(0.35, 0.28, 0.10) if String(my_plan.get("name", "")) == pname else PANEL)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(btn)
+	if not sim.saved_fightplans.is_empty():
+		var sv = _panel()
+		sv.add_child(_label("SAVED PLANS", 24, GOLD))
+		for i in sim.saved_fightplans.size():
+			var idx = i
+			var saved: Dictionary = sim.saved_fightplans[i]
+			var row = HBoxContainer.new()
+			row.add_theme_constant_override("separation", 8)
+			sv.add_child(row)
+			var load_btn = _button(String(saved.get("name", "Saved Plan")), func() -> void:
+				my_plan = sim.normalize_fightplan(sim.saved_fightplans[idx])
+				refresh())
+			load_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(load_btn)
+			var del_btn = _button("Delete", func() -> void:
+				sim.saved_fightplans.remove_at(idx)
+				autosave(); refresh(), PANEL, "ghost")
+			del_btn.custom_minimum_size = Vector2(130, 64)
+			row.add_child(del_btn)
+	var save_panel = _panel()
+	save_panel.add_child(_label("SAVE THIS PLAN", 23, GOLD))
+	var name_edit = _line_edit("Plan name", plan_save_name)
+	name_edit.text_changed.connect(func(t: String) -> void: plan_save_name = t)
+	save_panel.add_child(name_edit)
+	save_panel.add_child(_button("Save fightplan", func() -> void:
+		var plan_name = plan_save_name.strip_edges()
+		if plan_name == "":
+			plan_name = String(my_plan.get("name", "Custom Plan"))
+		var to_save = sim.normalize_fightplan(my_plan)
+		to_save["name"] = plan_name
+		var replaced = false
+		for i in sim.saved_fightplans.size():
+			if String((sim.saved_fightplans[i] as Dictionary).get("name", "")) == plan_name:
+				sim.saved_fightplans[i] = to_save
+				replaced = true
+		if not replaced:
+			sim.saved_fightplans.append(to_save)
+		my_plan = to_save
+		plan_save_name = ""
+		autosave(); refresh()))
+	var core = _expandable("Core tactics", "fightplan_core", null, true)
+	if core != null:
+		_plan_option(core, "Stance", "stance", Sim.PLAN_STANCES)
+		_plan_option(core, "Preferred range", "range", Sim.PLAN_RANGES)
+		_plan_option(core, "Mentality", "mentality", Sim.PLAN_MENTALITIES)
+		_plan_option(core, "When hurt", "crisis", Sim.PLAN_CRISIS)
+		_plan_option(core, "When ahead", "advantage", Sim.PLAN_ADVANTAGE)
+		_plan_option(core, "Clinching", "clinch", Sim.PLAN_CLINCH)
+	for range_row in [["Long range tactics", "long"], ["Mid range tactics", "mid"], ["Close range tactics", "close"]]:
+		var body = _expandable(String(range_row[0]), "fightplan_" + String(range_row[1]), null, String(range_row[1]) == "mid")
+		if body != null:
+			var prefix = String(range_row[1])
+			_plan_option(body, "Shot selection", prefix + "_shots", Sim.PLAN_SHOTS)
+			_plan_option(body, "Work rate", prefix + "_tempo", Sim.PLAN_TEMPOS)
+			_plan_option(body, "Targeting", prefix + "_target", Sim.PLAN_TARGETS)
+			_plan_option(body, "Response", prefix + "_response", Sim.PLAN_RESPONSES)
+
+func _begin_round() -> void:
+	if bool(fight.get("done", false)):
+		return
+	var a = sim.by_id(fight.a); var b = sim.by_id(fight.b)
+	var mine = a if _my_side() == 0 else b
+	var opp = b if _my_side() == 0 else a
+	opp_plan = sim.ai_fightplan(fight, opp, mine, 1 - _my_side())
+	my_plan = sim.normalize_fightplan(my_plan)
+	if _my_side() == 0:
+		sim.fight_round(fight, my_plan, opp_plan)
+	else:
+		sim.fight_round(fight, opp_plan, my_plan)
+	playback_t = 0.0
+	playback_paused = false
+	confirm_towel = false
+	fight_stage = "ringside"
+	refresh()
+
+func _finish_playback() -> void:
+	playback_t = 1.0
+	fight_stage = "corner"
+	var lc: Dictionary = fight.get("last_count", {})
+	if not lc.is_empty() and int(lc.get("round", -1)) == int(fight.round):
+		count_round_seen = int(fight.round)
+		count_step = 0
+		count_timer = 0.0
+	else:
+		count_step = 99
+	refresh()
+
+func _sim_to_finish() -> void:
+	var guard = 0
+	while not bool(fight.get("done", false)) and guard < 30:
+		var a = sim.by_id(fight.a); var b = sim.by_id(fight.b)
+		var mine = a if _my_side() == 0 else b
+		var opp = b if _my_side() == 0 else a
+		opp_plan = sim.ai_fightplan(fight, opp, mine, 1 - _my_side())
+		if _my_side() == 0:
+			sim.fight_round(fight, my_plan, opp_plan)
+		else:
+			sim.fight_round(fight, opp_plan, my_plan)
+		guard += 1
+	fight_stage = "corner"
+	count_step = 99
+	refresh()
+
+func _screen_fight_corner(a: Dictionary, b: Dictionary) -> void:
+	_fight_header(a, b, "The Corner")
+	content.add_child(_label("🧑‍⚖️ Referee: %s (%s) · Ring %d ft" % [String(fight.get("referee", "TBA")), String(fight.get("ref_sensitivity", "Standard")), int(fight.get("ring_size", 20))], 23, DIM))
+	_fight_health_panel(a, b)
+	var lc: Dictionary = fight.get("last_count", {})
+	if not lc.is_empty() and int(fight.round) > 0:
+		var cv = _panel()
+		var rise_at = int(lc.get("rise_at", 10))
+		var shown = mini(count_step, rise_at) if int(lc.get("round", -1)) == count_round_seen else rise_at
+		cv.add_child(_label("🥊 DOWN! %s is on the canvas (round %d)" % [String(lc.name), int(lc.round)], 28, RED))
+		var nums: Array = []
+		for n in range(1, shown + 1):
+			nums.append(str(n))
+		var count_label = _label("Referee's count:  " + ("... ".join(nums) if not nums.is_empty() else "..."), 34, GOLD)
+		count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cv.add_child(count_label)
+		if shown >= rise_at:
+			cv.add_child(_label(String(lc.verdict), 24, GOLD if not bool(lc.counted_out) else RED))
+		else:
+			cv.add_child(_label("He is down... the referee is counting...", 24, DIM))
+			cv.add_child(_button("⏩ Skip the count", func() -> void: count_step = 99; refresh()))
+	var last: Dictionary = fight.get("last_round", {})
+	if not last.is_empty():
+		var av = _panel()
+		av.add_child(_label("ROUND %d ANALYTICS" % int(last.get("round", fight.round)), 25, GOLD))
+		var shares: Array = last.get("range_shares", [0.33, 0.34, 0.33])
+		av.add_child(_label("Range: long %d%% · mid %d%% · close %d%%" % [int(round(float(shares[0]) * 100.0)), int(round(float(shares[1]) * 100.0)), int(round(float(shares[2]) * 100.0))], 22, DIM))
+		av.add_child(_label("Range control: %s %d%% — %d%% %s" % [sim.surname_of(String(a.name)), int(round(float(last.get("control_a", 0.5)) * 100.0)), int(round(float(last.get("control_b", 0.5)) * 100.0)), sim.surname_of(String(b.name))], 22, DIM))
+		av.add_child(_label("Landed: %d/%d vs %d/%d · Damage dealt: %.1f vs %.1f" % [int(last.landed_a), int(last.thrown_a), int(last.landed_b), int(last.thrown_b), float(last.dmg_to_b), float(last.dmg_to_a)], 22, DIM))
+		av.add_child(_label("Plans: %s (%s) vs %s (%s)" % [String((last.plan_a as Dictionary).name), String(last.state_a), String((last.plan_b as Dictionary).name), String(last.state_b)], 21, DIM))
+	_fight_stats_panel(a, b)
+	_fight_scorecards_panel()
 	if not fight.log.is_empty():
 		var lv = _panel()
 		lv.add_child(_label("🎙️ Ringside commentary", 25, GOLD))
 		for line in fight.log:
 			lv.add_child(_label(line, 23))
-	if fight.done:
+	if bool(fight.get("done", false)):
 		var result_text = "No contest." if String(fight.method) == "NC" else "%s." % String(fight.method)
-		if fight.winner != -1:
+		if int(fight.winner) != -1:
 			var w = sim.by_id(fight.winner)
 			if String(fight.method) == "RTD":
 				result_text = "%s earns victory by retirement following round %d" % [w.name, fight.round]
@@ -2223,46 +2521,237 @@ func _screen_fight() -> void:
 				result_text = "%s wins by %s in round %d!" % [w.name, fight.method, fight.round]
 		content.add_child(_label(result_text, 32, GOLD))
 		content.add_child(_label("Post-fight drug testing applies. A failed test overturns the result.", 22, DIM))
-		content.add_child(_button("PROCEED — collect purse", func() -> void:
-			var res = sim.apply_result(fight)
-			sim.add_news("Purse paid: %s. Gate: %s." % [money_str(res.purse), money_str(int(res.get("gate", 0)))])
-			if bool(fight.get("history", false)):
-				sim.boxers = sim.boxers.filter(func(x): return not bool(x.get("history_temp", false)))
-				sim._index_dirty = true
-				sim.add_news("🏛️ Historical recreation complete. The record books keep the real night; you keep the corner story.")
-			fight = {}
-			autosave_now()
-			screen = "stable"; refresh(), Color(0.16, 0.35, 0.20)))
-	else:
-		content.add_child(_label("FIGHTPLAN — corner instructions for round %d" % (fight.round + 1), 27, GOLD))
-		var grid = GridContainer.new(); grid.columns = 2
-		grid.add_theme_constant_override("h_separation", 10)
-		grid.add_theme_constant_override("v_separation", 10)
-		content.add_child(grid)
-		for t in Sim.TACTICS:
-			var tt: String = t
-			var btn = _button(t, func() -> void: my_tactic = tt; refresh(),
-				Color(0.35, 0.28, 0.10) if my_tactic == t else PANEL)
-			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			grid.add_child(btn)
-		content.add_child(_button("🔔  PROCEED — Fight Round %d" % (fight.round + 1), func() -> void:
-			if fight.hp_b < 45.0 and randf() < 0.5: opp_tactic = "Cover Up"
-			elif fight.score_b < fight.score_a and fight.round >= fight.rounds_total - 3:
-				opp_tactic = "All-Out Pace"
-			sim.fight_round(fight, my_tactic, opp_tactic)
-			var lc2: Dictionary = fight.get("last_count", {})
-			if not lc2.is_empty() and int(lc2.get("round", -1)) == int(fight.round):
-				count_round_seen = int(fight.round)
-				count_step = 0
-				count_timer = 0.0
-			else:
-				count_step = 99
-			refresh(), Color(0.40, 0.16, 0.16)))
-		content.add_child(_button("SKIP TO ROUND END — sim to finish", func() -> void:
-			while not fight.done:
-				sim.fight_round(fight, my_tactic, opp_tactic)
-			count_step = 99
+		content.add_child(_button("PROCEED TO BOUT EARNINGS", func() -> void:
+			if fight_result.is_empty():
+				fight_result = sim.apply_result(fight)
+			fight_stage = "earnings"
+			refresh(), Color(0.16, 0.35, 0.20)))
+		return
+	var advice_info = sim.corner_advice(fight, _my_side())
+	var adv = _panel()
+	adv.add_child(_label("CORNER ADVICE", 25, GOLD))
+	for line in advice_info.advice:
+		adv.add_child(_label("• " + String(line), 23))
+	var suggested = String(advice_info.get("suggested", "Balanced"))
+	if Sim.PLAN_PRESETS.has(suggested) and String(my_plan.get("name", "")) != suggested:
+		adv.add_child(_button("Apply suggested plan: " + suggested, func() -> void:
+			my_plan = sim.default_fightplan(suggested)
 			refresh()))
+	_fightplan_editor(a, b)
+	content.add_child(_button("🔔 BEGIN ROUND %d OF %d" % [int(fight.round) + 1, int(fight.rounds_total)], func() -> void: _begin_round(), Color(0.40, 0.16, 0.16)))
+	content.add_child(_button("SKIP TO FINISH — sim remaining rounds", func() -> void: _sim_to_finish()))
+	if not confirm_towel:
+		content.add_child(_button("THROW IN THE TOWEL", func() -> void: confirm_towel = true; refresh(), PANEL, "danger"))
+	else:
+		content.add_child(_label("Your fighter will lose by retirement. Confirm?", 24, RED))
+		var row = HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		content.add_child(row)
+		row.add_child(_button("Yes, retire him", func() -> void:
+			sim.throw_towel(fight, _my_side())
+			confirm_towel = false
+			refresh(), PANEL, "danger"))
+		row.add_child(_button("Keep fighting", func() -> void: confirm_towel = false; refresh()))
+
+func _bar_row(parent: Container, title: String, value: float, col: Color) -> Dictionary:
+	var lab = _label("%s  %d%%" % [title, int(round(value))], 21, col)
+	parent.add_child(lab)
+	var bar = ProgressBar.new()
+	bar.min_value = 0; bar.max_value = 100; bar.value = value
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(0, 14)
+	var bg_sb = StyleBoxFlat.new(); bg_sb.bg_color = Color(0.08, 0.08, 0.11); bg_sb.set_corner_radius_all(8)
+	var fill_sb = StyleBoxFlat.new(); fill_sb.bg_color = col; fill_sb.set_corner_radius_all(8)
+	bar.add_theme_stylebox_override("background", bg_sb)
+	bar.add_theme_stylebox_override("fill", fill_sb)
+	parent.add_child(bar)
+	return {"label": lab, "bar": bar, "title": title}
+
+func _screen_fight_ringside(a: Dictionary, b: Dictionary) -> void:
+	_section("Ringside")
+	content.add_child(_label("%s %s  vs  %s %s" % [sim.flag_of(a.nation), a.name, sim.flag_of(b.nation), b.name], 28, GOLD))
+	ringside_refs = {}
+	var top = _panel()
+	var clock = _label("Round %d · 3:00" % int(fight.round), 30, GOLD)
+	clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	top.add_child(clock)
+	ringside_refs["clock"] = clock
+	var cols = HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 14)
+	top.add_child(cols)
+	for side in 2:
+		var boxer = a if side == 0 else b
+		var col = VBoxContainer.new()
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		col.add_theme_constant_override("separation", 4)
+		cols.add_child(col)
+		col.add_child(_label(boxer.name, 23, RED if side == 0 else Color(0.45, 0.68, 1.0)))
+		ringside_refs["con_%d" % side] = _bar_row(col, "Consciousness", 100, GREEN)
+		ringside_refs["core_%d" % side] = _bar_row(col, "Core", 100, Color(0.55, 0.85, 0.45))
+		ringside_refs["energy_%d" % side] = _bar_row(col, "Energy", 100, GOLD)
+	var ring = RingView.new()
+	ring.custom_minimum_size = Vector2(0, 320)
+	ring.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ring.name_a = String(a.name)
+	ring.name_b = String(b.name)
+	content.add_child(ring)
+	ringside_refs["ring"] = ring
+	var event_panel = _panel()
+	var event_label = _label("...Round %d is about to begin..." % int(fight.round), 25, TXT)
+	event_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	event_panel.add_child(event_label)
+	ringside_refs["event"] = event_label
+	var controls = HBoxContainer.new()
+	controls.add_theme_constant_override("separation", 8)
+	content.add_child(controls)
+	var pause_btn = _button("Pause" if not playback_paused else "Resume", func() -> void:
+		playback_paused = not playback_paused
+		refresh())
+	controls.add_child(pause_btn)
+	var speed_btn = _button("%dx" % int(PLAYBACK_SPEEDS[playback_speed_idx]), func() -> void:
+		playback_speed_idx = (playback_speed_idx + 1) % PLAYBACK_SPEEDS.size()
+		refresh())
+	controls.add_child(speed_btn)
+	controls.add_child(_button("Skip round", func() -> void: _finish_playback()))
+	var stats_panel = _panel()
+	var stats_label = _label("", 23, DIM)
+	stats_panel.add_child(stats_label)
+	ringside_refs["stats"] = stats_label
+	var compare_label = _label("", 22, GOLD)
+	stats_panel.add_child(compare_label)
+	ringside_refs["compare"] = compare_label
+	_update_ringside()
+
+func _interp_stats(pre: Dictionary, post: Dictionary, t: float) -> Dictionary:
+	var out = {}
+	for p in Sim.PUNCHES:
+		var a0: Array = pre.get(p, [0, 0])
+		var a1: Array = post.get(p, [0, 0])
+		out[p] = [int(round(lerpf(float(a0[0]), float(a1[0]), t))), int(round(lerpf(float(a0[1]), float(a1[1]), t)))]
+	return out
+
+func _power_totals(stats: Dictionary) -> Array:
+	var landed = 0
+	var thrown = 0
+	for p in ["cross_l", "cross_r", "hook_l", "hook_r", "uppercut_l", "uppercut_r"]:
+		landed += int(stats[p][0]); thrown += int(stats[p][1])
+	return [landed, thrown]
+
+func _update_ringside() -> void:
+	if ringside_refs.is_empty() or fight.is_empty():
+		return
+	var last: Dictionary = fight.get("last_round", {})
+	if last.is_empty():
+		return
+	var pre: Dictionary = last.get("pre", {})
+	var t = clampf(playback_t, 0.0, 1.0)
+	var seconds_left = int(ceil(float(int(fight.get("round_minutes", 3)) * 60) * (1.0 - t)))
+	if ringside_refs.has("clock"):
+		(ringside_refs.clock as Label).text = "Round %d of %d · %d:%02d · %dx" % [int(fight.round), int(fight.rounds_total), seconds_left / 60, seconds_left % 60, int(PLAYBACK_SPEEDS[playback_speed_idx])]
+	for side in 2:
+		var hp = lerpf(float(pre.get("hp_a" if side == 0 else "hp_b", 80.0)), float(last.get("hp_a" if side == 0 else "hp_b", 80.0)), t)
+		var body = lerpf(float(pre.get("body_a" if side == 0 else "body_b", 0.0)), float(last.get("body_a" if side == 0 else "body_b", 0.0)), t)
+		var stam = lerpf(float(pre.get("stam_a" if side == 0 else "stam_b", 80.0)), float(last.get("stam_a" if side == 0 else "stam_b", 80.0)), t)
+		var health = _health_values(hp, body, stam, side)
+		for pair in [["con", health.consciousness], ["core", health.core], ["energy", health.energy]]:
+			var key = "%s_%d" % [String(pair[0]), side]
+			if ringside_refs.has(key):
+				var ref: Dictionary = ringside_refs[key]
+				(ref.bar as ProgressBar).value = float(pair[1])
+				(ref.label as Label).text = "%s  %d%%" % [String(ref.title), int(pair[1])]
+	var stats_a = _interp_stats(pre.get("stats_a", {}), last.get("stats_a", {}), t)
+	var stats_b = _interp_stats(pre.get("stats_b", {}), last.get("stats_b", {}), t)
+	var tot_a = sim.punch_totals(stats_a)
+	var tot_b = sim.punch_totals(stats_b)
+	var jab_a = int(stats_a.jab_l[0]) + int(stats_a.jab_r[0])
+	var jab_b = int(stats_b.jab_l[0]) + int(stats_b.jab_r[0])
+	var pow_a = _power_totals(stats_a)
+	var pow_b = _power_totals(stats_b)
+	if ringside_refs.has("stats"):
+		(ringside_refs.stats as Label).text = "Total %d/%d — %d/%d · Jabs %d — %d · Power %d/%d — %d/%d" % [tot_a[0], tot_a[1], tot_b[0], tot_b[1], jab_a, jab_b, pow_a[0], pow_a[1], pow_b[0], pow_b[1]]
+	if ringside_refs.has("compare"):
+		var acc_a = int(round(100.0 * float(tot_a[0]) / float(maxi(1, int(tot_a[1])))))
+		var acc_b = int(round(100.0 * float(tot_b[0]) / float(maxi(1, int(tot_b[1])))))
+		(ringside_refs.compare as Label).text = "Work rate %d — %d · Accuracy %d%% — %d%% · Range control %d%% — %d%%" % [tot_a[1], tot_b[1], acc_a, acc_b, int(round(float(last.get("control_a", 0.5)) * 100.0)), int(round(float(last.get("control_b", 0.5)) * 100.0))]
+	var events: Array = last.get("events", [])
+	var current_event: Dictionary = {}
+	var previous_event: Dictionary = {}
+	for ev in events:
+		if float(ev.at) <= t:
+			previous_event = current_event
+			current_event = ev
+		else:
+			break
+	if ringside_refs.has("event"):
+		(ringside_refs.event as Label).text = String(current_event.get("text", "...there's the bell; into round %d..." % int(fight.round)))
+	if ringside_refs.has("ring"):
+		var ring = ringside_refs.ring as RingView
+		var from_a = Vector2(0.24, 0.72)
+		var from_b = Vector2(0.76, 0.28)
+		var to_a = from_a
+		var to_b = from_b
+		if not previous_event.is_empty():
+			from_a = Vector2(float(previous_event.pos_a[0]), float(previous_event.pos_a[1]))
+			from_b = Vector2(float(previous_event.pos_b[0]), float(previous_event.pos_b[1]))
+		if not current_event.is_empty():
+			to_a = Vector2(float(current_event.pos_a[0]), float(current_event.pos_a[1]))
+			to_b = Vector2(float(current_event.pos_b[0]), float(current_event.pos_b[1]))
+			ring.range_text = String(current_event.get("range", ""))
+		var local_t = clampf(t * 12.0 - floor(t * 12.0), 0.0, 1.0)
+		ring.pos_a = from_a.lerp(to_a, local_t)
+		ring.pos_b = from_b.lerp(to_b, local_t)
+		ring.queue_redraw()
+
+func _screen_fight_earnings(a: Dictionary, b: Dictionary) -> void:
+	_fight_header(a, b, "Bout Earnings")
+	if fight_result.is_empty():
+		fight_result = sim.apply_result(fight)
+	var pv = _panel()
+	var winner_name = "Draw / no contest"
+	if int(fight_result.get("winner", -1)) != -1:
+		winner_name = String(sim.by_id(int(fight_result.winner)).name)
+	pv.add_child(_label("%s · %s · Round %d" % [winner_name, String(fight_result.get("method", "")), int(fight.round)], 27, GOLD))
+	if bool(fight_result.get("ped_nc", false)):
+		pv.add_child(_label("Result overturned after a failed post-fight drug test.", 23, RED))
+	var rows = [
+		["Gross fight purse", int(fight_result.get("purse", 0))],
+		["%s share" % a.name, int(fight_result.get("share_a", 0))],
+		["%s share" % b.name, int(fight_result.get("share_b", 0))],
+		["Gate", int(fight_result.get("gate", 0))],
+		["Gate share to your gym", int(fight_result.get("gate_to_gym", 0))],
+		["Total paid to your gym", int(fight_result.get("total_to_gym", 0))]]
+	for row in rows:
+		var g = GridContainer.new(); g.columns = 2
+		g.add_theme_constant_override("h_separation", 12)
+		pv.add_child(g)
+		var left = _cell(String(row[0]), 23, TXT, HORIZONTAL_ALIGNMENT_LEFT)
+		var right = _cell(money_str(int(row[1])), 24, GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+		g.add_child(left); g.add_child(right)
+	pv.add_child(_label("Fight excitement: %d/100" % int(fight_result.get("excitement", 0)), 22, DIM))
+	content.add_child(_button("PROCEED", func() -> void:
+		sim.add_news("Purse paid: %s. Gate: %s. Your gym received %s." % [money_str(int(fight_result.get("purse", 0))), money_str(int(fight_result.get("gate", 0))), money_str(int(fight_result.get("total_to_gym", 0)))])
+		if bool(fight.get("history", false)):
+			sim.boxers = sim.boxers.filter(func(x): return not bool(x.get("history_temp", false)))
+			sim._index_dirty = true
+			sim.add_news("🏛️ Historical recreation complete. The record books keep the real night; you keep the corner story.")
+		fight = {}
+		fight_result = {}
+		fight_stage = "tape"
+		autosave_now()
+		screen = "stable"; refresh(), Color(0.16, 0.35, 0.20)))
+
+func _screen_fight() -> void:
+	if fight.is_empty():
+		screen = "stable"; refresh(); return
+	var a = sim.by_id(fight.a); var b = sim.by_id(fight.b)
+	if a.is_empty() or b.is_empty():
+		fight = {}; screen = "stable"; refresh(); return
+	match fight_stage:
+		"tape": _screen_fight_tape(a, b)
+		"rules": _screen_fight_rules(a, b)
+		"ringside": _screen_fight_ringside(a, b)
+		"earnings": _screen_fight_earnings(a, b)
+		_: _screen_fight_corner(a, b)
 
 ## --- v3.0 Public screens -------------------------------------------------
 func _screen_history() -> void:
@@ -2292,8 +2781,7 @@ func _start_history(h: Dictionary, side: String) -> void:
 	fight = sim.new_fight(a, b, int(h.rounds), [], {"div": int(h.div), "venue": String(h.venue), "kind": "Historical", "history": true})
 	fight_mine_id = int(a.id) if side == "a" else int(b.id)
 	hist_fight = h
-	my_tactic = "Balanced"; opp_tactic = "Balanced"
-	count_step = 99; count_round_seen = -1
+	_reset_fight_ui()
 	screen = "fight"; refresh()
 
 func _screen_library() -> void:
