@@ -730,10 +730,7 @@ func regional_rankings(div: int, region: String) -> Array:
 	for b in _div_index.get(div, []):
 		if int(b.div) == div and not b.retired and String(b.get("region", "")) == region:
 			out.append(b)
-	if boxrec_ratings():
-		out.sort_custom(func(x, y): return boxrec_points(x) > boxrec_points(y) if is_rated(x) == is_rated(y) else is_rated(x))
-	else:
-		out.sort_custom(func(x, y): return float(x.points) > float(y.points))
+	out.sort_custom(func(x, y): return ranking_score(x) > ranking_score(y))
 	return out
 
 func regional_champion(div: int, region: String) -> Dictionary:
@@ -1312,8 +1309,7 @@ func generate_world(per_division: int = 40, career_settings: Dictionary = {}) ->
 		for i in ranked_all.size():
 			var frac = float(i) / float(maxi(1, ranked_all.size()))
 			ranked_all[i].circuit = 3 if frac < 0.35 else (2 if frac < 0.55 else (1 if frac < 0.78 else 0))
-			if is_generated_journeyman(ranked_all[i]):
-				ranked_all[i].circuit = mini(int(ranked_all[i].circuit), 1)
+			ranked_all[i].circuit = mini(int(ranked_all[i].circuit), proven_circuit_cap(ranked_all[i]))
 	for d in DIVISIONS.size():
 		champions[d] = {}
 		var ranked0 = rankings(d)
@@ -2112,6 +2108,44 @@ func _link_imported_records(nb: Dictionary) -> void:
 	_link_seeded_records()
 	repair_record_symmetry()
 
+
+## --- v4.2 ranking reality ---------------------------------------------
+## Zero BoxRec points is not a ranking. Unrated men are ordered by record
+## evidence and rating below rated men, so a winless club fighter cannot
+## sit at #1 in a thin division because the sort had nothing to separate.
+func ranking_score(b: Dictionary, body: String = "") -> float:
+	if boxrec_ratings():
+		if is_rated(b):
+			return 10000.0 + boxrec_points(b)
+		return record_score(b) * 0.35 + float(overall(b)) * 0.45 \
+			+ float(int(b.wins)) * 2.0 - float(int(b.losses)) * 3.0 \
+			+ (25.0 if is_champion(b) else 0.0)
+	if body != "" and is_world_belt(body):
+		return float(b.body_points.get(body, b.points)) + float(overall(b)) * 0.05
+	return float(b.points) + float(overall(b)) * 0.05 \
+		+ float(int(b.wins)) * 0.2 - float(int(b.losses)) * 0.3
+
+## Circuit level must be proven. A thin division does not make a 0-3
+## club fighter a World-circuit Elite Contender.
+func proven_circuit_cap(b: Dictionary) -> int:
+	if is_champion(b): return 3
+	if is_generated_journeyman(b): return 1
+	var ovr = overall(b)
+	if ovr >= 78 and int(b.wins) >= 10 and int(b.wins) > int(b.losses): return 3
+	if ovr >= 68 and int(b.wins) >= 6 and int(b.wins) >= int(b.losses): return 2
+	if ovr >= 58 or int(b.wins) >= 4: return 1
+	return 0
+
+func repair_circuit_levels() -> int:
+	var changed = 0
+	for b in boxers:
+		if b.retired: continue
+		var cap = proven_circuit_cap(b)
+		if circuit_of(b) > cap:
+			b.circuit = cap
+			changed += 1
+	return changed
+
 func rankings(div: int, body: String = "", gender: String = "M") -> Array:
 	if _rank_cache_week != abs_week():
 		_rank_cache.clear(); _ovr_cache.clear(); _rank_of_cache.clear(); _rank_cache_week = abs_week()
@@ -2121,12 +2155,7 @@ func rankings(div: int, body: String = "", gender: String = "M") -> Array:
 	var out: Array = []
 	for b in _div_index.get(div, []):
 		if b.div == div and not b.retired and String(b.get("gender", "M")) == gender: out.append(b)
-	if boxrec_ratings():
-		out.sort_custom(func(x, y): return boxrec_points(x) > boxrec_points(y) if is_rated(x) == is_rated(y) else is_rated(x))
-	elif body != "" and is_world_belt(body):
-		out.sort_custom(func(x, y): return float(x.body_points.get(body, x.points)) > float(y.body_points.get(body, y.points)))
-	else:
-		out.sort_custom(func(x, y): return x.points > y.points)
+	out.sort_custom(func(x, y): return ranking_score(x, body) > ranking_score(y, body))
 	_rank_cache[ckey] = out.duplicate()
 	for i in out.size():
 		_rank_of_cache["%d|%s" % [int(out[i].id), body]] = i + 1
@@ -2140,7 +2169,7 @@ func rank_of(b: Dictionary, body: String = "") -> int:
 	var rkey = "%d|%s" % [int(b.get("id", -1)), body]
 	if _rank_of_cache.has(rkey): return int(_rank_of_cache[rkey])
 	# Counting beats sorting.
-	var mine_pts = boxrec_points(b) if boxrec_ratings() else (float(b.body_points.get(body, b.points)) if body != "" and is_world_belt(body) else float(b.points))
+	var mine_pts = ranking_score(b, body)
 	var rank = 1
 	_ensure_index()
 	for o in _div_index.get(int(b.div), []):
@@ -2406,10 +2435,14 @@ func goat_breakdown(b: Dictionary) -> Dictionary:
 			world_title_times += int(b.title_history[key].get("times", 0))
 			if dname != "": title_divs[dname] = true
 	var undisputed_n = (b.get("undisputed_divs", []) as Array).size()
-	var title_pts = float(world_title_times) * 22.0 \
-		+ float(maxi(0, title_divs.size() - 1)) * 55.0 \
-		+ float(undisputed_n) * 90.0 \
-		+ minf(float(defences), 25.0) * 7.0
+	var raw_title_pts = float(world_title_times) * 14.0 \
+		+ float(maxi(0, title_divs.size() - 1)) * 45.0 \
+		+ float(undisputed_n) * 55.0 \
+		+ minf(float(defences), 25.0) * 5.0
+	# Belts won early in a thin division are promise, not all-time proof.
+	# Title legacy scales with the quality actually beaten.
+	var title_quality_factor = clampf((quality_pts + float(elite_wins) * 20.0 + float(champion_wins) * 25.0) / 220.0, 0.15, 1.0)
+	var title_pts = raw_title_pts * title_quality_factor
 	# Undefeated only impresses against quality opposition.
 	var unbeaten_pts = 0.0
 	if int(b.losses) == 0 and int(b.wins) >= 12:
@@ -2424,6 +2457,12 @@ func goat_breakdown(b: Dictionary) -> Dictionary:
 		+ float(b.get("legacy_bonus", 0.0))
 	var total = quality_pts + draw_pts - loss_penalty + title_pts \
 		+ unbeaten_pts + longevity_pts + ko_pts + honours_pts
+	# Career maturity: a 5-0 or 12-0 champion has not built a GOAT case
+	# yet, however shiny the belts are. By 25 fights the case is real.
+	var maturity = 1.0
+	if fights < 15: maturity = 0.45 + float(fights) * 0.03
+	elif fights < 25: maturity = 0.90
+	total *= maturity
 	var best: Array = []
 	for i in win_vals.size():
 		if best.size() >= 3: break
@@ -2737,10 +2776,13 @@ func tier_of(b: Dictionary) -> String:
 	if is_champion(b): return "World Champion"
 	if not b.regional_belts.is_empty() or not b.custom_belts.is_empty(): return "Title Holder"
 	var r = rank_of(b)
-	if r <= 5: return "Elite Contender"
-	if r <= 15: return "Contender"
-	if r <= 25: return "Gatekeeper"
-	if int(b.age) <= 24 and int(b.losses) <= 2: return "Prospect"
+	var ovr = overall(b)
+	if int(b.losses) > int(b.wins): return "Journeyman"
+	if r <= 5 and ovr >= 78 and int(b.wins) >= 10: return "Elite Contender"
+	if r <= 15 and ovr >= 70 and int(b.wins) >= 8: return "Contender"
+	if ovr >= 66 and int(b.wins) >= 6: return "Gatekeeper"
+	if int(b.age) <= 24 and int(b.losses) <= 2 and (int(b.wins) >= 3 or int(b.get("pedigree", 0)) >= 70): return "Prospect"
+	if ovr >= 58 or int(b.wins) >= 4: return "Club Fighter"
 	return "Journeyman"
 
 func booked_bout_of(b: Dictionary) -> Dictionary:
@@ -4837,7 +4879,7 @@ func _circuit_progress(x: Dictionary, won: bool, stakes: Array) -> void:
 	elif lvl == 1 and (int(x.circuit_wins) >= 6 or r <= 15): promote = true
 	elif lvl == 2 and (int(x.circuit_wins) >= 9 or r <= 10 or is_champion(x)): promote = true
 	if is_elite_amateur(x) and total_fights(x) <= 6: promote = true
-	if promote:
+	if promote and lvl + 1 <= proven_circuit_cap(x):
 		x.circuit = lvl + 1
 		add_news("🗺️ %s %s graduates to %s level%s." % [flag_of(x.nation), x.name, CIRCUITS[lvl + 1],
 			" — the world opens up" if lvl + 1 == 3 else " — a wider map of opponents"])
@@ -6177,7 +6219,7 @@ func save_game(path: String = "user://canvas_slot1.json") -> bool:
 		"custom_venues": custom_venues, "promoters": promoters, "offers": offers,
 		"next_bout_id": next_bout_id, "next_record_uid": next_record_uid, "credibility": credibility, "credibility_ledger": credibility_ledger,
 		"fighter_requests": fighter_requests, "promises": promises, "callouts": callouts,
-		"world_era": world_era, "year_candidates": year_candidates, "next_request_id": next_request_id, "settings": settings, "ppv_counter": ppv_counter, "version": "4.1", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library, "saved_fightplans": saved_fightplans}
+		"world_era": world_era, "year_candidates": year_candidates, "next_request_id": next_request_id, "settings": settings, "ppv_counter": ppv_counter, "version": "4.2", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library, "saved_fightplans": saved_fightplans}
 	# Binary variant encoding is far faster than JSON.stringify on a
 	# 642-boxer world and roughly half the size; load detects the magic.
 	var raw_bytes = var_to_bytes(data)
@@ -6444,6 +6486,7 @@ func load_game(path: String = "user://canvas_slot1.json") -> bool:
 		if booked_bout_of(b).is_empty():
 			b.booked_bout = -1; b.booked_opp = -1; b.booked_abs = 0
 	repair_absurd_weights()
+	repair_circuit_levels()
 	ensure_local_scene()
 	return true
 
@@ -6486,7 +6529,7 @@ func _ensure_champions() -> void:
 ## and circuit levels are assigned by standing. Your stable keeps its
 ## level; nobody in it is demoted to the regional circuit.
 func _migrate_to_17(data: Dictionary) -> bool:
-	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.7h", "3.8", "3.8h", "3.9", "3.9h", "4.0", "4.1"]:
+	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.7h", "3.8", "3.8h", "3.9", "3.9h", "4.0", "4.1", "4.2"]:
 		return false
 	for b in boxers:
 		b.div = div_for_weight(float(b.weight_kg))

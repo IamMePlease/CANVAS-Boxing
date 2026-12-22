@@ -417,3 +417,18 @@ godot --headless --script test_sim.gd
   height frame are repaired to a division their body can carry when a
   save loads. Real fighters keep their real division. Sandbox decree
   can still override the frame.
+
+## v4.2 — Ranking Reality
+
+- Unrated fighters are ordered by record evidence and rating below rated
+  men. A winless club fighter can no longer sit at #1 in a thin
+  division because everyone has zero BoxRec points.
+- Tier labels need proof. Elite Contender requires a top-five rank,
+  78+ overall and at least ten wins. A losing record is a journeyman
+  record whatever the division size.
+- Circuit level is capped by proven level, so low-rated losing fighters
+  are not World-circuit men. Existing saves repair inflated circuits.
+- GOAT title legacy scales with opposition quality actually beaten, and
+  early careers carry a maturity discount. A 5-0 or 12-0 undisputed
+  champion is promising, not an all-time great yet. A proven 30-0
+  elite-slayer still builds a real GOAT case.
