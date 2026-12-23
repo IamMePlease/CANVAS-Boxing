@@ -2469,9 +2469,11 @@ func goat_breakdown(b: Dictionary) -> Dictionary:
 	var fights = int(b.wins) + int(b.losses) + int(b.draws)
 	var longevity_pts = minf(float(fights), 60.0) * 0.8 + minf(float(int(b.wins)), 50.0) * 0.5
 	var ko_pts = minf(float(int(b.kos)), 40.0) * 0.7
+	# Earnings stay out of legacy. Purses track appeal, heat and
+	# marketability, so money would pay a popular man up to 40
+	# GOAT points, nearly a full elite win, for selling tickets.
 	var honours_pts = float(int(b.get("awards", 0))) * 18.0 \
 		+ float(int(b.get("tournament_wins", 0))) * 25.0 \
-		+ minf(float(int(b.get("earnings", 0))) / 400000.0, 40.0) \
 		+ float(b.get("legacy_bonus", 0.0))
 	var total = quality_pts + draw_pts - loss_penalty + title_pts \
 		+ unbeaten_pts + longevity_pts + ko_pts + honours_pts
@@ -6237,7 +6239,7 @@ func save_game(path: String = "user://canvas_slot1.json") -> bool:
 		"custom_venues": custom_venues, "promoters": promoters, "offers": offers,
 		"next_bout_id": next_bout_id, "next_record_uid": next_record_uid, "credibility": credibility, "credibility_ledger": credibility_ledger,
 		"fighter_requests": fighter_requests, "promises": promises, "callouts": callouts,
-		"world_era": world_era, "year_candidates": year_candidates, "next_request_id": next_request_id, "settings": settings, "ppv_counter": ppv_counter, "version": "4.2h", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library, "saved_fightplans": saved_fightplans}
+		"world_era": world_era, "year_candidates": year_candidates, "next_request_id": next_request_id, "settings": settings, "ppv_counter": ppv_counter, "version": "4.3", "gym_level": gym_level, "staff": staff, "broadcast": broadcast, "ticket_price": ticket_price, "hof_inducted": hof_inducted, "fighter_library": fighter_library, "saved_fightplans": saved_fightplans}
 	# Binary variant encoding is far faster than JSON.stringify on a
 	# 642-boxer world and roughly half the size; load detects the magic.
 	var raw_bytes = var_to_bytes(data)
@@ -6547,7 +6549,7 @@ func _ensure_champions() -> void:
 ## and circuit levels are assigned by standing. Your stable keeps its
 ## level; nobody in it is demoted to the regional circuit.
 func _migrate_to_17(data: Dictionary) -> bool:
-	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.7h", "3.8", "3.8h", "3.9", "3.9h", "4.0", "4.1", "4.2", "4.2h"]:
+	if String(data.get("version", "")) in ["1.7", "1.8", "1.9", "1.9h", "1.9h2", "1.9h3", "2.0", "2.1", "3.0 Public", "3.1", "3.1h", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.7h", "3.8", "3.8h", "3.9", "3.9h", "4.0", "4.1", "4.2", "4.2h", "4.3"]:
 		return false
 	for b in boxers:
 		b.div = div_for_weight(float(b.weight_kg))

@@ -442,3 +442,10 @@ godot --headless --script test_sim.gd
 - Title and unbeaten bonuses count unique elite opponents and unique
   champions beaten. The displayed champion-win and elite-win counts
   still report the actual wins.
+
+## v4.3 — Earnings out of legacy
+
+- Career earnings no longer add GOAT points. Purses track appeal,
+  heat and marketability, so money was paying a popular fighter up
+  to 40 legacy points, nearly a full elite win, for selling tickets.
+- Awards, tournament wins and legacy bonuses still count in honours.
